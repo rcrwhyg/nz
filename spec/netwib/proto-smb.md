@@ -16,10 +16,9 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 默认测试用**假 SMB 通道**，不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`SmbClient` + share/ls/get/put/recursive_* + `SmbServer::serve_mulser`。
-
+`SmbClient` + share/ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
 ## 非目标
 
 - 不做 SMB3/加密（modern）

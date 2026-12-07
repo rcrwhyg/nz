@@ -17,7 +17,7 @@
 
 ## 2. Crate 边界
 
-Crate 名：**`nz-arg`**（`crates/nz-arg`）——已确认。
+包名：**`nz-arg`**（`lib/nz_arg`；Rust 期为 `crates/nz-arg`，2026-12 迁 Zig）——已确认。
 
 ```
 nz-arg          # 纯解析核

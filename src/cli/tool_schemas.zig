@@ -1,0 +1,136 @@
+//! 工具参数 schema 与 help 元数据（按工具号按需挂载）。
+
+const std = @import("std");
+const nz_arg = @import("nz_arg");
+
+const ArgSpec = nz_arg.ArgSpec;
+const ArgSchema = nz_arg.ArgSchema;
+
+/// Advanced 标记（ArgSpec 字段为布尔；Rust 期是 builder 方法）。
+fn adv(base: ArgSpec) ArgSpec {
+    var copy = base;
+    copy.advanced = true;
+    return copy;
+}
+
+/// 某工具的静态说明（toolhelp 用）。
+pub const ToolTextMeta = struct {
+    /// 帮助正文。
+    help: []const u8,
+    /// 示例命令行。
+    example: []const u8,
+    /// Usage 行。
+    usage: []const u8,
+};
+
+/// 工具 0 完整开关表（对照 `doc/netwox/tool0.md`）。
+///
+/// 静态描述表非法时 panic（构建期即暴露）。
+const tool0_specs = [_]ArgSpec{
+    ArgSpec.optionalBool('t', "tools", "list tools for GUI"),
+    ArgSpec.optionalBool('h', "toolhelp", "tool help for GUI"),
+    ArgSpec.optionalBool('f', "formupdate", "form update"),
+    ArgSpec.optionalBool('r', "run", "run from file"),
+    ArgSpec.optionalBool('R', "run-key", "run with key handling"),
+    ArgSpec.optionalBool('k', "kill", "kill tool"),
+    ArgSpec.optionalBool('e', "error", "format error"),
+    ArgSpec.optionalBool('c', "conf", "export conf"),
+    ArgSpec.optionalBool('v', "version", "version"),
+    ArgSpec.optionalString('b', "buf", "buffer or path", null),
+    ArgSpec.optionalU32('u', "uint", "tool id or error code", null),
+};
+
+pub fn tool0Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool0_specs, null) catch unreachable;
+}
+
+/// 工具 1 参数表（对照 `000001.c` / `spec/netwox/info/001.md`）。
+const tool1_specs = [_]ArgSpec{
+    ArgSpec.optionalBool('d', "devices", "display devices"),
+    ArgSpec.optionalBool('i', "ip", "display ip addresses"),
+    ArgSpec.optionalBool('a', "arpcache", "display arp cache and neighbors"),
+    ArgSpec.optionalBool('r', "routes", "display routes"),
+};
+
+pub fn tool1Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool1_specs, null) catch unreachable;
+}
+
+/// 工具 2 参数表（无参数；对照 `000002.c`）。
+const tool2_specs = [_]ArgSpec{};
+
+pub fn tool2Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool2_specs, null) catch unreachable;
+}
+
+/// 工具 3 参数表（对照 `000003.c` / `spec/netwox/info/003.md`）。
+const tool3_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalBool('t', "title", "display titles")),
+    adv(ArgSpec.optionalBool('i', "ip", "obtain IP address")),
+    adv(ArgSpec.optionalBool('h', "host", "obtain hostname")),
+    adv(ArgSpec.optionalBool('H', "hosts", "obtain hostnames")),
+    adv(ArgSpec.optionalBool('e', "eth", "obtain Ethernet address")),
+    adv(ArgSpec.optionalBool('a', "all", "display all IP addresses")),
+    ArgSpec.requiredString('q', "query", "IP address or hostname"),
+};
+
+pub fn tool3Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool3_specs, null) catch unreachable;
+}
+
+/// 工具 4 参数表（对照 `000004.c` / `spec/netwox/info/004.md`）。
+const tool4_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalBool('t', "title", "display titles")),
+    adv(ArgSpec.optionalBool('i', "ip", "obtain IP address")),
+    adv(ArgSpec.optionalBool('h', "host", "obtain hostname")),
+    adv(ArgSpec.optionalBool('H', "hosts", "obtain hostnames")),
+    ArgSpec.requiredString('e', "eth", "Ethernet address"),
+};
+
+pub fn tool4Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
+}
+
+/// 按工具号取参数表；未挂载则 `null`。
+pub fn schemaForTool(tool_id: u32) ?ArgSchema {
+    return switch (tool_id) {
+        0 => tool0Schema(),
+        1 => tool1Schema(),
+        2 => tool2Schema(),
+        3 => tool3Schema(),
+        4 => tool4Schema(),
+        else => null,
+    };
+}
+
+/// 按工具号取文案；无专用文案时由调用方用登记标题兜底。
+pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
+    return switch (tool_id) {
+        0 => .{
+            .help = "Obtain information needed by the GUI (Search/Form/Run).",
+            .example = "nz 0 --tools",
+            .usage = "nz 0|-|gui-info [options]",
+        },
+        1 => .{
+            .help = "Display network configuration (devices, ip, arpcache, routes).",
+            .example = "nz 1 -d",
+            .usage = "nz 1|-|net-conf [-d|+d] [-i|+i] [-a|+a] [-r|+r]",
+        },
+        2 => .{
+            .help = "Display debugging information (versions, platform, how conf is retrieved). No parameters.",
+            .example = "nz 2",
+            .usage = "nz 2|-|debug-info",
+        },
+        3 => .{
+            .help = "Display information about an IP address or a hostname (ip/host/hosts/eth).",
+            .example = "nz 3 -q 127.0.0.1",
+            .usage = "nz 3|-|host-info -q hostname [advanced options]",
+        },
+        4 => .{
+            .help = "Display information about an Ethernet address (ip/host/hosts).",
+            .example = "nz 4 -e aa:bb:cc:dd:ee:01",
+            .usage = "nz 4|-|eth-info -e eth [advanced options]",
+        },
+        else => null,
+    };
+}

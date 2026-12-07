@@ -15,10 +15,9 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 默认测试用**假 FTP 通道**，不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`FtpClient` + `list/get/put/delete/recursive_*` + `FtpServer::serve_mulser`。
-
+`FtpClient` + list/get/put/delete/recursive_* + `FtpServer` 多客户端 serve。
 ## 非目标
 
 - 不做 FTPS/SFTP（modern）

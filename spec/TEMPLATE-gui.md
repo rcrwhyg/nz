@@ -15,7 +15,7 @@
 
 ## native 约束
 
-禁止 webview。实现 crate：**egui**（已拍板）。
+禁止 webview。实现包：`nz-gui`（GUI 选型闸 6 前重新拍板；egui 决策已随语言迁移作废）。
 
 ## 验收
 

@@ -1,0 +1,27 @@
+---
+description: Zig 编码与依赖约束（fmt、包边界、依赖协议、内存与错误纪律）
+globs: "**/{build.zig,build.zig.zon,*.zig}"
+alwaysApply: false
+---
+
+# Zig
+
+工具链：Zig 0.17.x。版本下限以根 `build.zig.zon` 的 `minimum_zig_version` 为准；不追踪 master。
+
+质量门（提交前全过）：
+
+- `zig build` 编译零错误
+- `zig build test` 全部包测试绿
+- `zig fmt --check` 干净
+
+Zig 无 clippy 等价 lint 层：风格靠 zig fmt + std 惯例；命名与注释按 `06-coding-standards.mdc`。
+
+依赖：**零第三方运行时依赖为默认态**。引入任何依赖（含 Zig 包与 C 库）走决策协议（问题 + 2~3 方案 + 优缺点 + 推荐），等确认。
+
+包边界：`nz_arg` ↛ `nz_net`；CLI 依赖两库；GUI 只依赖工具 0 契约。用 Zig 包（路径依赖）保证编译期隔离。
+
+内存：显式传 `std.mem.Allocator`；命令级 arena；库代码不做全局/隐式分配。Debug 构建的运行时检查（越界、泄漏）视为安全网的一部分，禁止为绕过检查改 release 语义。
+
+错误：各模块定义错误集；用户可见错误必须带上下文输出（对齐 netwox 错误面），禁止静默吞错或裸 `catch {}`。
+
+指针与解析：无 `unsafe` 块概念，纪律替代——所有缓冲区解析走带边界的 API；协议解析路径必须有边界/fuzz 测试。

@@ -16,7 +16,7 @@
 
 ## native 约束
 
-egui 输入框 + 文本输出；禁止 webview。
+native 输入框 + 文本输出（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

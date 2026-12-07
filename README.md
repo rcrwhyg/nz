@@ -2,34 +2,33 @@
 
 [简体中文](README.zh.md)
 
-Rust revival of Laurent Constantin's **netwib + netwox + netwag 5.39.0**, covering the full capability set and later adding modern protocols.
+Zig revival of Laurent Constantin's **netwib + netwox + netwag 5.39.0**, covering the full capability set and later adding modern protocols.
 
 Repository: <https://github.com/rcrwhyg/nz>
 License: [GPL-3.0-only](LICENSE)
 
 ## Three layers
 
-| Layer | Original | crate | Role |
-|-------|----------|-------|------|
+| Layer | Original | Package | Role |
+|-------|----------|---------|------|
 | Library | netwib | `nz-net` | Network capabilities, not a C API clone |
-| Args | toolarg/arg | `nz-arg` | netwox-style CLI parsing (not clap) |
+| Args | toolarg/arg | `nz-arg` | netwox-style CLI parsing (no third-party arg library) |
 | CLI | netwox | `nz` | Numeric tool IDs plus named subcommands |
-| GUI | netwag | `nz-gui` | Native **egui** workbench, no webview |
+| GUI | netwag | `nz-gui` | Native GUI workbench, no webview (toolkit to be chosen before gate 6) |
 
-Current gate: crate skeleton, CLI registry, `nz-arg` design/docs, and tool 0. User tools 1–223 and the GUI are not implemented yet.
+Current gate: packages `lib/nz_net` and `lib/nz_arg`, the CLI registry, tool 0, and user tools 1–4. Tools 5–223 and the GUI are not implemented yet.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
 ## Build
 
-Requires Rust stable (see `rust-toolchain.toml`).
+Requires Zig 0.17.x (`minimum_zig_version` in `build.zig.zon` is the floor). No third-party runtime dependencies.
 
 ```bash
-cargo build
+zig build
+zig build test
 pre-commit install
 pre-commit run --all-files
-# 可选：rustup component add llvm-tools-preview && cargo binstall cargo-llvm-cov -y
-# 可选：cargo llvm-cov -p nz-net --summary-only --fail-under-lines 95
 ```
 
 The local `netw-ib-ox-ag-5.39.0/` tree is read-only and gitignored.

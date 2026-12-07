@@ -12,4 +12,4 @@
 技能：`.cursor/skills/nz-arg-parser/SKILL.md`。
 硬约束：`.cursor/rules/07-nz-arg.mdc`。
 
-**状态**：MVP 已实现（`crates/nz-arg`）；扩展见 `types-ext.md`。
+**状态**：MVP 已实现（`lib/nz_arg`，Zig 期）；扩展见 `types-ext.md`。

@@ -17,7 +17,7 @@
 
 ## native 约束
 
-egui 标签页；禁止 webview。
+native 标签页（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

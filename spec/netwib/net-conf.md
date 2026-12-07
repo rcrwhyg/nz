@@ -16,10 +16,9 @@
 
 测试用假表，不要求 CI 有真网卡或 root。
 
-## Rust 形状
+## Zig 形状
 
-`struct IpOnDevice` / `ArpEntry` / `Route` + `fn list_*() -> Result<Vec<_>>` + `fn reach(dst: IpAddr) -> Result<Reach>`。禁止 `netwib_*`。真系统读取可 `cfg`，默认测试走假后端。
-
+`IpOnDevice` / `ArpEntry` / `Route` 结构 + `listXxx(allocator) ![]const T` + `reach(destination) !Reachability`。禁止 `netwib_*`。真系统读取按平台 comptime 隔离，默认测试走假后端。
 ## 非目标
 
 - 不写配置、不改路由表

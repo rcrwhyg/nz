@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate crates/nz/src/registry/tooltree_data.rs from netwox 5.39.0 sources."""
+"""Generate src/cli/tooltree_data.zig from netwox 5.39.0 sources."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOOLTREE_C = ROOT / "netw-ib-ox-ag-5.39.0/src/netwox-src/src/modules/tool/tooltree.c"
 TOOLS_DIR = ROOT / "netw-ib-ox-ag-5.39.0/src/netwox-src/src/tools"
-OUT = ROOT / "crates/nz/src/registry/tooltree_data.rs"
+OUT = ROOT / "src/cli/tooltree_data.zig"
 
 
 def slug(name: str) -> str:
@@ -61,6 +61,10 @@ def parse_tool_placements() -> dict[int, list[str]]:
     return tool_nodes
 
 
+def zig_string(value: str) -> str:
+    return json.dumps(value)
+
+
 def main() -> None:
     nodes = parse_categories()
     tool_nodes = parse_tool_placements()
@@ -70,47 +74,52 @@ def main() -> None:
         "//! Generated from netwox `tooltree.c` + `tools/*/nodes` — do not hand-edit.",
         "//! Regenerate: `python3 scripts/gen_tooltree.py`.",
         "",
-        "/// Category node in the Search tree.",
-        "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
-        "pub struct TreeCategory {",
-        "    /// Stable id (slug).",
-        "    pub id: &'static str,",
-        "    /// Display label.",
-        "    pub label: &'static str,",
-        "    /// Whether tools may attach directly.",
-        "    pub can_add_tool: bool,",
-        "    /// Child category ids.",
-        "    pub child_categories: &'static [&'static str],",
-        "}",
+        "/// Search 树中的一个分类节点。",
+        "pub const TreeCategory = struct {",
+        "    /// 稳定 id（slug）。",
+        "    id: []const u8,",
+        "    /// 显示标签。",
+        "    label: []const u8,",
+        "    /// 工具是否可直接挂接。",
+        "    can_add_tool: bool,",
+        "    /// 子分类 id。",
+        "    child_categories: []const []const u8,",
+        "};",
         "",
-        "/// All category nodes (including `main`).",
-        "pub static TREE_CATEGORIES: &[TreeCategory] = &[",
+        "/// 工具号 → 叶子分类 id（可多个）。",
+        "pub const TreePlacement = struct {",
+        "    tool_id: u32,",
+        "    category_ids: []const []const u8,",
+        "};",
+        "",
+        "/// 全部分类节点（含 `main`）。",
+        "pub const TREE_CATEGORIES: []const TreeCategory = &.{",
     ]
 
     for name in order:
         info = nodes[name]
-        kids = ", ".join(f'"{slug(child)}"' for child in info["children"])
+        kids = ", ".join(zig_string(slug(child)) for child in info["children"])
         lines.extend(
             [
-                "    TreeCategory {",
-                f'        id: "{slug(name)}",',
-                f"        label: {json.dumps(info['description'])},",
-                f"        can_add_tool: {str(info['can_add_tool']).lower()},",
-                f"        child_categories: &[{kids}],",
+                "    .{",
+                f"        .id = {zig_string(slug(name))},",
+                f"        .label = {zig_string(info['description'])},",
+                f"        .can_add_tool = {str(info['can_add_tool']).lower()},",
+                f"        .child_categories = &.{{{kids}}},",
                 "    },",
             ]
         )
-    lines.append("];")
+    lines.append("};")
     lines.append("")
-    lines.append("/// Tool id → leaf category ids (may be multiple).")
-    lines.append("pub static TOOL_TREE_PLACEMENTS: &[(u32, &[&str])] = &[")
+    lines.append("/// 工具挂接表（tool_id 升序）。")
+    lines.append("pub const TOOL_TREE_PLACEMENTS: []const TreePlacement = &.{")
     for tool_id in sorted(tool_nodes):
         names = tool_nodes[tool_id]
         if not names:
             continue
-        ids = ", ".join(f'"{slug(name)}"' for name in names)
-        lines.append(f"    ({tool_id}, &[{ids}]),")
-    lines.append("];")
+        ids = ", ".join(zig_string(slug(name)) for name in names)
+        lines.append(f"    .{{ .tool_id = {tool_id}, .category_ids = &.{{{ids}}} }},")
+    lines.append("};")
     lines.append("")
 
     OUT.write_text("\n".join(lines))

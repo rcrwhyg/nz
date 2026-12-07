@@ -36,10 +36,9 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 
 文本/bin 可追加。pcap 追加对照 C：**未实现**，nz 同样失败。
 
-## Rust 形状
+## Zig 形状
 
-`enum RecordEncode` + `fn open_read(path) -> impl Iterator<Item=Result<Vec<u8>>>` + `fn open_write(path, encode)`。禁止 `netwib_*`。本闸不加 pcap crate（实现闸再选）。测试用临时文件，不抓真网。
-
+`RecordEncode` 枚举 + `openRead(path)` 迭代帧 + `openWrite(path, encode)`。禁止 `netwib_*`。本闸不加 pcap 运行时依赖（实现闸再选，候选 `@cImport` libpcap）。测试用临时文件，不抓真网。
 ## 非目标
 
 - 不实现 sniff/spoof IO

@@ -1,14 +1,14 @@
 ---
 name: nz-gui-parity
 description: >-
-  netwag workflow parity in native egui: Search, Form, Run, History, Clipboard,
+  netwag workflow parity in a native GUI (toolkit TBD before gate 6): Search, Form, Run, History, Clipboard,
   Local_info, Remote_info. Use when implementing nz-gui, lessons, or wiring
   tool 0. Never use webview/Tauri/Tcl-Tk.
 ---
 
 # GUI 工作流
 
-对照：`doc/netwag/workflows.md`、`spec/TEMPLATE-gui.md`。实现 crate：**egui**。
+对照：`doc/netwag/workflows.md`、`spec/TEMPLATE-gui.md`。实现包：`nz-gui`（选型闸 6 前拍板）。
 
 ## 禁止
 

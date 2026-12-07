@@ -16,10 +16,9 @@
 
 默认测试用**假套接字**：记录 connect/bind/read/write/close，不打真网。真路径 `privileged-tests`；CI 不对公网、不依赖 root。
 
-## Rust 形状
+## Zig 形状
 
-`SockInfo`（类型、init 路径、地址、opts）+ `open_client` / `open_server` / `accept_mulser` + `Io` trait（read/write/wait）。禁止 `netwib_*`。本闸不加运行时依赖。
-
+`SockInfo`（类型、init 路径、地址、opts）+ `openClient` / `openServer` / `acceptMulser` + `Io` 接口（read/write/wait，comptime 约定）。禁止 `netwib_*`。本闸不加运行时依赖。
 ## 非目标
 
 - 不在本 spec 定义 perf 消息格式（见 [transport/_common.md](../netwox/transport/_common.md)）

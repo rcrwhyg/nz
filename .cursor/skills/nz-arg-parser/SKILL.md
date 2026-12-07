@@ -37,5 +37,5 @@ description: >-
 
 ## 实现后
 
-- `cargo test -p nz-arg` 全绿；CI 行覆盖 ≥ 95%
+- `zig build test` 全绿（`lib/nz_arg` 包）；行覆盖为参考指标
 - 再接到 `nz` 勾掉 registry 的 bool_triple / help2

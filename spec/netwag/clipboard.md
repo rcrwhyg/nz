@@ -16,7 +16,7 @@
 
 ## native 约束
 
-egui 文本编辑；禁止 webview。
+native 文本编辑（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

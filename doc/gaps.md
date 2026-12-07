@@ -4,10 +4,12 @@
 
 ## 待拍板
 
-- crates.io 包名若将来发布，与 CLI 名 `nz` 分开处理。
+- GUI 技术选型（第 6 闸前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案闸 6 前按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
+- 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
 
 ## 已关闭
 
+- **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内
 - netwox 每工具 HTML：`tools/N.html`
 - 工具 0 协议：netwag Tcl 调用点已定位
@@ -16,14 +18,15 @@
 - git 节奏：提交前 review；确认后一笔；同笔可 amend。CI 失败则修进同一笔，已 push 时用 `--force-with-lease`。功能集完成或已有后续功能则新提交
 - 复刻口径：走“能力全集覆盖、非 1:1 克隆”路线
 - 许可证：按 GPL-3 路线推进（当前阶段不走 MIT/Apache）
-- native GUI crate：**egui**（即时模式、生态成熟、LLM 友好；GPUI 因上游暂停对外维护而排除）
+- ~~native GUI crate：egui~~（**作废**：Rust 独占生态；闸 6 前重新选型，见待拍板）
 - CLI 调用方式：**双模式**（`nz 49` 数字兼容 + `nz ping-icmp` 命名，维护静态映射表）
 - 目标平台：Tier 1 = macOS aarch64 + Linux x86_64；Tier 2 = Windows + FreeBSD（不阻塞提交）
-- workspace 切分：**现在就拆**（`nz-net` 库 + `nz` CLI + `nz-gui`，骨架阶段建好结构）；参数解析另增 **`nz-arg`**（自研、对齐 toolarg，非 clap 主路径）
-- 工具参数解析：**自研 `nz-arg` crate**（方案 A；MVP 含长名前缀 / argfile / MORE；`--kbd`/RADIO/Generate 后置）
+- 包结构切分：**现在就拆**（Zig 路径依赖包：`lib/nz_net` + `lib/nz_arg` + 根包 CLI；GUI 包闸 6 建）
+- 工具参数解析：**自研 `nz-arg` 包**（MVP 含长名前缀 / argfile / MORE；`--kbd`/RADIO/Generate 后置）
 - 工具 0：命令文件读成功即删；输出稳定行协议+结构化类型；分期实现；form 元数据按需挂 ArgSchema
 - 原 `test/netwibtest`：**分批整理成测试对照表**（随模块实现进度提取，放 `doc/netwib/test-matrix.md`，确保不遗漏边界用例）
-- Cargo edition：以根 `Cargo.toml` workspace 为准，edition 2024
-- crate 发布名：产品/CLI 仍叫 `nz`；若上 crates.io 再另取包名（现有 `nz` crate 已被占用）
-- GitHub：仓库 `rcrwhyg/nz`，默认分支 `main`；release-plz 仅手动触发。第 1–3 闸只本地提交；文档阶段结束、编码前统一 push
+- 工具链：**Zig 0.17.x**，`minimum_zig_version` 锁下限；升级仅在闸与闸之间
+- 发布名：产品/CLI 仍叫 `nz`
+- GitHub：仓库 `rcrwhyg/nz`，默认分支 `main`；~~release-plz~~（随 Rust 弃用，版本升级手动改 `build.zig.zon`）。第 1–3 闸只本地提交；文档阶段结束、编码前统一 push
 - 本地质量门：**pre-commit 唯一入口**（commit 钩子 + `pre-commit run --all-files`）；GitHub Actions 做远端对照，不另写平行 sh
+- 覆盖率：**降为参考指标**（Zig 无可靠强制工具；CI 硬门 = 全包测试绿 + spec 验收全覆盖；缺口记 spec）

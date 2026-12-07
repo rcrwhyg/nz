@@ -102,7 +102,7 @@ Usage：`nz 213 -i ips [-s data]`
 ## 218 — Netwox internal validation suite
 
 建议名：不作为用户工具暴露。
-原工具跑 netwox 内部自测。nz 用 `cargo nextest` / 库单测替代，**不复刻为 `nz 218`**，除非实现闸另拍板。清单保留以免「漏工具」误报。
+原工具跑 netwox 内部自测。nz 用 `zig build test` / 库单测替代，**不复刻为 `nz 218`**，除非实现闸另拍板。清单保留以免「漏工具」误报。
 
 ## 共同非目标
 

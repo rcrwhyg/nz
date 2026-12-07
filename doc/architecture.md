@@ -3,17 +3,17 @@
 原栈与 nz 目标（能力对齐，不是 C ABI 对齐）。
 
 ```
-netwib (C 库)     -->  nz-net（Rust 等价能力）
+netwib (C 库)     -->  nz-net（Zig 等价能力）
 toolarg / arg     -->  nz-arg（参数描述+解析；CLI/工具0/GUI 共用）
      |
 netwox (CLI)      -->  nz（数字工具号 + 具名子命令，双模式）
      |
-netwag (Tcl/Tk)   -->  nz-gui（native crate：egui，禁止 webview）
+netwag (Tcl/Tk)   -->  nz-gui（native 包，选型闸 6 前拍板，禁止 webview）
 ```
 
 `nz-arg` 设计见 [`doc/nz-arg/`](nz-arg/README.md)。MVP 不依赖 `nz-net`。
 
-安装/运行依赖（原版）：libpcap 或 WinPcap、可选 libnet、Tcl/Tk（仅 GUI）。Rust 侧用生态 crate 替代，不链原 `libnetwib`。
+安装/运行依赖（原版）：libpcap 或 WinPcap、可选 libnet、Tcl/Tk（仅 GUI）。Zig 侧零第三方运行时依赖，平台能力走系统 API/libc，不链原 `libnetwib`。
 
 ## 指针
 

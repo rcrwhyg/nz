@@ -16,10 +16,9 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 
 默认测试用**假 HTTP/FTP 通道**与假 DNS cache，不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`HttpClientCtx` + `request(method, uri, …)` + `UrlDownload` + `HttpServerCtx` + `serve_static_mulser`。禁止 `netwox_*`。
-
+`HttpClientCtx` + `request(method, uri, …)` + `UrlDownload` + `HttpServerCtx` + 静态多客户端 serve。禁止 `netwox_*`。
 ## 非目标
 
 - 不做 HTTPS/TLS（modern 闸）

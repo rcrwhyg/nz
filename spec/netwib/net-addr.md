@@ -18,10 +18,9 @@
 
 Ethernet 集合另支持 `/prefix` 与 `%prefix`（`%` 去掉两端广播地址）。端口集合：单值、`a-b`、逗号、`all`、`!` 排除。
 
-## Rust 形状
+## Zig 形状
 
-单值：`std::net::IpAddr`；Ethernet 用 `[u8; 6]` newtype（`Display` 如 `e0:69:95:6f:ed:9a`）；`u16` 端口。集合：本仓库类型，解析 `&str` → 规范化区间，迭代器产出单值。禁止 `netwib_*`。本闸不引入 IP 解析 crate。
-
+单值：`IpAddress`（本仓库 union，RFC 5952 输出）；Ethernet 用 6 字节 newtype（文本如 `e0:69:95:6f:ed:9a`）；`u16` 端口。集合：本仓库类型，解析文本 → 规范化区间，迭代器产出单值。禁止 `netwib_*`。零第三方依赖。
 ## 非目标
 
 - 不在本 spec 做 DNS 解析（工具 3 另依赖）

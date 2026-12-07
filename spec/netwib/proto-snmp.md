@@ -17,10 +17,9 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
 
 默认测试用**假 UDP SNMP 通道**，不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`SnmpSession` + `get/get_next/set/trap/trap2/inform` + `SnmpMessage` encode/decode + v3 USM MD5。
-
+`SnmpSession` + get/get_next/set/trap/trap2/inform + `SnmpMessage` encode/decode + v3 USM MD5。
 ## 非目标
 
 - 不做 SNMP over TCP/TLS（modern）

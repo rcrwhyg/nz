@@ -1,0 +1,42 @@
+//! 网络地址与本机配置。
+//!
+//! 对照 `spec/netwib/net-addr.md`、`net-device.md`、`net-conf.md`。
+
+const std = @import("std");
+
+pub const ip = @import("net/ip.zig");
+pub const ethernet = @import("net/ethernet.zig");
+pub const device = @import("net/device.zig");
+pub const port_set = @import("net/port_set.zig");
+pub const ip_set = @import("net/ip_set.zig");
+pub const conf = @import("net/conf.zig");
+pub const system_inventory = @import("net/system_inventory.zig");
+
+pub const IpAddress = ip.IpAddress;
+pub const Ipv4Address = ip.Ipv4Address;
+pub const Ipv6Address = ip.Ipv6Address;
+pub const EthernetAddress = ethernet.EthernetAddress;
+pub const EthernetAddressSet = ethernet.EthernetAddressSet;
+pub const HardwareType = device.HardwareType;
+pub const Device = device.Device;
+pub const FakeDeviceInventory = device.FakeDeviceInventory;
+pub const PortSet = port_set.PortSet;
+pub const IpAddressSet = ip_set.IpAddressSet;
+pub const IpOnDevice = conf.IpOnDevice;
+pub const ArpEntry = conf.ArpEntry;
+pub const RouteSource = conf.RouteSource;
+pub const Route = conf.Route;
+pub const Reachability = conf.Reachability;
+pub const FakeLocalConfiguration = conf.FakeLocalConfiguration;
+pub const SystemLocalConfiguration = system_inventory.SystemLocalConfiguration;
+
+test {
+    std.testing.refAllDecls(@This());
+    _ = @import("net/ip.zig");
+    _ = @import("net/ethernet.zig");
+    _ = @import("net/device.zig");
+    _ = @import("net/port_set.zig");
+    _ = @import("net/ip_set.zig");
+    _ = @import("net/conf.zig");
+    _ = @import("net/system_inventory.zig");
+}

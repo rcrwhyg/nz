@@ -33,7 +33,7 @@ HTML 入口把库分成 5 节（dat/sys/net/pkt/shw）；`err` 只在头文件�
 | 解码 | bufdec | hex / mixed / base64 等读入 |
 | 格式化 | fmt | sprintf 风格；Rust 用 `format!` + 专用编码器 |
 | TCP/IP checksum | checksum | **必须有**独立可测实现 |
-| 正则 | regexp | 用 Rust 正则 crate，语义对齐工具用法 |
+| 正则 | regexp | 自实现或零依赖方案，语义对齐工具用法（实现闸细化） |
 | 双向链表 | ring / ringi | `VecDeque` 或链表，按调用点定 |
 | 哈希表 | hash / hashi | `HashMap` |
 | TLV | tlv | 编解码能力 |

@@ -28,10 +28,9 @@
 
 IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP option 块过大归参数错误。
 
-## Rust 形状
+## Zig 形状
 
-每层一个结构 + `encode`/`decode`；packet 是有序层或枚举树。输入输出 `&[u8]` / `Vec<u8>`。禁止 `netwib_*`。本闸不加入 pcap crate。
-
+每层一个结构 + `encode`/`decode`；packet 是有序层或枚举树。输入输出 `[]const u8` / `ByteBuffer`。禁止 `netwib_*`。本闸不加入 pcap 依赖。
 ## 非目标
 
 - 不是 Wireshark 式协议树；DNS/DHCP 等「extended」解码可后置到 shw/应用 spec

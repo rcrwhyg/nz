@@ -16,7 +16,7 @@
 
 ## native 约束
 
-egui 列表；禁止 webview。
+native 列表（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

@@ -16,10 +16,9 @@
 
 Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失败则报错。测试不要求真降权。
 
-## Rust 形状
+## Zig 形状
 
-`fn open_sniff(device, filter) -> Sniff` + `fn dlt() -> Dlt` + 读下一帧。重组/重排是可叠的读过滤器，不是每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
-
+`openSniff(device, filter) !Sniff` + `dlt()` + 读下一帧。重组/重排是可叠的读过滤器，不是每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
 ## 非目标
 
 - 不实现 spoof 发送（后续 `net-spoof`）

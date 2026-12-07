@@ -23,7 +23,7 @@
 | `nz-arg-parser` | [`.cursor/skills/nz-arg-parser/SKILL.md`](../.cursor/skills/nz-arg-parser/SKILL.md) | `nz-arg`：bool 三态、help2、formupdate；非 clap |
 | `nz-privileges` | [`.cursor/skills/nz-privileges/SKILL.md`](../.cursor/skills/nz-privileges/SKILL.md) | raw socket、降权、授权目标 |
 | `nz-tool0-protocol` | [`.cursor/skills/nz-tool0-protocol/SKILL.md`](../.cursor/skills/nz-tool0-protocol/SKILL.md) | GUI 与 CLI 的工具 0 契约 |
-| `nz-gui-parity` | [`.cursor/skills/nz-gui-parity/SKILL.md`](../.cursor/skills/nz-gui-parity/SKILL.md) | lessons 工作流；egui only |
+| `nz-gui-parity` | [`.cursor/skills/nz-gui-parity/SKILL.md`](../.cursor/skills/nz-gui-parity/SKILL.md) | lessons 工作流；native only |
 
 ## 协议族（第 3 闸后再定是否拆）
 
@@ -32,6 +32,6 @@
 ## 明确不做
 
 - Axum / SQLx skill
-- 复制 `~/.cursor/skills` 里的通用 Rust skill
+- 复制 `~/.cursor/skills` 里的通用 skill
 - Tcl/Tk 移植 skill
 - webview / Tauri skill

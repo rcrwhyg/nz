@@ -16,10 +16,9 @@
 
 registry **backspace**：138、139、210（工具 0）。
 
-## Rust 形状
+## Zig 形状
 
-`SpiderConfig` + `Spider::run_pipeline` + `local_to_url` / `url_to_local`。
-
+`SpiderConfig` + `Spider.runPipeline` + `localToUrl` / `urlToLocal`。
 ## 非目标
 
 - 不对公网做 spider 集成测试
