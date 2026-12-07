@@ -28,4 +28,6 @@ syscall 纪律：**尽可能走裸 syscall**，目标是 Linux 不链 libc（静
 
 文件 IO 槽位：`std.Io` 的读写各有 **positional**（`pread` 系）与 **streaming**（顺序 `read` 系）两类槽位，Threaded 实现分别走 `pread64` / `readv`。`Dir.readFileAlloc`、`File.Reader` 走 positional 槽；而 procfs/sysfs 等 seq_file（如 `/proc/net/*`）不支持 pread——positional 读恒返回 0 字节且**不报错**，静默得到空流。读这类文件必须用 `File.readStreaming`（streaming 槽）。判据：文件读出 0 字节但 `cat` 有内容，先怀疑槽位选错。
 
+测试收集陷阱：文件只在**被分析**后其测试才进测试集——只被 `comptime os` 平台分支引用的文件，在其他平台编译时测试不收集（实证：netlink_inventory 在 macOS 是 87 项、在 Linux 是 93 项，本地全绿≠测试跑过）。跨平台纯函数测试用容器级 `comptime { _ = @import(...); }` 锚定引用，保证全平台收集。
+
 指针与解析：无 `unsafe` 块概念，纪律替代——所有缓冲区解析走带边界的 API；协议解析路径必须有边界/fuzz 测试。

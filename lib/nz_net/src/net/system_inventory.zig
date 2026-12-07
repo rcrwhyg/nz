@@ -1,9 +1,11 @@
 //! 真系统本机配置。
 //!
-//! 对照 `spec/netwib/net-conf.md`：Unix 上用 `getifaddrs` 读网卡/IP；
-//! Linux 再读 `/proc/net/{arp,route}`；其它 Unix 用接口前缀推导直连路由。
-//! 不依赖 root；失败返回 `err.Error.System`。
-//! Rust 期依赖 `if-addrs` crate；Zig 侧直接走 libc `getifaddrs`（零第三方包）。
+//! 对照 `spec/netwib/net-conf.md`：接口与 IP 枚举在 Linux 走
+//! **netlink 裸 syscall**（`netlink_inventory.zig`，零 libc），macOS 走
+//! libc `getifaddrs`（Apple 不保证裸 syscall ABI，libc 仅此处保留，
+//! 见 `doc/syscall-surface.md`）；Linux 再读 `/proc/net/{arp,route}`，
+//! 其它平台从接口前缀推导直连路由。不依赖 root；失败返回
+//! `err.Error.System`。
 //! Zig 0.17 移除了 `@cImport`，故 `struct ifaddrs` / sockaddr 布局手写声明：
 //! 地址字节按固定偏移读取（sin_addr @4、sin6_addr @8，BSD 与 Linux 一致），
 //! sa_family 宽度差异（BSD 1 字节带 sa_len 前缀、Linux 2 字节）按平台分支。
@@ -15,6 +17,14 @@ const ethernet = @import("ethernet.zig");
 const device = @import("device.zig");
 const ip = @import("ip.zig");
 const conf = @import("conf.zig");
+const netlink = @import("netlink_inventory.zig");
+
+comptime {
+    // 锚定引用：socket 枚举仅在 Linux 分支被引用，macOS 上文件本不会
+    // 被分析、其纯解析测试也不会进测试集（CI 实证 87 vs 93）。此引用
+    // 保证 netlink_inventory 的解析测试在全平台收集执行。
+    _ = netlink;
+}
 
 pub const EthernetAddress = ethernet.EthernetAddress;
 pub const IpAddress = ip.IpAddress;
@@ -88,66 +98,105 @@ pub const SystemLocalConfiguration = struct {
         errdefer snapshot.arena.deinit();
         const allocator = snapshot.arena.allocator();
 
-        var ifap: ?*Ifaddrs = null;
-        if (getifaddrs(&ifap) != 0) return err.Error.System;
-        defer freeifaddrs(ifap);
-
-        // 第一遍：唯一接口名（排序去重），编号按字典序从 1 起。
+        // 接口与 IP：Linux 走 netlink 裸 syscall（零 libc）；macOS 走 libc
+        // getifaddrs。两路统一产出：names（字典序）→ devices（按序编号）、
+        // ip_addresses（含掩码）。
         var names: std.ArrayList([]const u8) = .empty;
-        var iterator: ?*Ifaddrs = ifap;
-        while (iterator) |entry| : (iterator = entry.ifa_next) {
-            const name = entry.ifa_name orelse continue;
-            const name_text = std.mem.span(name);
-            var exists = false;
-            for (names.items) |existing| {
-                if (std.mem.eql(u8, existing, name_text)) {
-                    exists = true;
-                    break;
+        var devices_list: std.ArrayList(Device) = .empty;
+        var ip_addresses: std.ArrayList(IpOnDevice) = .empty;
+
+        if (comptime builtin.target.os.tag == .linux) {
+            const inventory = netlink.enumerate(allocator) catch return err.Error.System;
+            // 按名字字典序编号，与 getifaddrs 路径的编号规则一致。
+            std.mem.sort(netlink.Link, inventory.links, {}, struct {
+                fn lessThan(_: void, left: netlink.Link, right: netlink.Link) bool {
+                    return std.mem.order(u8, left.name, right.name) == .lt;
+                }
+            }.lessThan);
+            for (inventory.links) |link| {
+                const hardware_type: HardwareType = if (link.is_loopback) .loopback else .ethernet;
+                names.append(allocator, link.name) catch return err.Error.System;
+                devices_list.append(allocator, .{
+                    .number = @intCast(devices_list.items.len + 1),
+                    .easy_name = easyNameFor(allocator, link.name, hardware_type) catch return err.Error.System,
+                    .real_name = link.name,
+                    .hardware_type = hardware_type,
+                    .mtu = link.mtu orelse if (link.is_loopback) 65536 else 1500,
+                    .ethernet_address = if (link.mac) |mac_bytes| ethernet.EthernetAddress.fromBytes(mac_bytes) else null,
+                }) catch return err.Error.System;
+            }
+            for (inventory.addresses) |entry| {
+                const device_number = linkIndexToDeviceNumber(inventory.links, entry.index) orelse continue;
+                const netmask = netlink.prefixlenToNetmask(entry.address, entry.prefixlen) orelse continue;
+                ip_addresses.append(allocator, .{
+                    .device_number = device_number,
+                    .address = entry.address,
+                    .netmask = netmask,
+                    .is_ppp = false,
+                    .ppp_peer = null,
+                }) catch return err.Error.System;
+            }
+        } else if (comptime builtin.target.os.tag == .macos) {
+            var ifap: ?*Ifaddrs = null;
+            if (getifaddrs(&ifap) != 0) return err.Error.System;
+            defer freeifaddrs(ifap);
+
+            // 第一遍：唯一接口名（排序去重），编号按字典序从 1 起。
+            var iterator: ?*Ifaddrs = ifap;
+            while (iterator) |ifaddrs_entry| : (iterator = ifaddrs_entry.ifa_next) {
+                const name = ifaddrs_entry.ifa_name orelse continue;
+                const name_text = std.mem.span(name);
+                var exists = false;
+                for (names.items) |existing| {
+                    if (std.mem.eql(u8, existing, name_text)) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    const owned = allocator.dupe(u8, name_text) catch return err.Error.System;
+                    names.append(allocator, owned) catch return err.Error.System;
                 }
             }
-            if (!exists) {
-                const owned = allocator.dupe(u8, name_text) catch return err.Error.System;
-                names.append(allocator, owned) catch return err.Error.System;
-            }
-        }
-        std.mem.sort([]const u8, names.items, {}, struct {
-            fn lessThan(_: void, left: []const u8, right: []const u8) bool {
-                return std.mem.order(u8, left, right) == .lt;
-            }
-        }.lessThan);
+            std.mem.sort([]const u8, names.items, {}, struct {
+                fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+                    return std.mem.order(u8, left, right) == .lt;
+                }
+            }.lessThan);
 
-        var devices_list: std.ArrayList(Device) = .empty;
-        for (names.items) |name| {
-            const is_loopback = anyInterfaceLoopback(ifap.?, name);
-            const hardware_type: HardwareType = if (is_loopback) .loopback else .ethernet;
-            devices_list.append(allocator, .{
-                .number = @intCast(devices_list.items.len + 1),
-                .easy_name = easyNameFor(allocator, name, hardware_type) catch return err.Error.System,
-                .real_name = name,
-                .hardware_type = hardware_type,
-                .mtu = if (is_loopback) 65536 else 1500,
-                .ethernet_address = null,
-            }) catch return err.Error.System;
+            for (names.items) |name| {
+                const is_loopback = anyInterfaceLoopback(ifap.?, name);
+                const hardware_type: HardwareType = if (is_loopback) .loopback else .ethernet;
+                devices_list.append(allocator, .{
+                    .number = @intCast(devices_list.items.len + 1),
+                    .easy_name = easyNameFor(allocator, name, hardware_type) catch return err.Error.System,
+                    .real_name = name,
+                    .hardware_type = hardware_type,
+                    .mtu = if (is_loopback) 65536 else 1500,
+                    .ethernet_address = null,
+                }) catch return err.Error.System;
+            }
+
+            // 第二遍：IP 配置。
+            iterator = ifap;
+            while (iterator) |ifaddrs_entry| : (iterator = ifaddrs_entry.ifa_next) {
+                const name = ifaddrs_entry.ifa_name orelse continue;
+                const sa = ifaddrs_entry.ifa_addr orelse continue;
+                const address = sockaddrToIpAddress(sa) orelse continue;
+                const netmask = sockaddrToIpAddress(ifaddrs_entry.ifa_netmask) orelse continue;
+                const device_number = deviceNumberFor(names.items, std.mem.span(name)) orelse continue;
+                ip_addresses.append(allocator, .{
+                    .device_number = device_number,
+                    .address = address,
+                    .netmask = netmask,
+                    .is_ppp = false,
+                    .ppp_peer = null,
+                }) catch return err.Error.System;
+            }
+        } else {
+            @compileError("system_inventory: unsupported platform for interface enumeration");
         }
         snapshot.devices = devices_list.toOwnedSlice(allocator) catch return err.Error.System;
-
-        // 第二遍：IP 配置。
-        var ip_addresses: std.ArrayList(IpOnDevice) = .empty;
-        iterator = ifap;
-        while (iterator) |entry| : (iterator = entry.ifa_next) {
-            const name = entry.ifa_name orelse continue;
-            const sa = entry.ifa_addr orelse continue;
-            const address = sockaddrToIpAddress(sa) orelse continue;
-            const netmask = sockaddrToIpAddress(entry.ifa_netmask) orelse continue;
-            const device_number = deviceNumberFor(names.items, std.mem.span(name)) orelse continue;
-            ip_addresses.append(allocator, .{
-                .device_number = device_number,
-                .address = address,
-                .netmask = netmask,
-                .is_ppp = false,
-                .ppp_peer = null,
-            }) catch return err.Error.System;
-        }
         snapshot.ip_addresses = ip_addresses.toOwnedSlice(allocator) catch return err.Error.System;
 
         // ARP / 路由：Linux 读 /proc；其它平台从接口网段推导直连路由。
@@ -207,6 +256,14 @@ fn anyInterfaceLoopback(ifap: *Ifaddrs, name: []const u8) bool {
 fn deviceNumberFor(names: []const []const u8, name: []const u8) ?u32 {
     for (names, 0..) |existing, index| {
         if (std.mem.eql(u8, existing, name)) return @intCast(index + 1);
+    }
+    return null;
+}
+
+/// netlink 路径：链路索引 → 设备编号（= 字典序位置 + 1）。
+fn linkIndexToDeviceNumber(links: []const netlink.Link, index: u32) ?u32 {
+    for (links, 0..) |link, position| {
+        if (link.index == index) return @intCast(position + 1);
     }
     return null;
 }

@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         // system_inventory 走 libc getifaddrs。
-        .link_libc = true,
+        .link_libc = target.result.os.tag == .macos,
     });
 
     const mod_tests = b.addTest(.{
