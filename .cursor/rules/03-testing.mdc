@@ -17,6 +17,8 @@ zig build test
 kcov --include-path=lib build/kcov build/kcov-out   # 如已安装 kcov
 ```
 
+**平台分支**：`comptime os` 分支下的改动，本地交叉编译（`zig build -Dtarget=x86_64-linux-gnu`）只证明能编译，证明不了行为——真 Linux 行为只能由 GitHub Actions Linux runner 实跑验证。改了平台分支代码必须推分支、CI 绿后才算完成，本地全绿不算。实证教训：`/proc/net/*` 在 macOS 本地读得到、在 Linux 上 positional 读恒返回 0 字节，本地全绿完全是假象。
+
 特权/实时网络：默认不打真网卡。用 pcap/record 回放、用户态假接口、或构建开关隔离的特权测试。CI 不依赖 root，不对公网。
 
 GUI：测工作流与工具 0 契约，不以像素截图为主验收。

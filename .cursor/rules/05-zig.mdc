@@ -24,4 +24,6 @@ Zig 无 clippy 等价 lint 层：风格靠 zig fmt + std 惯例；命名与注�
 
 错误：各模块定义错误集；用户可见错误必须带上下文输出（对齐 netwox 错误面），禁止静默吞错或裸 `catch {}`。
 
+文件 IO 槽位：`std.Io` 的读写各有 **positional**（`pread` 系）与 **streaming**（顺序 `read` 系）两类槽位，Threaded 实现分别走 `pread64` / `readv`。`Dir.readFileAlloc`、`File.Reader` 走 positional 槽；而 procfs/sysfs 等 seq_file（如 `/proc/net/*`）不支持 pread——positional 读恒返回 0 字节且**不报错**，静默得到空流。读这类文件必须用 `File.readStreaming`（streaming 槽）。判据：文件读出 0 字节但 `cat` 有内容，先怀疑槽位选错。
+
 指针与解析：无 `unsafe` 块概念，纪律替代——所有缓冲区解析走带边界的 API；协议解析路径必须有边界/fuzz 测试。
