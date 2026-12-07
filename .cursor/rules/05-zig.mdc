@@ -18,6 +18,8 @@ Zig 无 clippy 等价 lint 层：风格靠 zig fmt + std 惯例；命名与注�
 
 依赖：**零第三方运行时依赖为默认态**。引入任何依赖（含 Zig 包与 C 库）走决策协议（问题 + 2~3 方案 + 优缺点 + 推荐），等确认。
 
+syscall 纪律：**尽可能走裸 syscall**，目标是 Linux 不链 libc（静态自包含，不吃 glibc 版本地狱）。注意 `link_libc = true` 会让 `std.posix` 全量经 libc 包装（`std/posix.zig`：`system = if (use_libc) std.c else linux`）。任何 libc 触点（`extern "c"`、`std.c.*`、`link_libc`）先登记 `doc/syscall-surface.md` 并走决策协议。
+
 包边界：`nz_arg` ↛ `nz_net`；CLI 依赖两库；GUI 只依赖工具 0 契约。用 Zig 包（路径依赖）保证编译期隔离。
 
 内存：显式传 `std.mem.Allocator`；命令级 arena；库代码不做全局/隐式分配。Debug 构建的运行时检查（越界、泄漏）视为安全网的一部分，禁止为绕过检查改 release 语义。
