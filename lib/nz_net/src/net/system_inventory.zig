@@ -270,9 +270,38 @@ pub fn networkAddress(address: IpAddress, netmask: IpAddress) ?IpAddress {
     return null;
 }
 
+/// 顺序读 procfs 小文件到 EOF。
+///
+/// `/proc/net/*` 是 seq_file：不支持 pread（按偏移读恒返回 0 字节），
+/// 而 `Dir.readFileAlloc` / `File.Reader` 底层走的都是
+/// `fileReadPositional` 槽（Threaded 实现为 `pread64`），读这类文件
+/// 会静默得到空流。故用 `File.readStreaming`——它走
+/// `file_read_streaming` 槽（Threaded 实现为顺序 `readv`），对
+/// seq_file 正确，且保留 `Io` 抽象的取消语义。
+fn readProcFileAlloc(allocator: std.mem.Allocator, io: std.Io, path: []const u8) err.Error![]u8 {
+    const file = std.Io.Dir.cwd().openFile(io, path, .{}) catch return err.Error.System;
+    defer file.close(io);
+    var list: std.ArrayList(u8) = .empty;
+    errdefer list.deinit(allocator);
+    var buf: [4096]u8 = undefined;
+    while (true) {
+        const n = file.readStreaming(io, &.{&buf}) catch |e| switch (e) {
+            error.EndOfStream => break,
+            // InputOutput/SystemResources 等真实 IO 故障统一归并为 System
+            //（与本文件 getifaddrs 等平台调用的错误口径一致）。
+            else => return err.Error.System,
+        };
+        // Threaded 的 posix 实现将 0 字节读转为 EndOfStream；此处防其他
+        // 实现按文档允许返回 0 导致死循环。
+        if (n == 0) break;
+        if (list.items.len + n > 1 << 20) return err.Error.System;
+        list.appendSlice(allocator, buf[0..n]) catch return err.Error.System;
+    }
+    return list.toOwnedSlice(allocator) catch err.Error.System;
+}
+
 fn parseProcArp(allocator: std.mem.Allocator, io: std.Io, names: []const []const u8) err.Error![]ArpEntry {
-    const text = std.Io.Dir.cwd().readFileAlloc(io, "/proc/net/arp", allocator, .limited(1 << 20)) catch
-        return err.Error.System;
+    const text = readProcFileAlloc(allocator, io, "/proc/net/arp") catch |e| return e;
     defer allocator.free(text);
     var entries: std.ArrayList(ArpEntry) = .empty;
     var lines = std.mem.splitScalar(u8, text, '\n');
@@ -307,8 +336,7 @@ fn parseProcRoute(
     names: []const []const u8,
     ip_addresses: []const IpOnDevice,
 ) err.Error![]Route {
-    const text = std.Io.Dir.cwd().readFileAlloc(io, "/proc/net/route", allocator, .limited(1 << 20)) catch
-        return err.Error.System;
+    const text = readProcFileAlloc(allocator, io, "/proc/net/route") catch |e| return e;
     defer allocator.free(text);
     var routes: std.ArrayList(Route) = .empty;
     var lines = std.mem.splitScalar(u8, text, '\n');
