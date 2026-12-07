@@ -14,10 +14,9 @@ UDP TFTP（RFC 1350 子集，对齐 netwox）：
 
 默认测试用**假 TFTP 通道**。
 
-## Rust 形状
+## Zig 形状
 
-`TftpClient` + `get/put` + `TftpServer::serve_mulser` + `mode Octet|Netascii`。
-
+`TftpClient` + get/put + `TftpServer` 多客户端 serve + `mode Octet|Netascii`。
 ## 非目标
 
 - 不做 TFTP 选项扩展（blocksize 等）除非 C 已有

@@ -4,14 +4,13 @@ Thank you for your interest in contributing!
 
 ## Development Setup
 
-1. Install Rust (stable, latest)
+1. Install [Zig](https://ziglang.org) 0.17.x (`minimum_zig_version` in `build.zig.zon` is the floor; upgrades happen only between gates)
 2. Install dev tools:
    ```bash
-   cargo install cargo-nextest cargo-deny typos-cli git-cliff cargo-llvm-cov
-   brew install pre-commit
+   brew install pre-commit typos
    pre-commit install
    ```
-3. Build: `cargo build`
+3. Build: `zig build`
 
 `pre-commit install` writes `.git/hooks/pre-commit` (the `.git` directory is hidden in most editors). Confirm with:
 
@@ -34,10 +33,9 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 
 Before submitting a PR, ensure:
 
-- `cargo fmt --all -- --check` passes
-- `cargo clippy --all-targets --all-features -- -D warnings` is clean
-- `cargo nextest run --all-features --no-tests warn` is green
-- `cargo deny check` passes
+- `zig fmt --check src lib build.zig build.zig.zon` passes
+- `zig build` is clean (zero warnings)
+- `zig build test` is green in the root package and in `lib/nz_net` and `lib/nz_arg`
 - `typos` finds no issues
 
 `pre-commit install` makes `git commit` run that gate. To run it without committing:

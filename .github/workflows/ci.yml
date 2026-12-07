@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
-
 jobs:
   check:
     runs-on: ${{ matrix.os }}
@@ -21,47 +17,30 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
         with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+          version: 0.17.1
 
       - name: Format
-        run: cargo fmt --all -- --check
+        run: zig fmt --check src lib build.zig build.zig.zon
 
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Build
+        run: zig build
 
-      - name: Test
-        uses: taiki-e/install-action@nextest
-      - run: cargo nextest run --all-features --no-tests warn
+      - name: Test (root CLI)
+        run: zig build test
+
+      - name: Test (nz_net)
+        run: zig build test
+        working-directory: lib/nz_net
+
+      - name: Test (nz_arg)
+        run: zig build test
+        working-directory: lib/nz_arg
 
       - name: Typos
         uses: crate-ci/typos@master
         with:
           config: _typos.toml
-
-  deny:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
-
-  coverage:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Coverage (nz-net line ≥95%)
-        run: cargo llvm-cov -p nz-net --all-features --summary-only --fail-under-lines 95 --lcov --output-path lcov-nz-net.info
-      - name: Coverage (nz-arg line ≥95%)
-        run: cargo llvm-cov -p nz-arg --all-features --summary-only --fail-under-lines 95 --lcov --output-path lcov-nz-arg.info
-      - name: Upload coverage
-        uses: codecov/codecov-action@v7
-        with:
-          files: lcov-nz-net.info,lcov-nz-arg.info
-          fail_ci_if_error: false

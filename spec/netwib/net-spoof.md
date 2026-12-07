@@ -15,10 +15,9 @@
 
 默认测试用**假后端**：记下发出的字节与选用的路径，不打真网。真路径 `privileged-tests`；CI 不对公网、不依赖 root。仅本机 / 实验室 / 书面授权目标。
 
-## Rust 形状
+## Zig 形状
 
-`fn open_spoof_link(device) -> Spoof` + `fn open_spoof_ip(SpoofIp) -> Spoof` + `fn send(&[u8])`。禁止 `netwib_*`。本闸不加运行时依赖。
-
+`openSpoofLink(device) !Spoof` + `openSpoofIp(...) !Spoof` + `send(data)`。禁止 `netwib_*`。本闸不加运行时依赖。
 ## 非目标
 
 - 不在本 spec 解析 BPF（那是 sniff）

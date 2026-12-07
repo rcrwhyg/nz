@@ -13,10 +13,9 @@
 3. **解码读入**：`data`、`hexa`、`mixed`、`base64`。mixed：十六进制无 `0x` 前缀；文本用单引号；`''` 表示一个 `'`。例：`'hello' 09 'bob'`、`'a''b'` → `a'b`。非法 hex/mixed/base64 归参数错误（见 err）。
 4. **TCP/IP checksum**：Internet 一补码，结果为**主机序** `u16`（对照 `checksum.h`）。支持整块计算与分段 update/close，供 IP/TCP/UDP 伪头使用。空缓冲对照实现为 `0xFFFF`。
 
-## Rust 形状
+## Zig 形状
 
-缓冲：`Vec<u8>` 或等价（不暴露 C buf 窗）。编码：`enum Encode` + `fn encode(&[u8], Encode) -> String`（或写到 `Vec<u8>`）。解码：`fn decode(&[u8], Decode) -> Result<Vec<u8>>`。checksum：`fn checksum(data: &[u8]) -> u16` 与 hasher 式 API。禁止 `netwib_*`。实现闸再选是否引入小 crate（本闸不加依赖）。
-
+缓冲：`ByteBuffer`（ArrayList 后备，不暴露 C buf 窗）。编码：`EncodeFormat` 枚举 + `encode(data, format)`（或写进缓冲）。解码：`decode(data, format) ![]u8`。checksum：`InternetChecksum` 与 hasher 式 API。禁止 `netwib_*`。零第三方依赖。
 ## 非目标
 
 - C 字符串、裸指针、bufpool、fmt/sprintf、uint64 仿真

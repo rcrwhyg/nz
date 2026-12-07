@@ -15,10 +15,9 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
 
 默认测试用**假 IO**：注入/捕获 DNS 字节，不打真 resolver。真路径 `privileged-tests`；CI 不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`DnsQuestion` + `encode_question` / `decode_packet` + `query_udp` / `query_tcp` + `build_fixed_answer`。禁止 `netwib_*`。本闸不加运行时依赖。
-
+`DnsQuestion` + `encodeQuestion` / `decodePacket` + `queryUdp` / `queryTcp` + `buildFixedAnswer`。禁止 `netwib_*`。本闸不加运行时依赖。
 ## 非目标
 
 - 不做 DNSSEC（进 `spec/modern/`）

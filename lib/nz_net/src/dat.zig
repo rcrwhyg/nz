@@ -1,0 +1,27 @@
+//! `dat` 子集：缓冲、编解码、Internet 校验和。
+//!
+//! 对照 `spec/netwib/dat.md` 与 netwib `dat/{buf,bufenc,bufdec,checksum}.h`。
+//! 不引入额外运行时依赖（Base64 等为自研实现）。
+
+const std = @import("std");
+
+pub const buffer = @import("dat/buffer.zig");
+pub const checksum = @import("dat/checksum.zig");
+pub const decode = @import("dat/decode.zig");
+pub const encode = @import("dat/encode.zig");
+
+pub const ByteBuffer = buffer.ByteBuffer;
+pub const InternetChecksum = checksum.InternetChecksum;
+pub const checksumBytes = checksum.checksumBytes;
+pub const DecodeFormat = decode.DecodeFormat;
+pub const decodeInput = decode.decodeInput;
+pub const EncodeFormat = encode.EncodeFormat;
+pub const encodeBytes = encode.encodeBytes;
+
+test {
+    std.testing.refAllDecls(@This());
+    _ = @import("dat/buffer.zig");
+    _ = @import("dat/checksum.zig");
+    _ = @import("dat/decode.zig");
+    _ = @import("dat/encode.zig");
+}

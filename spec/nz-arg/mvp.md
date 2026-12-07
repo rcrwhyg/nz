@@ -23,14 +23,13 @@
 
 不复制 C API；不依赖 `nz-net`。
 
-## Rust 形状
+## Zig 形状
 
 - `ArgSpec` / `ArgSchema` / `ParseMode` / `ParsedArgs` / `ParseOutcome` / `ParseError`
-- `parse(schema, args, mode) -> Result<ParseOutcome, ParseError>`（`args` **不含**程序名）
-- MVP `value_kind`：`Bool`、`String`、`U32`
+- `parse(allocator, io, schema, args, mode, failure) !ParseOutcome`（`args` **不含**程序名；文案走 `?*ParseFailure`）
+- MVP `value_kind`：`boolean`、`string`、`uint32`
 
 详见 [`doc/nz-arg/design.md`](../../doc/nz-arg/design.md)。
-
 ## 非目标（本闸后置）
 
 - `--kbd` / `--kbd-*` 交互补全（遇到时返回明确错误，不假装成功）

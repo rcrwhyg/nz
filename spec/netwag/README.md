@@ -1,6 +1,6 @@
 # GUI 工作流 spec
 
-相位：`spec/_index.md` 第 12 项。对照 [doc/netwag/workflows.md](../../doc/netwag/workflows.md)。实现 crate：**egui**（禁止 webview）。
+相位：`spec/_index.md` 第 12 项。对照 [doc/netwag/workflows.md](../../doc/netwag/workflows.md)。实现包：`nz-gui`（选型闸 6 前重新拍板；egui 已作废；禁止 webview）。
 
 笔记本结构：Local_info / Remote_info / Clipboard / Tool（内含 Search / Help / Form / Running / History）。
 

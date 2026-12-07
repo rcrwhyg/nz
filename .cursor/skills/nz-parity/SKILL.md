@@ -24,7 +24,7 @@ description: >-
 - 命令组织（双模式：`nz 49` 与 `nz ping-icmp`）
 - 内部架构（Rust 类型，不复制 `netwib_*`）
 - 屏幕排版（字段必须还在）
-- GUI 控件（egui，不对齐 Tk 像素）
+- GUI 控件（native，不对齐 Tk 像素）
 
 ## 禁止
 

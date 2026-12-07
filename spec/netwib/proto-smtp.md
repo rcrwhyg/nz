@@ -16,10 +16,9 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
 
 默认测试用**假 SMTP 通道**，不对公网。
 
-## Rust 形状
+## Zig 形状
 
-`SmtpClient::probe` + `SmtpClient::send` + `MimeMessage::build_*` + `SmtpServer::serve_mulser`。
-
+`SmtpClient.probe` + `SmtpClient.send` + `MimeMessage.build_*` + `SmtpServer` 多客户端 serve。
 ## 非目标
 
 - 不做 SMTPS/STARTTLS（modern）

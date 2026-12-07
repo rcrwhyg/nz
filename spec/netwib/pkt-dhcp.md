@@ -16,10 +16,9 @@ DHCPv4 over Ethernet/UDP（67/68）编解码与客户端状态机：
 
 默认测试用**假 sniff/spoof 通道**，注入 OFFER/ACK，不对公网。
 
-## Rust 形状
+## Zig 形状
 
 `Dhcp4Packet` encode/decode + `DhcpClientDiscover` + `DhcpClientInform`。
-
 ## 非目标
 
 - 不做 DHCPv6

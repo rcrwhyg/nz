@@ -19,7 +19,7 @@
 
 ## native 约束
 
-egui `TextEdit` / `TreeView`；禁止 webview。
+native 文本框 / 树控件（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

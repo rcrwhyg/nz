@@ -9,11 +9,11 @@ alwaysApply: true
 
 对照源 `netw-ib-ox-ag-5.39.0/` 只读，整树 gitignore，禁止修改或 `git add`。
 
-GUI：仅 native crate（**egui**）。禁止 Tauri / Wry / webview / Tcl-Tk 移植。
+GUI：native（技术选型闸 6 前重新拍板；egui 决策已随 Rust→Zig 迁移作废）。禁止 Tauri / Wry / webview / Tcl-Tk 移植。
 
 后置（实现前单独批准）：工具 73–86、98、101、130–132。清单见 `spec/netaudit/_deferred.md`。
 
-当前闸（按族实现用户工具）：一次一工具；已实现工具 0 契约与工具 1。禁止 GUI、后置审计。运行时依赖须按决策协议先商量。禁止以 clap 作工具参数主路径（见 `07-nz-arg.mdc`）。
+当前闸（按族实现用户工具）：一次一工具；已实现工具 0 契约与工具 1。禁止 GUI、后置审计。运行时依赖须按决策协议先商量。禁止以第三方参数库作工具参数主路径（见 `07-nz-arg.mdc`）。
 
 对齐 5.39.0 完成前，禁止用「现代化」改变旧工具语义。现代协议只进 `spec/modern/`。
 

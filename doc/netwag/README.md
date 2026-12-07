@@ -11,4 +11,4 @@
 
 功能面见 [../inventory.md](../inventory.md)。GUI spec 模板：`spec/TEMPLATE-gui.md`。
 
-约束：native crate = **egui**。
+约束：native 包（选型闸 6 前重新拍板；egui 已随语言迁移作废）。

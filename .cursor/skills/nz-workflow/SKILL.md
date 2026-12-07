@@ -23,7 +23,7 @@ description: >-
 
 一个可独立验收、可 git 回退的单元（一块库能力、一个工具、一条 GUI 工作流）。不要整族一次做完。
 
-完成才算完：范围内 spec 存在 → 实现 + 自动化测试 → `cargo test` 全绿 → 零 warning → pre-commit → 用户 review → 确认后才提交。第 1–3 闸只本地提交。
+完成才算完：范围内 spec 存在 → 实现 + 自动化测试 → `zig build test` 全绿 → 零 warning → pre-commit → 用户 review → 确认后才提交。第 1–3 闸只本地提交。
 
 ## 决策
 

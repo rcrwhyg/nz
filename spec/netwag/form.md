@@ -28,7 +28,7 @@
 
 ## native 约束
 
-egui 面板布局；禁止 webview。
+native 面板布局（选型闸 6 前拍板）；禁止 webview。
 
 ## 验收
 

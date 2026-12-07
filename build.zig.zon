@@ -1,0 +1,16 @@
+.{
+    .name = .nz,
+    .version = "0.1.0",
+    .fingerprint = 0xa77ccf49cbfa6b8,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .nz_net = .{ .path = "lib/nz_net" },
+        .nz_arg = .{ .path = "lib/nz_arg" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "lib",
+    },
+}

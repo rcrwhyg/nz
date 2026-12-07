@@ -19,10 +19,9 @@ DLT 枚举与 `device.h` 同模块，但**各卡 sniff/spoof 能否用及 DLT** 
 
 不在本 spec 做键盘选设备（那是 CLI）。
 
-## Rust 形状
+## Zig 形状
 
-`struct Device { .. }` + `fn list_devices() -> Result<Vec<Device>>`。测试用假列表，不要求 CI 有真网卡。禁止 `netwib_*`。读真网卡的代码可 `cfg` 且默认测试不调用。
-
+`Device` 结构 + `listDevices(allocator) ![]const Device`。测试用假列表，不要求 CI 有真网卡。禁止 `netwib_*`。读真网卡的平台分支按 comptime 隔离，默认测试不调用。
 ## 非目标
 
 - 不在本 spec 实现 sniff/spoof IO，也不探测每卡 DLT

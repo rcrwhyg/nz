@@ -13,10 +13,9 @@
 3. **htmlfile 相对→绝对**：135 用基准 `--url` 把 `-i` 中相对链接写成绝对 URL 到 `-o`。
 4. **unlink local**：222 去掉指向 local/unknown scheme 的链接，保留 http/https/ftp 等远端链接（对照 `htmltag` uriformat）。
 
-## Rust 形状
+## Zig 形状
 
-`url_canon` + `html_extract_urls` + `html_make_absolute` + `html_unlink_local`。
-
+`urlCanon` + `htmlExtractUrls` + `htmlMakeAbsolute` + `htmlUnlinkLocal`。
 ## 非目标
 
 - 不做完整 HTML5 解析器

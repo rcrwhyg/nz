@@ -26,7 +26,7 @@
 
 - **release**：默认编进二进制，出现在 `nz 0 --tools`
 - **deferred**：后置审计/暴力破解（见 [netaudit/_deferred.md](../netaudit/_deferred.md)），默认不编进发布二进制，也不出现在默认 `--tools`
-- **hidden**：不作为用户工具列出。工具 0 可 `nz 0` 调用但不进 Search；工具 218 用 `cargo nextest` 替代，**不**提供 `nz 218`
+- **hidden**：不作为用户工具列出。工具 0 可 `nz 0` 调用但不进 Search；工具 218 用 `zig build test` 替代，**不**提供 `nz 218`
 
 ### 双模式
 
@@ -58,9 +58,9 @@
 
 原 `toolstart=1000` 只是 C 把工具号编进树节点的偏移，nz **不**要求保留 1000。
 
-## Rust 形状
+## Zig 形状
 
-`nz` crate 内编译期表（或等价）：`ToolId` → 元数据 + 入口。建议名反向映射同一入口。禁止 `netwox_*` 符号。本闸不加运行时依赖。
+`nz` 根包编译期表（或等价）：`ToolId` → 元数据 + 入口。建议名反向映射同一入口。禁止 `netwox_*` 符号。本闸不加运行时依赖。
 
 ## 非目标
 

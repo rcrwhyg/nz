@@ -1,4 +1,5 @@
-/target
+zig-out/
+.zig-cache/
 /netw-ib-ox-ag-5.39.0/
 .env
 lcov.info
