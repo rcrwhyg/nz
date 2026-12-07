@@ -246,6 +246,11 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
     return buf.toOwned();
 }
 
+/// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
+/// 能力对账（`scripts/gen_capability_ledger.py`）以此与
+/// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4 };
+
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
     ctx: *cli_mod.RunCtx,
@@ -418,4 +423,19 @@ test "help_and_help2_flags_exist" {
     try std.testing.expectEqual(false, help.help.include_advanced);
     const help2 = try nz_arg.parse(t.ctx.allocator, t.ctx.io, &schema, &.{"--help2"}, .cli, null);
     try std.testing.expectEqual(true, help2.help.include_advanced);
+}
+
+// 已实现编号不得命中「registered but not implemented」桩路径。
+test "implemented_tool_ids_do_not_hit_stub" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    for (IMPLEMENTED_TOOL_IDS) |id| {
+        const entry = lookupById(id) orelse return error.TestUnexpectedResult;
+        var failure: cli_mod.Fail = .{};
+        // 工具 0 传 --help（dispatch 内部消化并返回 0）；1-4 为无参可跑的信息工具。
+        const args: []const []const u8 = if (id == 0) &.{"--help"} else &.{};
+        const code = try invokeTool(&t.ctx, entry, args, &failure);
+        // 桩路径的特征码是 2；非 2 即接通了真实工具（退出码语义归各工具测试）。
+        try std.testing.expect(code != 2);
+    }
 }
