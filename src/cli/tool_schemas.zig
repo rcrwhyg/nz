@@ -132,6 +132,20 @@ pub fn tool169Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool169_specs, null) catch unreachable;
 }
 
+/// 工具 187 参数表（对照 `000187.c` / `spec/netwox/info/187.md`）。
+const tool187_specs = [_]ArgSpec{
+    ArgSpec.optionalU32('t', "time", "time in seconds since epoch", null),
+    ArgSpec.optionalBool('r', "disp-rfc822", "RFC 822 format"),
+    ArgSpec.optionalBool('u', "disp-unixdate", "date(1) format"),
+    ArgSpec.optionalBool('h', "disp-human", "human readable format"),
+    ArgSpec.optionalBool('s', "disp-sec", "seconds"),
+    ArgSpec.optionalBool('n', "disp-secnsec", "seconds + nanoseconds"),
+};
+
+pub fn tool187Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool187_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -149,6 +163,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         12 => tool12Schema(),
         13 => tool13Schema(),
         169 => tool169Schema(),
+        187 => tool187Schema(),
         else => null,
     };
 }
@@ -205,6 +220,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display simple network configuration easy to parse.",
             .example = "nz 169",
             .usage = "nz 169|-|net-conf-simple",
+        },
+        187 => .{
+            .help = "Display date and time.",
+            .example = "nz 187",
+            .usage = "nz 187|-|datetime [-t uint32] [-r|+r] [-u|+u] [-h|+h] [-s|+s] [-n|+n]",
         },
         else => null,
     };

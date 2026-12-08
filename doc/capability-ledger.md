@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 10 |
-| 已登记未实现 | 195 |
+| 已实现 | 11 |
+| 已登记未实现 | 194 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **10 / 186（5.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **11 / 186（5.9%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
-| notnet | 15 | 0 | 15 | 0 |
+| notnet | 15 | 1 | 14 | 0 |
 | notnet-file | 12 | 0 | 12 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 0 | 11 | 0 |
@@ -80,6 +80,7 @@
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
+| 187 | `datetime` | Display date and time |
 
 ## 后续推进
 

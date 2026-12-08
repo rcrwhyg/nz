@@ -42,6 +42,9 @@ pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
 pub const runNetConfSimpleWith = net_conf_simple.runNetConfSimpleWith;
 pub const NetConfSimpleError = net_conf_simple.NetConfSimpleError;
+pub const datetime = @import("datetime.zig");
+pub const runDatetime = datetime.runDatetime;
+pub const DateTimeError = datetime.DateTimeError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -54,4 +57,5 @@ test {
     _ = @import("param_values.zig");
     _ = @import("dlt_info.zig");
     _ = @import("net_conf_simple.zig");
+    _ = @import("datetime.zig");
 }
