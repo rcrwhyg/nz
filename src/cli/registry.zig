@@ -249,7 +249,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 12, 13, 169, 187 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 12, 13, 169, 187, 213 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -260,7 +260,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 12, 13, 169, 187 => {
+        1, 2, 3, 4, 5, 6, 12, 13, 169, 187, 213 => {
             var tool_failure: cli_mod.Fail = .{};
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -272,7 +272,8 @@ pub fn invokeTool(
                 12 => @import("tools/tools.zig").runParamValues(ctx, tool_arguments, &tool_failure),
                 13 => @import("tools/tools.zig").runDltInfo(ctx, tool_arguments, &tool_failure),
                 169 => @import("tools/tools.zig").runNetConfSimple(ctx, tool_arguments, &tool_failure),
-                else => @import("tools/tools.zig").runDatetime(ctx, tool_arguments, &tool_failure),
+                187 => @import("tools/tools.zig").runDatetime(ctx, tool_arguments, &tool_failure),
+                else => @import("tools/tools.zig").runIpList(ctx, tool_arguments, &tool_failure),
             };
             const text = result catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,

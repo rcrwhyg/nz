@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 11 |
-| 已登记未实现 | 194 |
+| 已实现 | 12 |
+| 已登记未实现 | 193 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **11 / 186（5.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **12 / 186（6.5%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
-| notnet | 15 | 1 | 14 | 0 |
+| notnet | 15 | 2 | 13 | 0 |
 | notnet-file | 12 | 0 | 12 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 0 | 11 | 0 |
@@ -81,6 +81,7 @@
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
+| 213 | `ip-list` | Display a list of IP addresses |
 
 ## 后续推进
 

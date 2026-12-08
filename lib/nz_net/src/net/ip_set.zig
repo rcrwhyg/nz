@@ -116,6 +116,30 @@ pub const IpAddressSet = struct {
         return IpAddressSetIterator{ .set = self };
     }
 
+    /// 展开（有限）集合为排序且去重的地址列表（对照 `IPS_SU`）。
+    ///
+    /// 家族顺序 v4 < v6，同族按数值升序；重叠范围与重复只保留一份。
+    /// `all` 不枚举（与 [`iterator`] 同口径）。v6 大 CIDR 逐地址展开，
+    /// 规模与原版 `netwib_ips_index` 一致，调用方注意内存。
+    pub fn expandSortedUnique(self: *const IpAddressSet, allocator: std.mem.Allocator) err.Error![]IpAddress {
+        var list: std.ArrayList(IpAddress) = .empty;
+        errdefer list.deinit(allocator);
+        var it = self.iterator();
+        while (it.next()) |address| {
+            list.append(allocator, address) catch return err.Error.OutOfMemory;
+        }
+        std.mem.sort(IpAddress, list.items, {}, addressLessThan);
+        var write: usize = 0;
+        for (list.items) |address| {
+            if (write == 0 or !list.items[write - 1].eql(address)) {
+                list.items[write] = address;
+                write += 1;
+            }
+        }
+        list.shrinkRetainingCapacity(write);
+        return list.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
+    }
+
     /// 加入；重复忽略（spec `ip_add_duplicate_ok`）。
     ///
     /// 解析失败时返回 `err.Error.InvalidParameter`。
@@ -184,6 +208,14 @@ pub const IpAddressSet = struct {
         self.excludes.deinit(allocator);
     }
 };
+
+/// 排序比较：家族 v4 < v6，同族按数值升序（与 `IpRangeKey` 同序）。
+fn addressLessThan(_: void, left: IpAddress, right: IpAddress) bool {
+    const left_key = IpRangeKey.fromAddress(left);
+    const right_key = IpRangeKey.fromAddress(right);
+    if (left_key.family_rank != right_key.family_rank) return left_key.family_rank < right_key.family_rank;
+    return left_key.value < right_key.value;
+}
 
 fn hasInclude(includes: []const IpInclude, target: IpInclude) bool {
     for (includes) |include| {
@@ -477,4 +509,34 @@ test "ip_remove_exclude_and_invalid_parse" {
     try set.remove("!1.2.3.4");
     try std.testing.expect(set.contains(.{ .v4 = Ipv4Address.fromBytes(.{ 1, 2, 3, 4 }) }));
     try std.testing.expectError(err.Error.InvalidParameter, IpAddressSet.parse(allocator, "not-an-ip"));
+}
+
+test "ip_expand_sorted_unique_orders_and_dedupes" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(allocator, "1.2.3.5,1.2.3.4,1.2.3.4-1.2.3.5,2001:db8::1,::1");
+    defer set.deinit(allocator);
+    const list = try set.expandSortedUnique(allocator);
+    defer allocator.free(list);
+    // v4 升序在前，v6 按数值升序在后；重叠范围与重复只保留一份。
+    try std.testing.expectEqual(@as(usize, 4), list.len);
+    try std.testing.expect(list[0].eql(try IpAddress.parse("1.2.3.4")));
+    try std.testing.expect(list[1].eql(try IpAddress.parse("1.2.3.5")));
+    try std.testing.expect(list[2].eql(try IpAddress.parse("::1")));
+    try std.testing.expect(list[3].eql(try IpAddress.parse("2001:db8::1")));
+}
+
+test "ip_expand_sorted_unique_empty_and_single" {
+    const allocator = std.testing.allocator;
+    var empty = try IpAddressSet.parse(allocator, " ");
+    defer empty.deinit(allocator);
+    const empty_list = try empty.expandSortedUnique(allocator);
+    defer allocator.free(empty_list);
+    try std.testing.expectEqual(@as(usize, 0), empty_list.len);
+
+    var single = try IpAddressSet.parse(allocator, "9.9.9.9");
+    defer single.deinit(allocator);
+    const single_list = try single.expandSortedUnique(allocator);
+    defer allocator.free(single_list);
+    try std.testing.expectEqual(@as(usize, 1), single_list.len);
+    try std.testing.expect(single_list[0].eql(try IpAddress.parse("9.9.9.9")));
 }

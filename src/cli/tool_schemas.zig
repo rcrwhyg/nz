@@ -146,6 +146,16 @@ pub fn tool187Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool187_specs, null) catch unreachable;
 }
 
+/// 工具 213 参数表（对照 `000213.c` / `spec/netwox/info/213.md`）。
+const tool213_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list of addresses to display"),
+    adv(ArgSpec.optionalString('s', "separator", "separator to use", null)),
+};
+
+pub fn tool213Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool213_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -164,6 +174,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         13 => tool13Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
+        213 => tool213Schema(),
         else => null,
     };
 }
@@ -225,6 +236,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display date and time.",
             .example = "nz 187",
             .usage = "nz 187|-|datetime [-t uint32] [-r|+r] [-u|+u] [-h|+h] [-s|+s] [-n|+n]",
+        },
+        213 => .{
+            .help = "Display a list of IP addresses.",
+            .example = "nz 213 -i 1.2.3.4-1.2.3.5",
+            .usage = "nz 213|-|ip-list -i ips [-s data]",
         },
         else => null,
     };

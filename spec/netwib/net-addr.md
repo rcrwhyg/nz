@@ -29,13 +29,15 @@ Ethernet 集合另支持 `/prefix` 与 `%prefix`（`%` 去掉两端广播地址�
 
 ## 验收
 
-- [ ] `ip_parse_single_and_cidr`：`1.2.3.4`、`1.2.3.0/24` 展开正确
-- [ ] `ip_percent_excludes_ends`：`1.2.3.0%24` 不含 `.0` 与 `.255`
-- [ ] `ip_list_all_not_and_comma`：`all,!1.2.3.4` 不含该地址
-- [ ] `ip_add_duplicate_ok`：重复加入成功且集合不变
-- [ ] `eth_parse_colon`：`aa:bb:cc:dd:ee:ff` 大小写均可读可写
-- [ ] `eth_percent_excludes_ends`：`a:b:c:d:e:0%40` 不含 `…:00` 与 `…:ff`
-- [ ] `port_range_iter`：`80-82` 产出 80、81、82
+- [x] `ip_parse_single_and_cidr`：`1.2.3.4`、`1.2.3.0/24` 展开正确
+- [x] `ip_percent_excludes_ends`：`1.2.3.0%24` 不含 `.0` 与 `.255`
+- [x] `ip_list_all_not_and_comma`：`all,!1.2.3.4` 不含该地址
+- [x] `ip_add_duplicate_ok`：重复加入成功且集合不变
+- [x] `eth_parse_colon`：`aa:bb:cc:dd:ee:ff` 大小写均可读可写
+- [x] `eth_percent_excludes_ends`：`a:b:c:d:e:0%40` 不含 `…:00` 与 `…:ff`
+- [x] `port_range_iter`：`80-82` 产出 80、81、82
+- [x] `ip_expand_sorted_unique_orders_and_dedupes`：IPS_SU 排序去重（补充项，2026-12-08）
+- [x] `ip_expand_sorted_unique_empty_and_single`：空集与单地址（补充项）
 
 ## 覆盖率
 

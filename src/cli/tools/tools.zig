@@ -45,6 +45,9 @@ pub const NetConfSimpleError = net_conf_simple.NetConfSimpleError;
 pub const datetime = @import("datetime.zig");
 pub const runDatetime = datetime.runDatetime;
 pub const DateTimeError = datetime.DateTimeError;
+pub const ip_list = @import("ip_list.zig");
+pub const runIpList = ip_list.runIpList;
+pub const IpListError = ip_list.IpListError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -58,4 +61,5 @@ test {
     _ = @import("dlt_info.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");
+    _ = @import("ip_list.zig");
 }
