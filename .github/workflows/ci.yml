@@ -41,6 +41,6 @@ jobs:
         working-directory: lib/nz_arg
 
       - name: Typos
-        uses: crate-ci/typos@master
+        uses: crate-ci/typos@v1.53.0
         with:
           config: _typos.toml
