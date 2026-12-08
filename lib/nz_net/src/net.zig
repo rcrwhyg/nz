@@ -11,6 +11,16 @@ pub const port_set = @import("net/port_set.zig");
 pub const ip_set = @import("net/ip_set.zig");
 pub const conf = @import("net/conf.zig");
 pub const system_inventory = @import("net/system_inventory.zig");
+pub const sniff = @import("net/sniff.zig");
+pub const spoof = @import("net/spoof.zig");
+
+comptime {
+    // 锚定：平台相关模块（真后端仅 Linux 引用）的纯逻辑测试须全平台
+    // 收集执行（见 05-zig 规则「测试收集陷阱」）。
+    _ = @import("net/af_packet.zig");
+    _ = @import("net/sniff.zig");
+    _ = @import("net/spoof.zig");
+}
 
 pub const IpAddress = ip.IpAddress;
 pub const Ipv4Address = ip.Ipv4Address;

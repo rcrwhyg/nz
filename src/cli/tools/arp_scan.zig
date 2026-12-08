@@ -2,13 +2,12 @@
 //!
 //! 对照 `spec/netwox/info/005.md` 与 `tools/000005.c`。
 //!
-//! 解析后端按决策协议（方案 C，2026-12-08）分层：本任务交付工具壳与
-//! 注入式解析器，生产 resolver v1 为**被动**查询系统 ARP 表
-//! （Linux `/proc/net/arp`）；主动 ARP 请求/ND 探测依赖库能力
-//! （pkt ARP 编解码 + 原始套接字收发层），已立项为独立库任务，
-//! 落地前真机冷表项会显示 unresolved——此差距记入 spec 非目标与
-//! doc/gaps。与工具 1 的差异：查询失败按「表为空」处理而非回落
-//! 假表，避免把假 ARP 结果当真输出误导。
+//! 解析后端按决策协议（方案 C，2026-12-08）分层：工具壳 + 注入式解析器。
+//! 生产路径优先**主动** ARP 探测（pkt ARP 编解码 + AF_PACKET 原始通道，
+//! 仅 IPv4；IPv6 的 ND 探测待续）：每个目标发 request、限时收 reply。
+//! 原始通道不可用（无权限、平台后端未交付）时回落**被动**系统 ARP 表
+//! 快照；系统查询失败按「表为空」处理，不落假数据——与工具 1 的差异：
+//! 避免把假 ARP 结果当真输出误导。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -19,7 +18,12 @@ const tool_schemas = @import("../tool_schemas.zig");
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.IpAddress;
+const Ipv4Address = nz_net.net.Ipv4Address;
 const EthernetAddress = nz_net.net.EthernetAddress;
+const ArpPacket = nz_net.pkt.ArpPacket;
+const ArpOperation = nz_net.pkt.ArpOperation;
+const EthernetFrame = nz_net.pkt.EthernetFrame;
+const EthernetType = nz_net.pkt.EthernetType;
 
 /// 工具 5 失败。
 pub const ArpScanError = error{
@@ -69,19 +73,140 @@ pub const EmptyArpResolver = struct {
     }
 };
 
-/// 默认入口：真系统 ARP 表优先，查询失败按空表处理。
-pub fn runArpScan(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) ArpScanError![]u8 {
-    if (nz_net.net.system_inventory.SystemLocalConfiguration.query(ctx.allocator, ctx.io)) |snapshot| {
-        var resolver = SystemArpResolver{ .snapshot = snapshot };
-        defer {
-            snapshot.deinit();
-            ctx.allocator.destroy(snapshot);
+/// 主动 ARP 探测后端（IPv4；IPv6 的 ND 探测待续）。
+///
+/// 每个目标发一个 ARP request，在 `timeout_ms` 内收 reply。发送/接收
+/// 失败一律按未解析处理：扫描语义下单个目标不可达不应中断整轮。
+pub fn ActiveArpResolver(comptime Sender: type, comptime Receiver: type) type {
+    return struct {
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        sender: *Sender,
+        receiver: *Receiver,
+        local_mac: EthernetAddress,
+        local_ip: Ipv4Address,
+        /// 每目标等待上限；对齐 netwib `eth_init_ip` 的 300 ms。
+        timeout_ms: u32 = 300,
+
+        /// 由 IP 查 Ethernet；IPv6、超时或通道失败返回 null。
+        pub fn resolveEthernet(self: *@This(), ip: IpAddress) ?EthernetAddress {
+            const target = switch (ip) {
+                .v4 => |address| address,
+                .v6 => return null,
+            };
+            const request = ArpPacket{
+                .operation = .request,
+                .sender_hardware = self.local_mac,
+                .sender_protocol = self.local_ip,
+                .target_hardware = EthernetAddress.fromBytes(.{ 0, 0, 0, 0, 0, 0 }),
+                .target_protocol = target,
+            };
+            const payload = request.encode(self.allocator) catch return null;
+            defer self.allocator.free(payload);
+            const frame = (EthernetFrame{
+                .destination = EthernetAddress.fromBytes(.{ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }),
+                .source = self.local_mac,
+                .ether_type = .arp,
+            }).encodeWithPayload(self.allocator, payload) catch return null;
+            defer self.allocator.free(frame);
+            self.sender.send(frame) catch return null;
+
+            var buffer: [2048]u8 = undefined;
+            const deadline_ns = std.Io.Timestamp.now(self.io, .awake).nanoseconds +
+                @as(i96, self.timeout_ms) * std.time.ns_per_ms;
+            while (true) {
+                const remaining_ns = deadline_ns - std.Io.Timestamp.now(self.io, .awake).nanoseconds;
+                if (remaining_ns <= 0) return null;
+                const remaining_ms: u32 = @intCast(@min(
+                    @divTrunc(remaining_ns, std.time.ns_per_ms) + 1,
+                    @as(i96, std.math.maxInt(u32)),
+                ));
+                const received = self.receiver.read(&buffer, remaining_ms) catch return null;
+                const bytes = received orelse return null;
+                if (bytes.len < 14 + nz_net.pkt.stack_arp.wire_len) continue;
+                const ether_type = EthernetType.fromU16(std.mem.readInt(u16, bytes[12..14], .big));
+                if (!ether_type.eql(.{ .arp = {} })) continue;
+                const reply = ArpPacket.decode(bytes[14..]) catch continue;
+                if (reply.operation != .reply) continue;
+                if (!reply.sender_protocol.eql(target)) continue;
+                return reply.sender_hardware;
+            }
         }
-        return runArpScanWith(ctx, tool_arguments, &resolver, failure);
-    } else |_| {
+    };
+}
+
+/// 主动探测所需的出接口端点。
+pub const ActiveEndpoint = struct {
+    device: nz_net.net.Device,
+    local_mac: EthernetAddress,
+    local_ip: Ipv4Address,
+};
+
+/// 选第一块「以太网 + 有 MAC + 有 IPv4」的网卡作为主动探测端点。
+fn pickActiveEndpoint(
+    devices: []const nz_net.net.Device,
+    ip_addresses: []const nz_net.net.IpOnDevice,
+) ?ActiveEndpoint {
+    for (devices) |device_entry| {
+        if (device_entry.hardware_type != .ethernet) continue;
+        const local_mac = device_entry.ethernet_address orelse continue;
+        for (ip_addresses) |ip_entry| {
+            if (ip_entry.device_number != device_entry.number) continue;
+            const local_ip = switch (ip_entry.address) {
+                .v4 => |address| address,
+                .v6 => continue,
+            };
+            return .{ .device = device_entry, .local_mac = local_mac, .local_ip = local_ip };
+        }
+    }
+    return null;
+}
+
+/// 默认入口：主动 ARP 优先；原始通道不可用时回落被动系统表；
+/// 系统查询失败按空表处理。
+pub fn runArpScan(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) ArpScanError![]u8 {
+    const snapshot = nz_net.net.system_inventory.SystemLocalConfiguration.query(ctx.allocator, ctx.io) catch {
         var empty = EmptyArpResolver{};
         return runArpScanWith(ctx, tool_arguments, &empty, failure);
+    };
+    defer {
+        snapshot.deinit();
+        ctx.allocator.destroy(snapshot);
     }
+    if (pickActiveEndpoint(snapshot.devices, snapshot.ip_addresses)) |endpoint| {
+        return runArpScanActive(ctx, snapshot, endpoint, tool_arguments, failure);
+    }
+    var passive = SystemArpResolver{ .snapshot = snapshot };
+    return runArpScanWith(ctx, tool_arguments, &passive, failure);
+}
+
+/// 主动通道打开成功则主动探测，否则回落被动快照。
+fn runArpScanActive(
+    ctx: *RunCtx,
+    snapshot: *nz_net.net.system_inventory.SystemLocalConfiguration,
+    endpoint: ActiveEndpoint,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) ArpScanError![]u8 {
+    var sender = nz_net.net.spoof.LinkSpoof.open(ctx.io, endpoint.device.real_name) catch {
+        var passive = SystemArpResolver{ .snapshot = snapshot };
+        return runArpScanWith(ctx, tool_arguments, &passive, failure);
+    };
+    defer sender.close();
+    var receiver = nz_net.net.sniff.Sniff.open(ctx.io, endpoint.device.real_name, null) catch {
+        var passive = SystemArpResolver{ .snapshot = snapshot };
+        return runArpScanWith(ctx, tool_arguments, &passive, failure);
+    };
+    defer receiver.close();
+    var resolver = ActiveArpResolver(nz_net.net.spoof.LinkSpoof, nz_net.net.sniff.Sniff){
+        .allocator = ctx.allocator,
+        .io = ctx.io,
+        .sender = &sender,
+        .receiver = &receiver,
+        .local_mac = endpoint.local_mac,
+        .local_ip = endpoint.local_ip,
+    };
+    return runArpScanWith(ctx, tool_arguments, &resolver, failure);
 }
 
 /// 注入解析后端（测试与未来的主动探测后端都走这里）。
@@ -254,4 +379,175 @@ test "t005_real_path_failure_yields_unresolved_not_fake" {
     const output = try runArpScanWith(&t.ctx, &.{ "-u", "-i", "192.168.1.10" }, &empty, null);
     try std.testing.expect(std.mem.indexOf(u8, output, "192.168.1.10\tunresolved") != null);
     try std.testing.expect(std.mem.indexOf(u8, output, "aa:bb:cc:dd:ee:01") == null);
+}
+
+const FakeSpoof = nz_net.net.spoof.FakeSpoof;
+const FakeSniff = nz_net.net.sniff.FakeSniff;
+
+const test_local_mac = EthernetAddress.fromBytes(.{ 0x02, 0x00, 0x00, 0x00, 0x00, 0x01 });
+const test_local_ip = Ipv4Address.fromBytes(.{ 192, 168, 1, 10 });
+
+/// 构造一帧 ARP reply（测试收包）。
+fn arpReplyFrame(
+    allocator: std.mem.Allocator,
+    reply_mac: EthernetAddress,
+    reply_ip: Ipv4Address,
+) ![]u8 {
+    const payload = try (ArpPacket{
+        .operation = .reply,
+        .sender_hardware = reply_mac,
+        .sender_protocol = reply_ip,
+        .target_hardware = test_local_mac,
+        .target_protocol = test_local_ip,
+    }).encode(allocator);
+    defer allocator.free(payload);
+    return (EthernetFrame{
+        .destination = test_local_mac,
+        .source = reply_mac,
+        .ether_type = .arp,
+    }).encodeWithPayload(allocator, payload);
+}
+
+fn makeActiveResolver(
+    sender: *FakeSpoof,
+    receiver: *FakeSniff,
+) ActiveArpResolver(FakeSpoof, FakeSniff) {
+    return .{
+        .allocator = std.testing.allocator,
+        .io = std.testing.io,
+        .sender = sender,
+        .receiver = receiver,
+        .local_mac = test_local_mac,
+        .local_ip = test_local_ip,
+        .timeout_ms = 300,
+    };
+}
+
+// spec `t005_active_resolves_reply`：发 request、收匹配 reply → 返回对端 MAC
+test "t005_active_resolves_reply" {
+    const allocator = std.testing.allocator;
+    const target = Ipv4Address.fromBytes(.{ 192, 168, 1, 20 });
+    const reply_mac = EthernetAddress.fromBytes(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x20 });
+    const reply = try arpReplyFrame(allocator, reply_mac, target);
+    defer allocator.free(reply);
+
+    var fake_sender = FakeSpoof.init(allocator);
+    defer fake_sender.deinit();
+    var fake_receiver = FakeSniff.fromFrames(&.{reply});
+    var resolver = makeActiveResolver(&fake_sender, &fake_receiver);
+
+    const resolved = resolver.resolveEthernet(.{ .v4 = target });
+    try std.testing.expect(resolved != null);
+    try std.testing.expect(resolved.?.eql(reply_mac));
+
+    // 发出的 request 帧：广播目的 + ARP 类型 + request + 目标 IP。
+    try std.testing.expectEqual(@as(usize, 1), fake_sender.sent.items.len);
+    const sent = fake_sender.sent.items[0];
+    const broadcast: [6]u8 = @splat(0xff);
+    try std.testing.expectEqualSlices(u8, &broadcast, sent[0..6]);
+    try std.testing.expectEqual((EthernetType{ .arp = {} }).asU16(), std.mem.readInt(u16, sent[12..14], .big));
+    const sent_arp = try ArpPacket.decode(sent[14..]);
+    try std.testing.expectEqual(ArpOperation.request, sent_arp.operation);
+    try std.testing.expect(sent_arp.sender_protocol.eql(test_local_ip));
+    try std.testing.expect(sent_arp.target_protocol.eql(target));
+}
+
+// spec `t005_active_skips_unrelated_frames`：非 ARP、他人 reply、request 都跳过
+test "t005_active_skips_unrelated_frames" {
+    const allocator = std.testing.allocator;
+    const target = Ipv4Address.fromBytes(.{ 192, 168, 1, 20 });
+    const reply_mac = EthernetAddress.fromBytes(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x20 });
+
+    const zeros: [46]u8 = @splat(0);
+    const ipv4_frame = try (EthernetFrame{
+        .destination = test_local_mac,
+        .source = reply_mac,
+        .ether_type = .ipv4,
+    }).encodeWithPayload(allocator, &zeros);
+    defer allocator.free(ipv4_frame);
+    const foreign = try arpReplyFrame(
+        allocator,
+        EthernetAddress.fromBytes(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x99 }),
+        Ipv4Address.fromBytes(.{ 192, 168, 1, 99 }),
+    );
+    defer allocator.free(foreign);
+    const matching = try arpReplyFrame(allocator, reply_mac, target);
+    defer allocator.free(matching);
+
+    var fake_sender = FakeSpoof.init(allocator);
+    defer fake_sender.deinit();
+    var fake_receiver = FakeSniff.fromFrames(&.{ ipv4_frame, foreign, matching });
+    var resolver = makeActiveResolver(&fake_sender, &fake_receiver);
+
+    const resolved = resolver.resolveEthernet(.{ .v4 = target });
+    try std.testing.expect(resolved != null);
+    try std.testing.expect(resolved.?.eql(reply_mac));
+}
+
+// spec `t005_active_timeout_unresolved`：限时内无匹配 → null（不报错、不中断）
+test "t005_active_timeout_unresolved" {
+    var fake_sender = FakeSpoof.init(std.testing.allocator);
+    defer fake_sender.deinit();
+    var fake_receiver = FakeSniff.fromFrames(&.{});
+    var resolver = makeActiveResolver(&fake_sender, &fake_receiver);
+
+    const resolved = resolver.resolveEthernet(.{ .v4 = Ipv4Address.fromBytes(.{ 10, 9, 9, 9 }) });
+    try std.testing.expectEqual(@as(?EthernetAddress, null), resolved);
+}
+
+// spec 非目标：IPv6 走 ND（待续），主动后端不发 ARP 也不解析
+test "t005_active_v6_unresolved" {
+    var fake_sender = FakeSpoof.init(std.testing.allocator);
+    defer fake_sender.deinit();
+    var fake_receiver = FakeSniff.fromFrames(&.{});
+    var resolver = makeActiveResolver(&fake_sender, &fake_receiver);
+
+    const v6 = try nz_net.net.IpAddress.parse("2001:db8::1");
+    try std.testing.expectEqual(@as(?EthernetAddress, null), resolver.resolveEthernet(v6));
+    try std.testing.expectEqual(@as(usize, 0), fake_sender.sent.items.len);
+}
+
+// 端到端：工具壳 + 主动后端 → `ip\teth` 行（resolver 注入路径不变）
+test "t005_active_end_to_end_line" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const allocator = t.ctx.allocator;
+    const target = Ipv4Address.fromBytes(.{ 192, 168, 1, 20 });
+    const reply_mac = EthernetAddress.fromBytes(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x20 });
+    const reply = try arpReplyFrame(allocator, reply_mac, target);
+
+    var fake_sender = FakeSpoof.init(allocator);
+    var fake_receiver = FakeSniff.fromFrames(&.{reply});
+    var resolver = ActiveArpResolver(FakeSpoof, FakeSniff){
+        .allocator = allocator,
+        .io = t.ctx.io,
+        .sender = &fake_sender,
+        .receiver = &fake_receiver,
+        .local_mac = test_local_mac,
+        .local_ip = test_local_ip,
+    };
+    const output = try runArpScanWith(&t.ctx, &.{ "-i", "192.168.1.20" }, &resolver, null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "192.168.1.20\taa:bb:cc:dd:ee:20") != null);
+}
+
+// 端点选择：样例配置选 Eth0/192.168.1.10；纯环回配置返回 null
+test "t005_pick_active_endpoint" {
+    const sample = nz_net.net.conf.FakeLocalConfiguration.sample();
+    const endpoint = pickActiveEndpoint(sample.devices.devices, sample.ip_addresses).?;
+    try std.testing.expectEqualStrings("en0", endpoint.device.real_name);
+    try std.testing.expect(endpoint.local_mac.eql(EthernetAddress.fromBytes(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x01 })));
+    try std.testing.expect(endpoint.local_ip.eql(Ipv4Address.fromBytes(.{ 192, 168, 1, 10 })));
+
+    const loopback_devices = [_]nz_net.net.Device{.{
+        .number = 1,
+        .easy_name = "Lo0",
+        .real_name = "lo0",
+        .hardware_type = .loopback,
+        .mtu = 65536,
+        .ethernet_address = null,
+    }};
+    try std.testing.expectEqual(
+        @as(?ActiveEndpoint, null),
+        pickActiveEndpoint(&loopback_devices, sample.ip_addresses),
+    );
 }

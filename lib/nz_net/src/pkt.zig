@@ -11,12 +11,20 @@ const ip = @import("net/ip.zig");
 pub const stack_eth = @import("pkt/ethernet.zig");
 pub const stack_ipv4 = @import("pkt/ipv4.zig");
 pub const stack_udp = @import("pkt/udp.zig");
+pub const stack_arp = @import("pkt/arp.zig");
+
+comptime {
+    // 锚定：ARP 编解码测试全平台收集（见 05-zig 规则「测试收集陷阱」）。
+    _ = stack_arp;
+}
 
 pub const EthernetFrame = stack_eth.EthernetFrame;
 pub const EthernetType = stack_eth.EthernetType;
 pub const Ipv4Packet = stack_ipv4.Ipv4Packet;
 pub const Ipv4Protocol = stack_ipv4.Ipv4Protocol;
 pub const UdpDatagram = stack_udp.UdpDatagram;
+pub const ArpPacket = stack_arp.ArpPacket;
+pub const ArpOperation = stack_arp.ArpOperation;
 
 /// 最小链路栈：Ethernet + IPv4 + UDP。
 pub const EthernetIpv4Udp = struct {

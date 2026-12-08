@@ -2,7 +2,7 @@
 
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
-- 状态：draft
+- 状态：partial（首期切片：假后端 + Linux AF_PACKET 链路后端；过滤器/rawip/macOS BPF 待续）
 
 ## 能力
 
@@ -19,6 +19,25 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 ## Zig 形状
 
 `openSniff(device, filter) !Sniff` + `dlt()` + 读下一帧。重组/重排是可叠的读过滤器，不是每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
+
+### 已实现（首期切片，2026-12-08）
+
+- `Sniff.open(io, device, filter)`：Linux 走 AF_PACKET 裸 syscall（零 libc，
+  `socket/bind/ioctl(SIOCGIFINDEX)`，见 `doc/syscall-surface.md`）；
+  `filter != null` 显式返回 `NotImplemented`（不静默忽略）。其他平台返回
+  `NotImplemented`（macOS BPF 后端待交付）。
+- `dlt()` 恒 `ether`；`read(buffer, timeout_ms)` 带 poll 超时，超时返回 null。
+- `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
+  （错误联合），同一段调用代码可注入两种后端。
+- 真路径需 CAP_NET_RAW/root；CI 全走假后端。
+
+### 待续
+
+- 真后端过滤器（BPF 编译或系统 pcap；v1 显式拒绝）
+- `rawip` DLT 与重组/重排读过滤器
+- macOS BPF 后端（net-sniff 1b）
+- `--losepriv` 降权
+
 ## 非目标
 
 - 不实现 spoof 发送（后续 `net-spoof`）
@@ -27,15 +46,23 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ## 验收
 
-- [ ] `sniff_fake_yields_injected`：假通道按序交出注入的两帧
-- [ ] `sniff_fake_dlt_ether`：假 ether 网卡 DLT 为 `ether`
+首期切片已覆盖：
+
+- [x] `sniff_fake_yields_injected`：假通道按序交出注入的两帧
+- [x] `sniff_fake_dlt_ether`：假 ether 网卡 DLT 为 `ether`
+- [x] `sniff_real_filter_not_implemented`：真后端过滤器显式拒绝（不静默忽略）
+
+CI 全走假后端；Linux 真路径只做编译期检查，不开真网卡。
+
+后续分期：
+
 - [ ] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`
 - [ ] `sniff_filter_host_predicate`：过滤 `host 1.2.3.4` 时假后端只留该主机相关帧（或预过滤夹具）
 - [ ] `sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 pcap/BPF 编译在 CI 可能测不到，缺口写「仅假后端计入覆盖」。
+库代码目标 ≥ 95%。缺口与理由：真 BPF 过滤器与 macOS BPF 后端在 CI 测不到；Linux AF_PACKET 路径仅编译期检查（CI 无 root），缺口写「仅假后端计入覆盖」。
 
 ## 依赖
 

@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集已实现；TCP/ARP/ICMP/conv/ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP（Ethernet/IPv4 形态）已实现；TCP/ICMP/conv/ipfrag 待续）
 
 ## 能力
 
@@ -44,10 +44,16 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 - [x] `eth_ip4_udp_roundtrip`：最小 Ethernet+IPv4+UDP 编解码字节一致（自动 checksum）
 - [x] `ipv4_literal_checksum_not_recomputed`：用户给定 checksum 则输出中保持该值
 
+ARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
+
+- [x] `arp_roundtrip`：request 编解码往返一致
+- [x] `arp_known_vector_request`：28 字节线格式与已知向量逐字节一致
+- [x] `arp_decode_rejects_truncated_and_foreign`：截断或非 Ethernet/IPv4 形态拒绝
+
 后续分期：
 
 - [ ] `tcp_syn_flags`：只置 SYN 时标志位正确
-- [ ] `arp_request_fields`：op=1 与四方地址
+- [ ] `arp_rarp_op_fields`：RARP 操作码与四方地址（现仅 request/reply）
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [ ] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [ ] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
@@ -55,7 +61,7 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：TCP/ARP/ICMPv6/conv/ipfrag 未实现，不计入本分期；稀有 DLT、全部 ICMP 码点后续列出。
+库代码目标 ≥ 95%。缺口与理由：TCP/ICMPv6/conv/ipfrag 未实现，不计入本分期；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 
