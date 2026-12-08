@@ -111,6 +111,13 @@ pub fn tool6Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool6_specs, null) catch unreachable;
 }
 
+/// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
+const tool12_specs = [_]ArgSpec{};
+
+pub fn tool12Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool12_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -125,6 +132,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         4 => tool4Schema(),
         5 => tool5Schema(),
         6 => tool6Schema(),
+        12 => tool12Schema(),
         else => null,
     };
 }
@@ -166,6 +174,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display how to reach an IP address (device, IPs, Eths).",
             .example = "nz 6 -q 127.0.0.1",
             .usage = "nz 6|-|route-to [-t|+t] [-d|+d] [-i|+i] [-I|+I] [-e|+e] [-E|+E] -q ip",
+        },
+        12 => .{
+            .help = "Display which values to use for netwox parameters.",
+            .example = "nz 12",
+            .usage = "nz 12|-|param-values",
         },
         else => null,
     };

@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 7 |
-| 已登记未实现 | 198 |
+| 已实现 | 8 |
+| 已登记未实现 | 197 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **7 / 186（3.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **8 / 186（4.3%）** |
 
 ## 按族
 
@@ -41,7 +41,7 @@
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
 | server-udp-generic | 4 | 0 | 4 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
-| info-netw | 3 | 1 | 2 | 0 |
+| info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 0 | 3 | 0 |
 | client-udp-tftp | 3 | 0 | 3 | 0 |
 | info-local | 2 | 1 | 1 | 0 |
@@ -77,6 +77,7 @@
 | 4 | `eth-info` | Display information about an Ethernet address |
 | 5 | `arp-scan` | Obtain Ethernet addresses of computers in an IP list |
 | 6 | `route-to` | Display how to reach an IP address |
+| 12 | `param-values` | Display which values to use for netwox parameters |
 
 ## 后续推进
 

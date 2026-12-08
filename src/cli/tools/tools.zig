@@ -30,6 +30,9 @@ pub const runRouteTo = route_to.runRouteTo;
 pub const runRouteToWith = route_to.runRouteToWith;
 pub const FakeReachProvider = route_to.FakeReachProvider;
 pub const RouteToError = route_to.RouteToError;
+pub const param_values = @import("param_values.zig");
+pub const runParamValues = param_values.runParamValues;
+pub const ParamValuesError = param_values.ParamValuesError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -39,4 +42,5 @@ test {
     _ = @import("eth_info.zig");
     _ = @import("arp_scan.zig");
     _ = @import("route_to.zig");
+    _ = @import("param_values.zig");
 }
