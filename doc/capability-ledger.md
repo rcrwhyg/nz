@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 9 |
-| 已登记未实现 | 196 |
+| 已实现 | 10 |
+| 已登记未实现 | 195 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **9 / 186（4.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **10 / 186（5.4%）** |
 
 ## 按族
 
@@ -44,7 +44,7 @@
 | info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 0 | 3 | 0 |
 | client-udp-tftp | 3 | 0 | 3 | 0 |
-| info-local | 2 | 1 | 1 | 0 |
+| info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
 | client-udp-generic | 2 | 0 | 2 | 0 |
 | client-tcp-telnet | 2 | 0 | 2 | 0 |
@@ -79,6 +79,7 @@
 | 6 | `route-to` | Display how to reach an IP address |
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
+| 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 
 ## 后续推进
 

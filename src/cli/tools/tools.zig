@@ -38,6 +38,10 @@ pub const runDltInfo = dlt_info.runDltInfo;
 pub const runDltInfoWith = dlt_info.runDltInfoWith;
 pub const FakeDltProvider = dlt_info.FakeDltProvider;
 pub const DltInfoError = dlt_info.DltInfoError;
+pub const net_conf_simple = @import("net_conf_simple.zig");
+pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
+pub const runNetConfSimpleWith = net_conf_simple.runNetConfSimpleWith;
+pub const NetConfSimpleError = net_conf_simple.NetConfSimpleError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -49,4 +53,5 @@ test {
     _ = @import("route_to.zig");
     _ = @import("param_values.zig");
     _ = @import("dlt_info.zig");
+    _ = @import("net_conf_simple.zig");
 }

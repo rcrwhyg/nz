@@ -125,6 +125,13 @@ pub fn tool13Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool13_specs, null) catch unreachable;
 }
 
+/// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
+const tool169_specs = [_]ArgSpec{};
+
+pub fn tool169Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool169_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -141,6 +148,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         6 => tool6Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
+        169 => tool169Schema(),
         else => null,
     };
 }
@@ -192,6 +200,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain DLT type for sniff and spoof for each device.",
             .example = "nz 13",
             .usage = "nz 13|-|dlt-info",
+        },
+        169 => .{
+            .help = "Display simple network configuration easy to parse.",
+            .example = "nz 169",
+            .usage = "nz 169|-|net-conf-simple",
         },
         else => null,
     };
