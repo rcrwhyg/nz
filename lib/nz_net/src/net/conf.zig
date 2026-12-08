@@ -73,6 +73,9 @@ pub const Reachability = struct {
     destination_ethernet: ?EthernetAddress,
     /// 无匹配路由或字段缺失时为 `true`（不崩溃）。
     unresolved: bool,
+    /// 匹配到本机路由（源未指定且无网关）；对齐 netwib
+    /// `ROUTELOCALDEV`：工具 6 仅报设备，不报源字段。
+    local_device: bool = false,
 
     /// 构造「未解析」结果。
     pub fn makeUnresolved() Reachability {
@@ -246,12 +249,17 @@ pub fn computeReach(
     const destination_ethernet = lookupArp(arp_entries, route.device_number, arp_target);
 
     const unresolved = source_ip == null;
+    const local_device = switch (route.source) {
+        .local => route.gateway == null,
+        .address => false,
+    };
     return .{
         .device_number = route.device_number,
         .source_ip = source_ip,
         .source_ethernet = source_ethernet,
         .destination_ethernet = destination_ethernet,
         .unresolved = unresolved,
+        .local_device = local_device,
     };
 }
 

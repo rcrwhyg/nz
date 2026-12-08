@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 6 |
-| 已登记未实现 | 199 |
+| 已实现 | 7 |
+| 已登记未实现 | 198 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **6 / 186（3.2%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **7 / 186（3.8%）** |
 
 ## 按族
 
@@ -34,7 +34,7 @@
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
-| info-remote | 5 | 3 | 2 | 0 |
+| info-remote | 5 | 4 | 1 | 0 |
 | sniff | 5 | 0 | 5 | 0 |
 | server-tcp-generic | 5 | 0 | 5 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
@@ -76,6 +76,7 @@
 | 3 | `host-info` | Display information about an IP address or a hostname |
 | 4 | `eth-info` | Display information about an Ethernet address |
 | 5 | `arp-scan` | Obtain Ethernet addresses of computers in an IP list |
+| 6 | `route-to` | Display how to reach an IP address |
 
 ## 后续推进
 

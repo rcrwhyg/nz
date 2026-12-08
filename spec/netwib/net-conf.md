@@ -12,7 +12,7 @@
 2. **IP**：所属网卡编号、地址、掩码、是否 PPP、PPP 对端。
 3. **ARP / neighbor**：网卡编号、Ethernet、IP（IPv4 ARP 与 IPv6 neighbor 同一表）。
 4. **路由**：网卡编号、目的/掩码、源（或 `local`）、网关、metric。
-5. **到达**：给定目的 IP，得出出接口、源 IP；若还要 Ethernet，再给出源/目的 MAC（跨网段时目的 MAC 是网关）。找不到路由或非以太时，对应字段标为未解析（工具 6）。
+5. **到达**：给定目的 IP，得出出接口、源 IP；若还要 Ethernet，再给出源/目的 MAC（跨网段时目的 MAC 是网关）。找不到路由或非以太时，对应字段标为未解析（工具 6）。本机路由（源未指定且无网关）标记 `local_device`，工具 6 据此只报设备（对齐 `ROUTELOCALDEV`）。
 
 测试用假表，不要求 CI 有真网卡或 root。
 
@@ -27,15 +27,15 @@
 
 ## 验收
 
-- [ ] `conf_fake_lists_four_tables`：假后端至少一块 ether、一条 IP、一条 ARP、一条路由，字段齐全
-- [ ] `conf_reach_local_subnet`：目的在本网段时给出设备与源 IP
-- [ ] `conf_reach_via_gw_sets_dst_eth`：跨网段时目的 Eth 为网关 MAC
-- [ ] `conf_reach_missing_is_unresolved`：无路由时 reach 标明未解析，不当成崩溃
-- [ ] `conf_real_ignored_in_ci`：真读取用 feature 或忽略；CI 不依赖 root
+- [x] `conf_fake_lists_four_tables`：假后端至少一块 ether、一条 IP、一条 ARP、一条路由，字段齐全
+- [x] `conf_reach_local_subnet`：目的在本网段时给出设备与源 IP
+- [x] `conf_reach_via_gw_sets_dst_eth`：跨网段时目的 Eth 为网关 MAC
+- [x] `conf_reach_missing_is_unresolved`：无路由时 reach 标明未解析，不当成崩溃
+- [x] `conf_real_ignored_in_ci`：真读取用 feature 或忽略；CI 不依赖 root
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 conf 在 feature `system-inventory` 下启用；CI `--all-features` 覆盖查询路径，不依赖 root。ARP 在非 Linux 可能为空（无 `/proc`）；路由在非 Linux 由接口前缀推导。
+库代码目标 ≥ 95%。缺口与理由：真 conf 在 feature `system-inventory` 下启用；CI `--all-features` 覆盖查询路径，不依赖 root。ARP 在非 Linux 可能为空（无 `/proc`）；路由在非 Linux 由接口前缀推导，不含默认路由（macOS 跨网段到达为未解析，待 sysctl 路由表实现）。
 
 ## 依赖
 

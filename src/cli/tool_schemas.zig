@@ -96,6 +96,21 @@ pub fn tool5Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool5_specs, null) catch unreachable;
 }
 
+/// 工具 6 参数表（对照 `000006.c` / `spec/netwox/info/006.md`）。
+const tool6_specs = [_]ArgSpec{
+    ArgSpec.optionalBool('t', "title", "display titles"),
+    ArgSpec.optionalBool('d', "device", "obtain device"),
+    ArgSpec.optionalBool('i', "src-ip", "obtain source IP"),
+    ArgSpec.optionalBool('I', "dst-ip", "display destination IP"),
+    ArgSpec.optionalBool('e', "src-eth", "obtain source Eth"),
+    ArgSpec.optionalBool('E', "dst-eth", "obtain destination Eth"),
+    ArgSpec.requiredString('q', "ip", "destination IP"),
+};
+
+pub fn tool6Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool6_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -109,6 +124,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         3 => tool3Schema(),
         4 => tool4Schema(),
         5 => tool5Schema(),
+        6 => tool6Schema(),
         else => null,
     };
 }
@@ -145,6 +161,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain Ethernet addresses of computers in an IP list (ARP/ND).",
             .example = "nz 5 -i 127.0.0.1",
             .usage = "nz 5|-|arp-scan -i ips [-u|+u]",
+        },
+        6 => .{
+            .help = "Display how to reach an IP address (device, IPs, Eths).",
+            .example = "nz 6 -q 127.0.0.1",
+            .usage = "nz 6|-|route-to [-t|+t] [-d|+d] [-i|+i] [-I|+I] [-e|+e] [-E|+E] -q ip",
         },
         else => null,
     };

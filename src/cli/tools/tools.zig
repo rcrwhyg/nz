@@ -25,6 +25,11 @@ pub const runArpScan = arp_scan.runArpScan;
 pub const runArpScanWith = arp_scan.runArpScanWith;
 pub const FakeArpResolver = arp_scan.FakeArpResolver;
 pub const ArpScanError = arp_scan.ArpScanError;
+pub const route_to = @import("route_to.zig");
+pub const runRouteTo = route_to.runRouteTo;
+pub const runRouteToWith = route_to.runRouteToWith;
+pub const FakeReachProvider = route_to.FakeReachProvider;
+pub const RouteToError = route_to.RouteToError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -33,4 +38,5 @@ test {
     _ = @import("host_info.zig");
     _ = @import("eth_info.zig");
     _ = @import("arp_scan.zig");
+    _ = @import("route_to.zig");
 }
