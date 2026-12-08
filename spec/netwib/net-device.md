@@ -21,7 +21,7 @@ DLT 枚举与 `device.h` 同模块，但**各卡 sniff/spoof 能否用及 DLT** 
 
 ## Zig 形状
 
-`Device` 结构 + `listDevices(allocator) ![]const Device`。测试用假列表，不要求 CI 有真网卡。禁止 `netwib_*`。读真网卡的平台分支按 comptime 隔离，默认测试不调用。
+`Device` 结构 + `listDevices(allocator) ![]const Device`；`HardwareType` 提供 `asText`/`asNumber`（netwib 内部编号，工具 13 展示用）。测试用假列表，不要求 CI 有真网卡。禁止 `netwib_*`。读真网卡的平台分支按 comptime 隔离，默认测试不调用。
 ## 非目标
 
 - 不在本 spec 实现 sniff/spoof IO，也不探测每卡 DLT
@@ -30,8 +30,8 @@ DLT 枚举与 `device.h` 同模块，但**各卡 sniff/spoof 能否用及 DLT** 
 
 ## 验收
 
-- [ ] `device_hwtype_roundtrip`：各硬件类型可显示且解析
-- [ ] `device_list_fake`：假后端返回至少一块 ether 与一块 loopback，字段齐全
+- [x] `device_hwtype_roundtrip`：各硬件类型可显示且解析
+- [x] `device_list_fake`：假后端返回至少一块 ether 与一块 loopback，字段齐全
 - [ ] `device_list_real_ignored_in_ci`：真列举路径存在则用 feature 或忽略；CI 不依赖 root
 
 ## 覆盖率

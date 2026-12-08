@@ -33,6 +33,11 @@ pub const RouteToError = route_to.RouteToError;
 pub const param_values = @import("param_values.zig");
 pub const runParamValues = param_values.runParamValues;
 pub const ParamValuesError = param_values.ParamValuesError;
+pub const dlt_info = @import("dlt_info.zig");
+pub const runDltInfo = dlt_info.runDltInfo;
+pub const runDltInfoWith = dlt_info.runDltInfoWith;
+pub const FakeDltProvider = dlt_info.FakeDltProvider;
+pub const DltInfoError = dlt_info.DltInfoError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -43,4 +48,5 @@ test {
     _ = @import("arp_scan.zig");
     _ = @import("route_to.zig");
     _ = @import("param_values.zig");
+    _ = @import("dlt_info.zig");
 }

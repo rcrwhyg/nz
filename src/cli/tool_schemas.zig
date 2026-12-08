@@ -118,6 +118,13 @@ pub fn tool12Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool12_specs, null) catch unreachable;
 }
 
+/// 工具 13 参数表（无参数；对照 `000013.c` / `spec/netwox/info/013.md`）。
+const tool13_specs = [_]ArgSpec{};
+
+pub fn tool13Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool13_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -133,6 +140,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         5 => tool5Schema(),
         6 => tool6Schema(),
         12 => tool12Schema(),
+        13 => tool13Schema(),
         else => null,
     };
 }
@@ -179,6 +187,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display which values to use for netwox parameters.",
             .example = "nz 12",
             .usage = "nz 12|-|param-values",
+        },
+        13 => .{
+            .help = "Obtain DLT type for sniff and spoof for each device.",
+            .example = "nz 13",
+            .usage = "nz 13|-|dlt-info",
         },
         else => null,
     };

@@ -26,7 +26,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   `socket/bind/ioctl(SIOCGIFINDEX)`，见 `doc/syscall-surface.md`）；
   `filter != null` 显式返回 `NotImplemented`（不静默忽略）。其他平台返回
   `NotImplemented`（macOS BPF 后端待交付）。
-- `dlt()` 恒 `ether`；`read(buffer, timeout_ms)` 带 poll 超时，超时返回 null。
+- `dlt()` 恒 `ether`（`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
+  带 poll 超时，超时返回 null。
 - `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
   （错误联合），同一段调用代码可注入两种后端。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。

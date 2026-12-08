@@ -20,6 +20,15 @@ pub const Dlt = enum {
     raw,
     /// 其它。
     other,
+
+    /// 稳定小写名（工具 13 展示用；对齐工具 12 参数值名）。
+    pub fn asText(self: Dlt) []const u8 {
+        return switch (self) {
+            .ether => "ether",
+            .raw => "raw",
+            .other => "unknown",
+        };
+    }
 };
 
 /// 真嗅探通道（Linux；其他平台后端待交付）。

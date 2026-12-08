@@ -36,6 +36,18 @@ pub const HardwareType = enum {
         };
     }
 
+    /// netwib 内部编号（unknown=1 … serial=6），工具 13 展示用。
+    pub fn asNumber(self: HardwareType) u32 {
+        return switch (self) {
+            .unknown => 1,
+            .ethernet => 2,
+            .loopback => 3,
+            .ppp => 4,
+            .parallel => 5,
+            .serial => 6,
+        };
+    }
+
     /// 从稳定名解析（接受 `ethernet`/`lo` 别名）。
     pub fn parse(text: []const u8) err.Error!HardwareType {
         if (std.mem.eql(u8, text, "unknown")) return .unknown;
