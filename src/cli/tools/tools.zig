@@ -20,6 +20,11 @@ pub const runEthInfo = eth_info.runEthInfo;
 pub const runEthInfoWith = eth_info.runEthInfoWith;
 pub const FakeEthResolver = eth_info.FakeEthResolver;
 pub const EthInfoError = eth_info.EthInfoError;
+pub const arp_scan = @import("arp_scan.zig");
+pub const runArpScan = arp_scan.runArpScan;
+pub const runArpScanWith = arp_scan.runArpScanWith;
+pub const FakeArpResolver = arp_scan.FakeArpResolver;
+pub const ArpScanError = arp_scan.ArpScanError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -27,4 +32,5 @@ test {
     _ = @import("debug_info.zig");
     _ = @import("host_info.zig");
     _ = @import("eth_info.zig");
+    _ = @import("arp_scan.zig");
 }

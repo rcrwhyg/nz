@@ -30,3 +30,4 @@
 - GitHub：仓库 `rcrwhyg/nz`，默认分支 `main`；~~release-plz~~（随 Rust 弃用，版本升级手动改 `build.zig.zon`）。第 1–3 闸只本地提交；文档阶段结束、编码前统一 push
 - 本地质量门：**pre-commit 唯一入口**（commit 钩子 + `pre-commit run --all-files`）；GitHub Actions 做远端对照，不另写平行 sh
 - 覆盖率：**降为参考指标**（Zig 无可靠强制工具；CI 硬门 = 全包测试绿 + spec 验收全覆盖；缺口记 spec）
+- 工具 5（arp-scan）主动解析：**分层落地（方案 C，2026-12-08）**——工具壳 + 注入式 resolver 已交付，生产 v1 被动查系统 ARP 表（Linux）；主动 ARP/ND 探测依赖原始套接字收发层（Linux AF_PACKET/macOS BPF）+ pkt ARP 编解码。**该库层为下一任务（用户拍板 2026-12-08，工具族推进先停一步）**：先决策协议定层形态，落地后 arp-scan resolver 原地升级主动（工具壳不动）。该层是嗅探/伪造/ping/traceroute 族的公共地基

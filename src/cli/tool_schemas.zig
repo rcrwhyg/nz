@@ -87,6 +87,15 @@ const tool4_specs = [_]ArgSpec{
     ArgSpec.requiredString('e', "eth", "Ethernet address"),
 };
 
+const tool5_specs = [_]ArgSpec{
+    ArgSpec.optionalBool('u', "unresolved", "display unresolved items"),
+    ArgSpec.requiredString('i', "ips", "list/range of IPs (e.g. 192.168.1.0/24)"),
+};
+
+pub fn tool5Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool5_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -99,6 +108,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         2 => tool2Schema(),
         3 => tool3Schema(),
         4 => tool4Schema(),
+        5 => tool5Schema(),
         else => null,
     };
 }
@@ -130,6 +140,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display information about an Ethernet address (ip/host/hosts).",
             .example = "nz 4 -e aa:bb:cc:dd:ee:01",
             .usage = "nz 4|-|eth-info -e eth [advanced options]",
+        },
+        5 => .{
+            .help = "Obtain Ethernet addresses of computers in an IP list (ARP/ND).",
+            .example = "nz 5 -i 127.0.0.1",
+            .usage = "nz 5|-|arp-scan -i ips [-u|+u]",
         },
         else => null,
     };
