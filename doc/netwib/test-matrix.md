@@ -1,0 +1,69 @@
+# netwibtest 对照矩阵
+
+- 来源：`netw-ib-ox-ag-5.39.0/test/netwib/src/`（只读对照，不进 git；约 120 文件、2.6 万行）
+- 原版运行：`./netwibtest 0 0 Ka`（快测）/ `./netwibtest 0`（全测）
+- 既定决策（`doc/gaps.md`）：分批整理成本表，**随模块实现进度提取**；不一次性移植 C 测试框架。
+- 本表是「官方用例 → nz 测试」的唯一对照；每实现一个库模块追加对应行。
+
+状态图例：
+
+- ✅ 已覆盖：官方用例语义已由同名/等价 Zig 测试承担，已知向量已搬
+- ⚠️ 子集：API 形状不同，覆盖官方语义子集；差异写在说明列
+- ⏳ 未实现：对应模块尚未实现，暂不提取（随 spec 进度）
+
+## dat
+
+| 原版用例 | nz 模块 / 测试 | 状态 | 说明 |
+|----------|----------------|------|------|
+| `dat_buf.c` | `dat/buffer.zig`：`buf_roundtrip_bytes`、`buffer_from_slice_constructor` | ✅ | 只保留 ByteBuffer 最小 API |
+| `dat_checksum.c` | `dat/checksum.zig`：`checksum_*`、`checksum_netwib_vectors` | ✅ | 官方 5 条向量已搬（见下） |
+| `dat_bufenc.c` | `dat/encode.zig`：`encode_*`（12 条） | ⚠️ | wrap 折行为基础实现（列宽 76） |
+| `dat_bufdec.c` | `dat/decode.zig`：`decode_*`（10 条） | ✅ | hexa/mixed/base64 语义对齐 |
+| `dat_array/bufpool/c/c2/debug/fmt/hash/hashi/priv/ptr/regexp/ring/ringi/tlv/uint64` | — | ⏳ | dat 非目标或后续 spec（ring/tlv/regexp/uint64） |
+
+## net
+
+| 原版用例 | nz 模块 / 测试 | 状态 | 说明 |
+|----------|----------------|------|------|
+| `net_ip.c` | `net/ip.zig`：`ipv4_parse_and_format`、`ipv6_parse_compressed_and_embedded_v4`、`ip_address_union_parse_and_eql`、`ipv4_u32_and_ipv6_u128_roundtrip` | ✅ | `init_*/to_*` 映射为 parse/fromU32/fromU128 |
+| `net_ips.c` | `net/ip_set.zig`：`ip_*`（13 条）、`expandSortedUnique` | ⚠️ | nz 用文本语法 + 展开；官方 add/del API 不复制 |
+| `net_eth.c` / `net_eths.c` / `net_ethsi.c` | `net/ethernet.zig`：`eth_*`（8 条） | ✅ | 解析、% 去端点、集合 |
+| `net_port.c` / `net_ports.c` / `net_portsi.c` | `net/port_set.zig`：`port_*`（7 条） | ⚠️ | 文本语法 + 迭代；官方索引 API 不复制 |
+| `net_device.c` | `net/device.zig`：`device_*`（3 条） | ⚠️ | 假表 + 真列举（CI 编译期检查） |
+| `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
+| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`、`net/spoof.zig`：`sniff_*`、`spoof_link_fake_records_frame` | ⚠️ | 假后端进 CI；真通道需 root，CI 外真跑 |
+| `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
+
+## pkt
+
+| 原版用例 | nz 模块 / 测试 | 状态 | 说明 |
+|----------|----------------|------|------|
+| `pkt_arphdr.c` | `pkt/arp.zig`：`arp_roundtrip`、`arp_known_vector_request`、`arp_netwib_vector`、`arp_decode_rejects_truncated_and_foreign` | ✅ | 官方向量已搬（见下） |
+| `pkt_iphdr.c` | `pkt/ipv4.zig`：`ipv4_options_and_flags_roundtrip`、`ipv4_netwib_literal_vector`、`ipv4_decode_rejects_short_and_non_ipv4` | ⚠️ | IPv4 子集（官方向量已搬）；IPv6 头/扩展未实现 |
+| `pkt_udphdr.c` | `pkt/udp.zig`：`udp_*`（3 条）、`udp_netwib_vector` | ✅ | 官方向量已搬 |
+| `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（3 条） | ⚠️ | 仅 Ethernet II；非 Ether DLT 未实现 |
+| `pkt_icmp4/icmp6/icmp6nd/tcphdr/tcpopt/tcpopts/ip4opt/ip4opts/ip6ext/ip6exts/ipfrag/conv/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
+
+## shw / sys
+
+| 区域 | 状态 | 说明 |
+|------|------|------|
+| `shw_*`（18 文件） | ⏳ | 解码展示层（工具 13/14+ 后置），随 shw spec 提取 |
+| `sys_*`（41 文件） | ⏳ | 线程/文件/键盘/屏幕等基础设施；按需提取。`sys_time` 的本地时区口径与 nz `dat/time` v1（全 UTC）差异已记 spec |
+
+## 官方向量搬运记录
+
+| 来源 | 内容 | nz 测试 |
+|------|------|---------|
+| `dat_checksum.c` | `""→65535`、`"a"→40703`、`"ab"→40605`、`"abc"→15261`、`"abcdefghij"→1280` | `checksum_netwib_vectors` |
+| `pkt_arphdr.c` | `0001 0800 06 04 0001 010203040506 11223344 000000000000 55667788` | `arp_netwib_vector` |
+| `pkt_iphdr.c` | `45120014 fade0000 80061234 11223344 55667788` | `ipv4_netwib_literal_vector` |
+| `pkt_udphdr.c` | `0001 0002 0008 0000` | `udp_netwib_vector` |
+
+## 待提取队列（随实现进度）
+
+- `pkt_ip4opts` / `tcpopt(s)` / `ip6ext(s)`：待 options/ext 实现
+- `pkt_ipfrag` / `conv` / `layer` / `packet`：待对应能力实现
+- `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
+- `shw_*`：工具 13/14+ 后置
+- `sys_record` / `sys_iousual`：待 record/IO 抽象落地（工具 14–20）

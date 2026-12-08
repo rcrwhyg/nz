@@ -106,3 +106,12 @@ test "checksum_pending_byte_with_empty_update" {
     hasher.update(&[_]u8{0x02});
     try std.testing.expectEqual(checksumBytes(&[_]u8{ 0x01, 0x02 }), hasher.finish());
 }
+
+test "checksum_netwib_vectors" {
+    // 官方 netwibtest_dat_checksum.c 向量（主机序一补码）。
+    try std.testing.expectEqual(@as(u16, 65535), checksumBytes(""));
+    try std.testing.expectEqual(@as(u16, 40703), checksumBytes("a"));
+    try std.testing.expectEqual(@as(u16, 40605), checksumBytes("ab"));
+    try std.testing.expectEqual(@as(u16, 15261), checksumBytes("abc"));
+    try std.testing.expectEqual(@as(u16, 1280), checksumBytes("abcdefghij"));
+}

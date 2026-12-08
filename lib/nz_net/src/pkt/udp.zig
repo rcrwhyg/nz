@@ -144,3 +144,28 @@ test "udp_literal_checksum_preserved" {
     try std.testing.expectEqual(@as(?u16, 0x1111), decoded.checksum);
     try std.testing.expectEqualStrings("hello", decoded.payload);
 }
+
+test "udp_netwib_vector" {
+    // 官方 netwibtest_pkt_udphdr.c 向量（字面 length/checksum 原样写入）。
+    const allocator = std.testing.allocator;
+    const packet = UdpDatagram{
+        .source_port = 1,
+        .destination_port = 2,
+        .length = 8,
+        .checksum = 0,
+        .payload = &.{},
+    };
+    const bytes = try packet.encodeWithIpv4Pseudo(
+        allocator,
+        Ipv4Address.fromBytes(.{ 1, 2, 3, 4 }),
+        Ipv4Address.fromBytes(.{ 5, 6, 7, 8 }),
+        .udp,
+    );
+    defer allocator.free(bytes);
+    const expected = [_]u8{ 0x00, 0x01, 0x00, 0x02, 0x00, 0x08, 0x00, 0x00 };
+    try std.testing.expectEqualSlices(u8, &expected, bytes);
+    const decoded = try UdpDatagram.decode(allocator, bytes);
+    defer allocator.free(@constCast(decoded.payload));
+    try std.testing.expectEqual(@as(u16, 1), decoded.source_port);
+    try std.testing.expectEqual(@as(u16, 2), decoded.destination_port);
+}

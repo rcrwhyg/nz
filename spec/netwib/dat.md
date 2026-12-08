@@ -33,6 +33,7 @@
 - [x] `decode_bad_hex_is_param_error`：奇数长度或非法字符失败
 - [x] `checksum_empty_is_ffff`：空缓冲结果为 `0xFFFF`
 - [x] `checksum_incremental_matches_oneshot`：分段 update 与一次计算相同
+- [x] `checksum_netwib_vectors`：官方 netwibtest 5 条向量（`""→65535` 等，2026-12-08 搬运）
 - [x] `time_epoch_formats`：纪元三种格式逐字对齐（补充项）
 - [x] `time_day_rollover_and_leap`：跨天/非闰年月末/闰年后星期（补充项）
 

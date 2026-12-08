@@ -138,3 +138,27 @@ test "arp_decode_rejects_truncated_and_foreign" {
     bytes[5] = protocol_len;
     try std.testing.expectError(err.Error.InvalidParameter, ArpPacket.decode(&bytes));
 }
+
+test "arp_netwib_vector" {
+    // 官方 netwibtest_pkt_arphdr.c 向量。
+    const allocator = std.testing.allocator;
+    const packet = ArpPacket{
+        .operation = .request,
+        .sender_hardware = EthernetAddress.fromBytes(.{ 1, 2, 3, 4, 5, 6 }),
+        .sender_protocol = Ipv4Address.fromBytes(.{ 0x11, 0x22, 0x33, 0x44 }),
+        .target_hardware = EthernetAddress.fromBytes(.{ 0, 0, 0, 0, 0, 0 }),
+        .target_protocol = Ipv4Address.fromBytes(.{ 0x55, 0x66, 0x77, 0x88 }),
+    };
+    const bytes = try packet.encode(allocator);
+    defer allocator.free(bytes);
+    const expected = [_]u8{
+        0x00, 0x01, 0x08, 0x00, 0x06, 0x04, 0x00, 0x01,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x11, 0x22,
+        0x33, 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x55, 0x66, 0x77, 0x88,
+    };
+    try std.testing.expectEqualSlices(u8, &expected, bytes);
+    const decoded = try ArpPacket.decode(bytes);
+    try std.testing.expect(decoded.sender_protocol.eql(packet.sender_protocol));
+    try std.testing.expect(decoded.target_protocol.eql(packet.target_protocol));
+}

@@ -211,3 +211,34 @@ test "ipv4_decode_rejects_short_and_non_ipv4" {
     not_ipv4[0] = 0x60; // IPv6 版本号
     try std.testing.expectError(err.Error.InvalidParameter, Ipv4Packet.decode(&not_ipv4));
 }
+
+test "ipv4_netwib_literal_vector" {
+    // 官方 netwibtest_pkt_iphdr.c 向量（字面 ihl/totlen/checksum 原样写入）。
+    const allocator = std.testing.allocator;
+    const packet = Ipv4Packet{
+        .type_of_service = 0x12,
+        .identification = 0xfade,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 0x80,
+        .protocol = .tcp,
+        .header_checksum = 0x1234,
+        .source = Ipv4Address.fromBytes(.{ 0x11, 0x22, 0x33, 0x44 }),
+        .destination = Ipv4Address.fromBytes(.{ 0x55, 0x66, 0x77, 0x88 }),
+        .options = &.{},
+        .total_length = 0x0014,
+        .internet_header_length = 5,
+    };
+    const bytes = try packet.encodeWithPayload(allocator, &.{});
+    defer allocator.free(bytes);
+    const expected = [_]u8{
+        0x45, 0x12, 0x00, 0x14, 0xfa, 0xde, 0x00, 0x00,
+        0x80, 0x06, 0x12, 0x34, 0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+    };
+    try std.testing.expectEqualSlices(u8, &expected, bytes);
+    const decoded = try Ipv4Packet.decode(bytes);
+    try std.testing.expectEqual(@as(?u16, 0x1234), decoded.packet.header_checksum);
+    try std.testing.expectEqual((Ipv4Protocol{ .tcp = {} }).asU8(), decoded.packet.resolvedProtocol().asU8());
+}

@@ -467,3 +467,12 @@ test "implemented_tool_ids_do_not_hit_stub" {
         try std.testing.expect(code != 2);
     }
 }
+
+// 每个已实现工具（218 无 CLI 入口）必须已挂载参数 schema。
+test "implemented_tools_have_schemas" {
+    const tool_schemas = @import("tool_schemas.zig");
+    for (IMPLEMENTED_TOOL_IDS) |id| {
+        if (id == 218) continue;
+        try std.testing.expect(tool_schemas.schemaForTool(id) != null);
+    }
+}

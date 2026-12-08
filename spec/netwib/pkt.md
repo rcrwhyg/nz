@@ -48,7 +48,10 @@ ARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
 
 - [x] `arp_roundtrip`：request 编解码往返一致
 - [x] `arp_known_vector_request`：28 字节线格式与已知向量逐字节一致
+- [x] `arp_netwib_vector`：官方 netwibtest_pkt_arphdr 向量（2026-12-08 搬运）
 - [x] `arp_decode_rejects_truncated_and_foreign`：截断或非 Ethernet/IPv4 形态拒绝
+- [x] `ipv4_netwib_literal_vector`：官方 netwibtest_pkt_iphdr 字面头向量（2026-12-08 搬运）
+- [x] `udp_netwib_vector`：官方 netwibtest_pkt_udphdr 字面头向量（2026-12-08 搬运）
 
 后续分期：
 

@@ -245,3 +245,24 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
         else => null,
     };
 }
+
+// checkparams.sh 等价（C）：每个已挂载工具的短键与长名各自唯一。
+test "tool_schemas_have_unique_keys" {
+    var tool_id: u32 = 0;
+    while (tool_id <= 223) : (tool_id += 1) {
+        const schema = schemaForTool(tool_id) orelse continue;
+        var short_seen: [256]bool = @splat(false);
+        var long_names: [64][]const u8 = undefined;
+        var long_count: usize = 0;
+        for (schema.specs) |spec| {
+            if (spec.class == .more) continue;
+            try std.testing.expect(!short_seen[spec.key]);
+            short_seen[spec.key] = true;
+            for (long_names[0..long_count]) |seen| {
+                try std.testing.expect(!std.mem.eql(u8, seen, spec.long_name));
+            }
+            long_names[long_count] = spec.long_name;
+            long_count += 1;
+        }
+    }
+}
