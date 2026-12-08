@@ -348,6 +348,27 @@ test "registry_hides_zero_and_218" {
     }
 }
 
+// spec `t218_not_dispatched`：`nz 218` 与未知号同路失败（不提供 CLI 入口）
+test "t218_not_dispatched" {
+    var failure: cli_mod.Fail = .{};
+    try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"218"}), &failure));
+    try std.testing.expectEqualStrings("unknown tool: 218", failure.message());
+    try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"internal-validation"}), &failure));
+    try std.testing.expectEqualStrings("unknown tool: internal-validation", failure.message());
+}
+
+// spec `t218_absent_from_tools_list`：工具 0 `--tools` 不含 218
+test "t218_absent_from_tools_list" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const catalog = try formatCatalog(t.ctx.allocator);
+    // 行格式 `  <id>  `；带边界空格匹配，避免误中 2180 一类。
+    try std.testing.expect(std.mem.indexOf(u8, catalog, "\n  218  ") == null);
+    try std.testing.expect(std.mem.indexOf(u8, catalog, "internal-validation") == null);
+    // 对照：已发布工具确实在目录里。
+    try std.testing.expect(std.mem.indexOf(u8, catalog, "\n  213  ") != null);
+}
+
 // Search 树含分类与交叉挂载（非 main 平铺）
 test "registry_search_tree_has_categories" {
     const t = try harness.TestHarness.init();
