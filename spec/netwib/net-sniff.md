@@ -2,7 +2,7 @@
 
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
-- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF 后端；过滤器/rawip 待续）
+- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器；rawip 待续）
 
 ## 能力
 
@@ -26,8 +26,10 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   （零 libc，`socket/bind/ioctl(SIOCGIFINDEX)`）；macOS 走 `/dev/bpf`
   （`BIOCSBLEN/BIOCSETIF/BIOCIMMEDIATE/BIOCGDLT`，libc 触点已登记
   `doc/syscall-surface.md`），一读多帧由 `bpf.FrameIterator` 切分，DLT 按
-  `BIOCGDLT` 映射 ether/raw/other。`filter != null` 显式返回 `NotImplemented`
-  （不静默忽略；方案 A 过滤器实现中）。
+  `BIOCGDLT` 映射 ether/raw/other。`filter` 经 `bpf_filter.compile` 编为经典
+  BPF（方案 A 子集：host/net/port/portrange/tcp/udp/icmp/icmp6/arp/rarp/ip/ip6/
+  ether host + and/or/not/括号），Linux `SO_ATTACH_FILTER`、macOS `BIOCSETF`
+  共用字节码；超出子集返回参数错误。
 - `dlt()` 返回通道 DLT（Linux 恒 ether；macOS 按 `BIOCGDLT` 映射
   ether/raw/other；`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
   带 poll 超时，超时返回 null。
@@ -37,8 +39,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 待续
 
-- 真后端过滤器（方案 A：自研 BPF 子集编译器；接入前显式拒绝）
 - `rawip` DLT 与重组/重排读过滤器
+- 过滤器扩展（IPv6 host/port、服务名、`len`/`byte` 表达式）
 - `--losepriv` 降权
 
 ## 非目标
@@ -53,7 +55,9 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 - [x] `sniff_fake_yields_injected`：假通道按序交出注入的两帧
 - [x] `sniff_fake_dlt_ether`：假 ether 网卡 DLT 为 `ether`
-- [x] `sniff_real_filter_not_implemented`：真后端过滤器显式拒绝（不静默忽略）
+- [x] `sniff_filter_compiles_and_attaches_on_real_path`：非法过滤器在打开通道前报参数错误
+- [x] `sniff_filter_host_predicate`：`host 1.2.3.4` 的 BPF 语义（解释器求值）
+- [x] `bpf_filter_*`：端口/裸端口/host/net/ether host/portrange/否定/组合/拒绝子集外语法
 
 CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF 头布局经 C 探针核对），真机捕获需 root（本机 /dev/bpf* 600）。
 

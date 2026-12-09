@@ -8,6 +8,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const err = @import("../err.zig");
+const bpf_filter = @import("bpf_filter.zig");
 
 pub const buffer_size: usize = 65536;
 
@@ -16,6 +17,7 @@ pub const ioctl_biocsblen: c_ulong = 0xc0044266; // _IOWR('B',102,u_int)
 pub const ioctl_biocsetif: c_ulong = 0x8020426c; // _IOW('B',108,struct ifreq)
 pub const ioctl_biocimmediate: c_ulong = 0x80044270; // _IOW('B',112,u_int)
 pub const ioctl_biocgdlt: c_ulong = 0x4004426a; // _IOR('B',106,u_int)
+pub const ioctl_biocsetf: c_ulong = 0x80104267; // _IOW('B',103,struct bpf_program)
 
 pub const dlt_en10mb: u32 = 1;
 pub const dlt_raw: u32 = 12;
@@ -72,6 +74,17 @@ pub fn openDevice(allocator: std.mem.Allocator, device: []const u8) err.Error!Op
         return .{ .fd = fd, .dlt = dlt };
     }
     return err.Error.NotAvailable;
+}
+
+/// 挂接经典 BPF 过滤器（`BIOCSETF`；内核复制指令）。
+pub fn attachFilter(fd: c_int, insns: []const bpf_filter.Insn) err.Error!void {
+    if (insns.len == 0) return err.Error.InvalidParameter;
+    const BpfProgram = extern struct {
+        len: c_uint,
+        insns: [*]const bpf_filter.Insn,
+    };
+    var program = BpfProgram{ .len = @intCast(insns.len), .insns = insns.ptr };
+    if (ioctl(fd, ioctl_biocsetf, &program) != 0) return err.Error.System;
 }
 
 /// 等可读；`timeout_ms` 内无事件返回 false。

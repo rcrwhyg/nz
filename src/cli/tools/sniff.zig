@@ -180,8 +180,12 @@ pub fn runSniffWith(
 
             var channel = channel_factory.open(options.device, options.filter) catch |e| switch (e) {
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("sniff not supported on this platform or filter", .{});
+                    if (failure) |f| f.setText("sniff not supported on this platform", .{});
                     return error.NotImplemented;
+                },
+                error.InvalidParameter => {
+                    if (failure) |f| f.setText("invalid filter", .{});
+                    return error.Parse;
                 },
                 else => {
                     if (failure) |f| f.setText("cannot open sniff channel", .{});
@@ -202,15 +206,15 @@ fn parseOptions(values: *const nz_arg.ParsedArgs, failure: ?*Fail) SniffToolErro
     const record_text = values.getString('R').?;
     const hdr_encode = EncodeFormat.parse(hdr_text) catch {
         if (failure) |f| f.setText("invalid -H encode: {s}", .{hdr_text});
-        return SniffToolError.Parse;
+        return error.Parse;
     };
     const data_encode = EncodeFormat.parse(data_text) catch {
         if (failure) |f| f.setText("invalid -D encode: {s}", .{data_text});
-        return SniffToolError.Parse;
+        return error.Parse;
     };
     const record_encode = RecordEncode.parse(record_text) catch {
         if (failure) |f| f.setText("invalid -R recordencode: {s}", .{record_text});
-        return SniffToolError.Parse;
+        return error.Parse;
     };
     return .{
         .device = optionalNonEmpty(values.getString('d')),
@@ -358,7 +362,7 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     defer buf.deinit();
     try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
     try buf.writeAll("\n  -d|--device       device to sniff (default: first ethernet)");
-    try buf.writeAll("\n  -f|--filter       pcap filter (not supported yet)");
+    try buf.writeAll("\n  -f|--filter       pcap filter (subset: host/net/port/tcp/udp/icmp/arp/ether host)");
     try buf.writeAll("\n  -p|--pause        can pause (p toggles screen, q quits)");
     try buf.writeAll("\n  -H|--hdrencode    header encoding type (default: array)");
     try buf.writeAll("\n  -D|--dataencode   data encoding type (default: dump)");

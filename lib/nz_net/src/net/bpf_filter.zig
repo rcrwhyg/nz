@@ -1,0 +1,872 @@
+//! 网卡捕获过滤器：pcap 常用子集的纯 Zig 编译器（方案 A）。
+//!
+//! 语法子集（大小写不敏感）：
+//! - 协议：`ip`、`ip6`、`arp`、`rarp`、`tcp`、`udp`、`icmp`、`icmp6`
+//! - 地址：`[src|dst] host A.B.C.D`、`[src|dst] net A.B.C.D/n`
+//! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4 TCP/UDP）
+//! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
+//! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
+//!
+//! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
+//! 超出子集（IPv6 host/port、服务名、len/byte 表达式等）返回 `Unsupported`，
+//! 显式报错而非静默降级。`matches` 为解释器，供测试与假通道预过滤使用。
+
+const std = @import("std");
+const err = @import("../err.zig");
+const ip = @import("../net/ip.zig");
+const ethernet = @import("../net/ethernet.zig");
+
+/// 经典 BPF 指令（linux/filter.h 的 `struct sock_filter` 布局）。
+pub const Insn = extern struct {
+    code: u16,
+    jt: u8,
+    jf: u8,
+    k: u32,
+};
+
+/// 编译产物（调用方负责 `deinit`）。
+pub const Program = struct {
+    allocator: std.mem.Allocator,
+    insns: []Insn,
+
+    /// 释放指令内存。
+    pub fn deinit(self: *Program) void {
+        self.allocator.free(self.insns);
+    }
+};
+
+/// 编译错误。
+pub const CompileError = error{
+    /// 语法或字面量非法。
+    InvalidFilter,
+    /// 超出子集（显式拒绝）。
+    Unsupported,
+    /// 内存不足。
+    OutOfMemory,
+};
+
+// 经典 BPF 编码（net/bpf.h）。
+const BPF_LD: u16 = 0x00;
+const BPF_ALU: u16 = 0x04;
+const BPF_JMP: u16 = 0x05;
+const BPF_RET: u16 = 0x06;
+const BPF_W: u16 = 0x00;
+const BPF_H: u16 = 0x08;
+const BPF_B: u16 = 0x10;
+const BPF_IMM: u16 = 0x00;
+const BPF_ABS: u16 = 0x20;
+const BPF_LEN: u16 = 0x80;
+const BPF_ADD: u16 = 0x00;
+const BPF_AND: u16 = 0x50;
+const BPF_LSH: u16 = 0x60;
+const BPF_RSH: u16 = 0x70;
+const BPF_JA: u16 = 0x00;
+const BPF_JEQ: u16 = 0x10;
+const BPF_JGT: u16 = 0x20;
+const BPF_JGE: u16 = 0x30;
+const BPF_K: u16 = 0x00;
+
+const ethertype_ip4: u16 = 0x0800;
+const ethertype_arp: u16 = 0x0806;
+const ethertype_ip6: u16 = 0x86dd;
+const ethertype_rarp: u16 = 0x8035;
+
+const Dir = enum { any, src, dst };
+
+const MacValue = struct {
+    high: u32, // 前 4 字节
+    low: u16, // 后 2 字节
+};
+
+const Pred = struct {
+    ether_type: ?u16 = null,
+    ip_proto: ?u8 = null,
+    /// true 表示 icmp6（需 ip6 + proto 58）。
+    icmp6: bool = false,
+    host: ?struct { value: u32, dir: Dir } = null,
+    net: ?struct { network: u32, mask: u32, dir: Dir } = null,
+    mac: ?struct { value: MacValue, dir: Dir } = null,
+    port: ?struct { value: u16, dir: Dir } = null,
+    port_range: ?struct { low: u16, high: u16, dir: Dir } = null,
+};
+
+const Expr = union(enum) {
+    pred: Pred,
+    and_: struct { left: *Expr, right: *Expr },
+    or_: struct { left: *Expr, right: *Expr },
+    not_: *Expr,
+};
+
+// ---------------------------------------------------------------- 词法
+
+const TokenKind = enum { word, lparen, rparen, and_, or_, not_ };
+
+const Token = struct {
+    kind: TokenKind,
+    text: []const u8 = "",
+};
+
+fn tokenize(allocator: std.mem.Allocator, text: []const u8) CompileError![]Token {
+    var tokens: std.ArrayList(Token) = .empty;
+    errdefer tokens.deinit(allocator);
+    var index: usize = 0;
+    while (index < text.len) {
+        const ch = text[index];
+        switch (ch) {
+            ' ', '\t', '\r', '\n' => index += 1,
+            '(' => {
+                tokens.append(allocator, .{ .kind = .lparen }) catch return error.OutOfMemory;
+                index += 1;
+            },
+            ')' => {
+                tokens.append(allocator, .{ .kind = .rparen }) catch return error.OutOfMemory;
+                index += 1;
+            },
+            '!' => {
+                if (index + 1 < text.len and text[index + 1] == '=') return error.Unsupported;
+                tokens.append(allocator, .{ .kind = .not_ }) catch return error.OutOfMemory;
+                index += 1;
+            },
+            '&' => {
+                if (index + 1 >= text.len or text[index + 1] != '&') return error.InvalidFilter;
+                tokens.append(allocator, .{ .kind = .and_ }) catch return error.OutOfMemory;
+                index += 2;
+            },
+            '|' => {
+                if (index + 1 >= text.len or text[index + 1] != '|') return error.InvalidFilter;
+                tokens.append(allocator, .{ .kind = .or_ }) catch return error.OutOfMemory;
+                index += 2;
+            },
+            else => {
+                const start = index;
+                while (index < text.len) : (index += 1) {
+                    const c = text[index];
+                    if (c == ' ' or c == '\t' or c == '\r' or c == '\n' or
+                        c == '(' or c == ')' or c == '&' or c == '|' or c == '!') break;
+                }
+                const word = text[start..index];
+                const kind: TokenKind = if (std.ascii.eqlIgnoreCase(word, "and"))
+                    .and_
+                else if (std.ascii.eqlIgnoreCase(word, "or"))
+                    .or_
+                else if (std.ascii.eqlIgnoreCase(word, "not"))
+                    .not_
+                else
+                    .word;
+                tokens.append(allocator, .{ .kind = kind, .text = word }) catch
+                    return error.OutOfMemory;
+            },
+        }
+    }
+    return tokens.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+// ---------------------------------------------------------------- 语法
+
+const Parser = struct {
+    allocator: std.mem.Allocator,
+    tokens: []const Token,
+    index: usize = 0,
+
+    fn peek(self: *Parser) ?Token {
+        if (self.index >= self.tokens.len) return null;
+        return self.tokens[self.index];
+    }
+
+    fn next(self: *Parser) ?Token {
+        const token = self.peek() orelse return null;
+        self.index += 1;
+        return token;
+    }
+
+    fn isWord(self: *Parser, text: []const u8) bool {
+        const token = self.peek() orelse return false;
+        return token.kind == .word and std.ascii.eqlIgnoreCase(token.text, text);
+    }
+
+    fn parseOr(self: *Parser) CompileError!*Expr {
+        var left = try self.parseAnd();
+        while (true) {
+            const token = self.peek() orelse break;
+            if (token.kind != .or_) break;
+            _ = self.next();
+            const right = try self.parseAnd();
+            const node = self.allocator.create(Expr) catch return error.OutOfMemory;
+            node.* = .{ .or_ = .{ .left = left, .right = right } };
+            left = node;
+        }
+        return left;
+    }
+
+    fn parseAnd(self: *Parser) CompileError!*Expr {
+        var left = try self.parseNot();
+        while (true) {
+            const token = self.peek() orelse break;
+            if (token.kind != .and_) break;
+            _ = self.next();
+            const right = try self.parseNot();
+            const node = self.allocator.create(Expr) catch return error.OutOfMemory;
+            node.* = .{ .and_ = .{ .left = left, .right = right } };
+            left = node;
+        }
+        return left;
+    }
+
+    fn parseNot(self: *Parser) CompileError!*Expr {
+        const token = self.peek() orelse return error.InvalidFilter;
+        if (token.kind == .not_) {
+            _ = self.next();
+            const inner = try self.parseNot();
+            const node = self.allocator.create(Expr) catch return error.OutOfMemory;
+            node.* = .{ .not_ = inner };
+            return node;
+        }
+        return self.parsePrimary();
+    }
+
+    fn parsePrimary(self: *Parser) CompileError!*Expr {
+        const token = self.next() orelse return error.InvalidFilter;
+        if (token.kind == .lparen) {
+            const inner = try self.parseOr();
+            const close = self.next() orelse return error.InvalidFilter;
+            if (close.kind != .rparen) return error.InvalidFilter;
+            return inner;
+        }
+        if (token.kind != .word) return error.InvalidFilter;
+        const pred = try self.parsePredicate(token.text);
+        const node = self.allocator.create(Expr) catch return error.OutOfMemory;
+        node.* = .{ .pred = pred };
+        return node;
+    }
+
+    fn parsePredicate(self: *Parser, first: []const u8) CompileError!Pred {
+        var pred = Pred{};
+        var direction: Dir = .any;
+        var ether_mode = false;
+        var current = first;
+        while (true) {
+            if (std.ascii.eqlIgnoreCase(current, "src")) {
+                direction = .src;
+            } else if (std.ascii.eqlIgnoreCase(current, "dst")) {
+                direction = .dst;
+            } else if (std.ascii.eqlIgnoreCase(current, "ether")) {
+                ether_mode = true;
+            } else if (std.ascii.eqlIgnoreCase(current, "ip")) {
+                pred.ether_type = ethertype_ip4;
+            } else if (std.ascii.eqlIgnoreCase(current, "ip6")) {
+                pred.ether_type = ethertype_ip6;
+            } else if (std.ascii.eqlIgnoreCase(current, "arp")) {
+                pred.ether_type = ethertype_arp;
+            } else if (std.ascii.eqlIgnoreCase(current, "rarp")) {
+                pred.ether_type = ethertype_rarp;
+            } else if (std.ascii.eqlIgnoreCase(current, "tcp")) {
+                pred.ether_type = pred.ether_type orelse ethertype_ip4;
+                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                pred.ip_proto = 6;
+            } else if (std.ascii.eqlIgnoreCase(current, "udp")) {
+                pred.ether_type = pred.ether_type orelse ethertype_ip4;
+                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                pred.ip_proto = 17;
+            } else if (std.ascii.eqlIgnoreCase(current, "icmp")) {
+                pred.ether_type = pred.ether_type orelse ethertype_ip4;
+                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                pred.ip_proto = 1;
+            } else if (std.ascii.eqlIgnoreCase(current, "icmp6")) {
+                pred.ether_type = ethertype_ip6;
+                pred.icmp6 = true;
+            } else if (std.ascii.eqlIgnoreCase(current, "host")) {
+                const value = self.next() orelse return error.InvalidFilter;
+                if (value.kind != .word) return error.InvalidFilter;
+                if (ether_mode) {
+                    const mac = ethernet.parseEthernetAddress(value.text) catch
+                        return error.InvalidFilter;
+                    pred.mac = .{ .value = macValue(mac), .dir = direction };
+                } else if (std.mem.indexOfScalar(u8, value.text, ':') != null) {
+                    // IPv6 host 超出子集，显式拒绝。
+                    return error.Unsupported;
+                } else {
+                    const address = ip.Ipv4Address.parse(value.text) catch
+                        return error.InvalidFilter;
+                    pred.host = .{ .value = address.toU32(), .dir = direction };
+                }
+            } else if (std.ascii.eqlIgnoreCase(current, "net")) {
+                const value = self.next() orelse return error.InvalidFilter;
+                if (value.kind != .word) return error.InvalidFilter;
+                if (std.mem.indexOfScalar(u8, value.text, ':') != null) return error.Unsupported;
+                const net = try parseNet(value.text);
+                pred.net = .{ .network = net.network, .mask = net.mask, .dir = direction };
+            } else if (std.ascii.eqlIgnoreCase(current, "port")) {
+                const value = self.next() orelse return error.InvalidFilter;
+                if (value.kind != .word) return error.InvalidFilter;
+                const port = try parsePort(value.text);
+                pred.port = .{ .value = port, .dir = direction };
+            } else if (std.ascii.eqlIgnoreCase(current, "portrange")) {
+                const value = self.next() orelse return error.InvalidFilter;
+                if (value.kind != .word) return error.InvalidFilter;
+                const range = try parsePortRange(value.text);
+                pred.port_range = .{ .low = range.low, .high = range.high, .dir = direction };
+            } else if (std.mem.indexOfScalar(u8, current, ':') != null and ether_mode) {
+                const mac = ethernet.parseEthernetAddress(current) catch
+                    return error.InvalidFilter;
+                pred.mac = .{ .value = macValue(mac), .dir = direction };
+            } else if (isUnsupportedKeyword(current)) {
+                return error.Unsupported;
+            } else {
+                return error.InvalidFilter;
+            }
+            const token = self.peek() orelse break;
+            if (token.kind != .word) break;
+            current = token.text;
+            _ = self.next();
+        }
+        if (pred.host == null and pred.net == null and pred.mac == null and
+            pred.port == null and pred.port_range == null and pred.ip_proto == null and
+            !pred.icmp6 and pred.ether_type == null)
+        {
+            return error.InvalidFilter;
+        }
+        return pred;
+    }
+};
+
+fn isUnsupportedKeyword(word: []const u8) bool {
+    const keywords = [_][]const u8{
+        "len",      "byte",    "proto",     "protochain", "vlan",         "mpls",   "less",   "greater",
+        "gateway",  "netmask", "broadcast", "multicast",  "ip broadcast", "pppoes", "pppoed", "inbound",
+        "outbound", "ifindex", "llc",       "atalk",      "decnet",
+    };
+    for (keywords) |keyword| {
+        if (std.ascii.eqlIgnoreCase(word, keyword)) return true;
+    }
+    return false;
+}
+
+fn macValue(mac: ethernet.EthernetAddress) MacValue {
+    return .{
+        .high = std.mem.readInt(u32, mac.octets[0..4], .big),
+        .low = std.mem.readInt(u16, mac.octets[4..6], .big),
+    };
+}
+
+fn parseNet(text: []const u8) CompileError!struct { network: u32, mask: u32 } {
+    const slash = std.mem.indexOfScalar(u8, text, '/') orelse return error.InvalidFilter;
+    const address_text = text[0..slash];
+    const prefix_text = text[slash + 1 ..];
+    const address = ip.Ipv4Address.parse(address_text) catch return error.InvalidFilter;
+    const prefix = std.fmt.parseInt(u5, prefix_text, 10) catch return error.InvalidFilter;
+    const mask: u32 = if (prefix == 0) 0 else blk: {
+        const shift: u5 = @intCast(32 - @as(u6, prefix));
+        break :blk @as(u32, 0xFFFFFFFF) << shift;
+    };
+    return .{ .network = address.toU32() & mask, .mask = mask };
+}
+
+fn parsePort(text: []const u8) CompileError!u16 {
+    for (text) |ch| {
+        if (!std.ascii.isDigit(ch)) return error.Unsupported; // 服务名超出子集
+    }
+    return std.fmt.parseInt(u16, text, 10) catch error.InvalidFilter;
+}
+
+fn parsePortRange(text: []const u8) CompileError!struct { low: u16, high: u16 } {
+    const dash = std.mem.indexOfScalar(u8, text, '-') orelse return error.InvalidFilter;
+    const low = try parsePort(text[0..dash]);
+    const high = try parsePort(text[dash + 1 ..]);
+    if (low > high) return error.InvalidFilter;
+    return .{ .low = low, .high = high };
+}
+
+// ---------------------------------------------------------------- 发射
+
+const Emitter = struct {
+    allocator: std.mem.Allocator,
+    insns: std.ArrayList(Insn) = .empty,
+    labels: std.ArrayList(?usize) = .empty,
+    // 待回填：指令下标、目标标签、字段（jt/jf/k 之一）。
+    patches: std.ArrayList(Patch) = .empty,
+
+    const Patch = struct { pc: usize, label: usize, slot: enum { jt, jf, k } };
+
+    fn emit(self: *Emitter, insn: Insn) CompileError!usize {
+        self.insns.append(self.allocator, insn) catch return error.OutOfMemory;
+        return self.insns.items.len - 1;
+    }
+
+    fn newLabel(self: *Emitter) CompileError!usize {
+        self.labels.append(self.allocator, null) catch return error.OutOfMemory;
+        return self.labels.items.len - 1;
+    }
+
+    fn place(self: *Emitter, label: usize) void {
+        self.labels.items[label] = self.insns.items.len;
+    }
+
+    fn jumpTo(self: *Emitter, code: u16, k: u32, jt: usize, jf: usize) CompileError!void {
+        const pc = try self.emit(.{ .code = code, .jt = 0, .jf = 0, .k = k });
+        self.patches.append(self.allocator, .{ .pc = pc, .label = jt, .slot = .jt }) catch
+            return error.OutOfMemory;
+        self.patches.append(self.allocator, .{ .pc = pc, .label = jf, .slot = .jf }) catch
+            return error.OutOfMemory;
+    }
+
+    fn jumpA(self: *Emitter, label: usize) CompileError!void {
+        const pc = try self.emit(.{ .code = BPF_JMP | BPF_JA, .jt = 0, .jf = 0, .k = 0 });
+        self.patches.append(self.allocator, .{ .pc = pc, .label = label, .slot = .k }) catch
+            return error.OutOfMemory;
+    }
+
+    fn finish(self: *Emitter) CompileError![]Insn {
+        for (self.patches.items) |patch| {
+            const target = self.labels.items[patch.label] orelse return error.InvalidFilter;
+            const origin = patch.pc + 1;
+            if (target < origin) return error.Unsupported; // 只支持前向跳转
+            const relative = target - origin;
+            switch (patch.slot) {
+                .jt => self.insns.items[patch.pc].jt = std.math.cast(u8, relative) orelse
+                    return error.Unsupported,
+                .jf => self.insns.items[patch.pc].jf = std.math.cast(u8, relative) orelse
+                    return error.Unsupported,
+                .k => self.insns.items[patch.pc].k = std.math.cast(u32, relative) orelse
+                    return error.Unsupported,
+            }
+        }
+        return self.insns.toOwnedSlice(self.allocator) catch error.OutOfMemory;
+    }
+};
+
+fn compileExpr(e: *Emitter, expr: *const Expr, true_label: usize, false_label: usize) CompileError!void {
+    switch (expr.*) {
+        .and_ => |pair| {
+            const middle = try e.newLabel();
+            try compileExpr(e, pair.left, middle, false_label);
+            e.place(middle);
+            try compileExpr(e, pair.right, true_label, false_label);
+        },
+        .or_ => |pair| {
+            const middle = try e.newLabel();
+            try compileExpr(e, pair.left, true_label, middle);
+            e.place(middle);
+            try compileExpr(e, pair.right, true_label, false_label);
+        },
+        .not_ => |inner| try compileExpr(e, inner, false_label, true_label),
+        .pred => |pred| try compilePred(e, pred, true_label, false_label),
+    }
+}
+
+fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) CompileError!void {
+    // 以太网类型校验。
+    if (pred.ether_type) |wanted| {
+        const next = try e.newLabel();
+        _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = 12 });
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, wanted, next, false_label);
+        e.place(next);
+    }
+    // IPv4 协议校验。
+    if (pred.ip_proto) |proto| {
+        const next = try e.newLabel();
+        _ = try e.emit(.{ .code = BPF_LD | BPF_B | BPF_ABS, .jt = 0, .jf = 0, .k = 23 });
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, proto, next, false_label);
+        e.place(next);
+    }
+    // ICMPv6：IPv6 固定头 next header @14+6=20。
+    if (pred.icmp6) {
+        const next = try e.newLabel();
+        _ = try e.emit(.{ .code = BPF_LD | BPF_B | BPF_ABS, .jt = 0, .jf = 0, .k = 20 });
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 58, next, false_label);
+        e.place(next);
+    }
+
+    const has_port = pred.port != null or pred.port_range != null;
+    if (has_port and pred.ip_proto == null) {
+        // 裸 port：补 IPv4 检查（若未指定 ethertype）。
+        if (pred.ether_type == null) {
+            const next = try e.newLabel();
+            _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = 12 });
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, ethertype_ip4, next, false_label);
+            e.place(next);
+        }
+    }
+    if (pred.host) |host| {
+        try compileHost(e, true_label, false_label, host.value, host.dir);
+    }
+    if (pred.net) |net| {
+        try compileNet(e, true_label, false_label, net.network, net.mask, net.dir);
+    }
+    if (pred.mac) |mac| {
+        try compileMac(e, true_label, false_label, mac.value, mac.dir);
+    }
+    if (pred.port) |port| {
+        try compilePorts(e, true_label, false_label, port.value, port.value, port.dir, pred.ip_proto == null);
+    }
+    if (pred.port_range) |range| {
+        try compilePorts(e, true_label, false_label, range.low, range.high, range.dir, pred.ip_proto == null);
+    }
+    try e.jumpA(true_label);
+}
+
+fn checkWord(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    offset: u32,
+    value: u32,
+) CompileError!void {
+    const next = try e.newLabel();
+    _ = try e.emit(.{ .code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offset });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value, true_label, next);
+    e.place(next);
+    _ = false_label; // 未匹配时落到调用方安排的下一检查
+}
+
+fn compileHost(e: *Emitter, true_label: usize, false_label: usize, value: u32, dir: Dir) CompileError!void {
+    switch (dir) {
+        .src => try checkWordEnd(e, true_label, false_label, 26, value),
+        .dst => try checkWordEnd(e, true_label, false_label, 30, value),
+        .any => {
+            const middle = try e.newLabel();
+            try checkWord(e, true_label, middle, 26, value);
+            e.place(middle);
+            try checkWordEnd(e, true_label, false_label, 30, value);
+        },
+    }
+}
+
+/// 单侧 host 检查：未匹配直接跳 false。
+fn checkWordEnd(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    offset: u32,
+    value: u32,
+) CompileError!void {
+    _ = try e.emit(.{ .code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offset });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value, true_label, false_label);
+}
+
+fn checkNetWord(
+    e: *Emitter,
+    true_label: usize,
+    middle_label: usize,
+    offset: u32,
+    network: u32,
+    mask: u32,
+) CompileError!void {
+    _ = try e.emit(.{ .code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offset });
+    if (mask != 0) {
+        _ = try e.emit(.{ .code = BPF_ALU | BPF_AND | BPF_K, .jt = 0, .jf = 0, .k = mask });
+    }
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, network, true_label, middle_label);
+}
+
+fn compileNet(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    network: u32,
+    mask: u32,
+    dir: Dir,
+) CompileError!void {
+    switch (dir) {
+        .src => try checkNetWord(e, true_label, false_label, 26, network, mask),
+        .dst => try checkNetWord(e, true_label, false_label, 30, network, mask),
+        .any => {
+            const middle = try e.newLabel();
+            try checkNetWord(e, true_label, middle, 26, network, mask);
+            e.place(middle);
+            try checkNetWord(e, true_label, false_label, 30, network, mask);
+        },
+    }
+}
+
+fn checkMacWord(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    offset: u32,
+    value: MacValue,
+) CompileError!void {
+    const next = try e.newLabel();
+    _ = try e.emit(.{ .code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offset });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value.high, next, false_label);
+    e.place(next);
+    _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = offset + 4 });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value.low, true_label, false_label);
+}
+
+fn compileMac(e: *Emitter, true_label: usize, false_label: usize, value: MacValue, dir: Dir) CompileError!void {
+    switch (dir) {
+        .dst => try checkMacWord(e, true_label, false_label, 0, value),
+        .src => try checkMacWord(e, true_label, false_label, 6, value),
+        .any => {
+            const middle = try e.newLabel();
+            // 目的侧：高位或低位不匹配都落到 middle 再查源。
+            const dst_next = try e.newLabel();
+            _ = try e.emit(.{ .code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = 0 });
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value.high, dst_next, middle);
+            e.place(dst_next);
+            _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = 4 });
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, value.low, true_label, middle);
+            e.place(middle);
+            try checkMacWord(e, true_label, false_label, 6, value);
+        },
+    }
+}
+
+fn checkPortWord(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    offset: u32,
+    low: u16,
+    high: u16,
+) CompileError!void {
+    _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = offset });
+    if (low == high) {
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, low, true_label, false_label);
+        return;
+    }
+    const next = try e.newLabel();
+    try e.jumpTo(BPF_JMP | BPF_JGE | BPF_K, low, next, false_label);
+    e.place(next);
+    // 大于上界则拒绝，否则接受。
+    try e.jumpTo(BPF_JMP | BPF_JGT | BPF_K, high, false_label, true_label);
+}
+
+fn compilePorts(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    low: u16,
+    high: u16,
+    dir: Dir,
+    need_proto_check: bool,
+) CompileError!void {
+    const port_label = try e.newLabel();
+    if (need_proto_check) {
+        // 裸 port：IPv4 且 tcp/udp 之一（IPv4 已在调用方保证或这里补）。
+        const udp_label = try e.newLabel();
+        _ = try e.emit(.{ .code = BPF_LD | BPF_B | BPF_ABS, .jt = 0, .jf = 0, .k = 23 });
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
+        e.place(udp_label);
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
+    }
+    e.place(port_label);
+    switch (dir) {
+        .src => try checkPortWord(e, true_label, false_label, 34, low, high),
+        .dst => try checkPortWord(e, true_label, false_label, 36, low, high),
+        .any => {
+            const middle = try e.newLabel();
+            try checkPortWord(e, true_label, middle, 34, low, high);
+            e.place(middle);
+            try checkPortWord(e, true_label, false_label, 36, low, high);
+        },
+    }
+}
+
+// ---------------------------------------------------------------- 入口与解释器
+
+/// 编译过滤器文本。
+pub fn compile(allocator: std.mem.Allocator, text: []const u8) CompileError!Program {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const tokens = try tokenize(allocator, text);
+    defer allocator.free(tokens);
+    var parser = Parser{ .allocator = arena.allocator(), .tokens = tokens };
+    const root = try parser.parseOr();
+    if (parser.next() != null) return error.InvalidFilter;
+
+    var emitter = Emitter{ .allocator = allocator };
+    defer {
+        emitter.insns.deinit(allocator);
+        emitter.labels.deinit(allocator);
+        emitter.patches.deinit(allocator);
+    }
+    const accept = try emitter.newLabel();
+    const reject = try emitter.newLabel();
+    try compileExpr(&emitter, root, accept, reject);
+    emitter.place(accept);
+    _ = try emitter.emit(.{ .code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = 65535 });
+    emitter.place(reject);
+    _ = try emitter.emit(.{ .code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = 0 });
+    const insns = try emitter.finish();
+    return .{ .allocator = allocator, .insns = insns };
+}
+
+/// 在给定帧上执行程序（经典 BPF 子集解释器）；返回是否接受。
+pub fn matches(program: *const Program, packet: []const u8) bool {
+    var accumulator: u32 = 0;
+    var pc: usize = 0;
+    while (pc < program.insns.len) {
+        const insn = program.insns[pc];
+        const cls = insn.code & 0x07;
+        if (cls == BPF_LD) {
+            const mode = insn.code & 0xE0;
+            const size = insn.code & 0x18;
+            if (mode == BPF_ABS) {
+                const width: usize = switch (size) {
+                    BPF_W => 4,
+                    BPF_H => 2,
+                    else => 1,
+                };
+                if (insn.k + width > packet.len) return false;
+                const offset: usize = insn.k;
+                accumulator = switch (size) {
+                    BPF_W => std.mem.readInt(u32, packet[offset..][0..4], .big),
+                    BPF_H => std.mem.readInt(u16, packet[offset..][0..2], .big),
+                    else => packet[offset],
+                };
+            } else if (mode == BPF_IMM) {
+                accumulator = insn.k;
+            } else if (mode == BPF_LEN) {
+                accumulator = @intCast(packet.len);
+            } else {
+                return false;
+            }
+            pc += 1;
+        } else if (cls == BPF_ALU) {
+            const op = insn.code & 0xF0;
+            switch (op) {
+                BPF_AND => accumulator &= insn.k,
+                BPF_ADD => accumulator +%= insn.k,
+                BPF_LSH => accumulator = accumulator << @intCast(insn.k & 31),
+                BPF_RSH => accumulator = accumulator >> @intCast(insn.k & 31),
+                else => return false,
+            }
+            pc += 1;
+        } else if (cls == BPF_JMP) {
+            const op = insn.code & 0xF0;
+            switch (op) {
+                BPF_JA => pc += 1 + insn.k,
+                BPF_JEQ => pc += 1 + (if (accumulator == insn.k) insn.jt else insn.jf),
+                BPF_JGT => pc += 1 + (if (accumulator > insn.k) insn.jt else insn.jf),
+                BPF_JGE => pc += 1 + (if (accumulator >= insn.k) insn.jt else insn.jf),
+                else => return false,
+            }
+        } else if (cls == BPF_RET) {
+            return insn.k != 0;
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
+test "bpf_filter_tokenize_rejects_unsupported" {
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.Unsupported, compile(allocator, "len > 100"));
+}
+
+// ---------------------------------------------------------------- 语义测试
+
+fn ipv4Frame(proto: u8, source: [4]u8, destination: [4]u8, source_port: u16, destination_port: u16, payload_len: usize) [14 + 20 + 8]u8 {
+    var frame: [14 + 20 + 8]u8 = @splat(0);
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    frame[14] = 0x45;
+    frame[23] = proto; // IPv4 protocol
+    @memcpy(frame[26..30], &source);
+    @memcpy(frame[30..34], &destination);
+    std.mem.writeInt(u16, frame[34..36], source_port, .big);
+    std.mem.writeInt(u16, frame[36..38], destination_port, .big);
+    _ = payload_len;
+    return frame;
+}
+
+fn arpFrame() [42]u8 {
+    var frame: [42]u8 = @splat(0);
+    frame[12] = 0x08;
+    frame[13] = 0x06;
+    return frame;
+}
+
+fn etherFrame(destination: [6]u8, source: [6]u8) [60]u8 {
+    var frame: [60]u8 = @splat(0);
+    @memcpy(frame[0..6], &destination);
+    @memcpy(frame[6..12], &source);
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    frame[14] = 0x45;
+    frame[23] = 17;
+    return frame;
+}
+
+test "bpf_filter_udp_port" {
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "udp port 53");
+    defer program.deinit();
+    const udp53 = ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1234, 53, 0);
+    try std.testing.expect(matches(&program, &udp53));
+    const udp54 = ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1234, 54, 0);
+    try std.testing.expect(!matches(&program, &udp54));
+    const tcp53 = ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1234, 53, 0);
+    try std.testing.expect(!matches(&program, &tcp53));
+}
+
+test "bpf_filter_bare_port_matches_tcp_or_udp" {
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "port 80");
+    defer program.deinit();
+    try std.testing.expect(matches(&program, &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 80, 1, 0)));
+    try std.testing.expect(matches(&program, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 80, 0)));
+    try std.testing.expect(!matches(&program, &ipv4Frame(1, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 80, 80, 0)));
+    try std.testing.expect(!matches(&program, &arpFrame()));
+}
+
+test "bpf_filter_src_dst_host" {
+    const allocator = std.testing.allocator;
+    var any = try compile(allocator, "host 1.2.3.4");
+    defer any.deinit();
+    try std.testing.expect(matches(&any, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+    try std.testing.expect(matches(&any, &ipv4Frame(17, .{ 5, 6, 7, 8 }, .{ 1, 2, 3, 4 }, 1, 2, 0)));
+    try std.testing.expect(!matches(&any, &ipv4Frame(17, .{ 9, 9, 9, 9 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+
+    var src = try compile(allocator, "src host 1.2.3.4");
+    defer src.deinit();
+    try std.testing.expect(matches(&src, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+    try std.testing.expect(!matches(&src, &ipv4Frame(17, .{ 5, 6, 7, 8 }, .{ 1, 2, 3, 4 }, 1, 2, 0)));
+}
+
+test "bpf_filter_net_and_boolean" {
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "net 192.168.1.0/24 and udp");
+    defer program.deinit();
+    try std.testing.expect(matches(&program, &ipv4Frame(17, .{ 192, 168, 1, 10 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+    try std.testing.expect(!matches(&program, &ipv4Frame(17, .{ 192, 168, 2, 10 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+    try std.testing.expect(!matches(&program, &ipv4Frame(6, .{ 192, 168, 1, 10 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+
+    var negated = try compile(allocator, "not arp");
+    defer negated.deinit();
+    try std.testing.expect(!matches(&negated, &arpFrame()));
+    try std.testing.expect(matches(&negated, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+}
+
+test "bpf_filter_ether_host" {
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "ether host aa:bb:cc:dd:ee:ff");
+    defer program.deinit();
+    const hit = etherFrame(.{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff }, .{ 0x02, 0, 0, 0, 0, 1 });
+    try std.testing.expect(matches(&program, &hit));
+    const src_hit = etherFrame(.{ 0x02, 0, 0, 0, 0, 1 }, .{ 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff });
+    try std.testing.expect(matches(&program, &src_hit));
+    const miss = etherFrame(.{ 0x02, 0, 0, 0, 0, 1 }, .{ 0x02, 0, 0, 0, 0, 2 });
+    try std.testing.expect(!matches(&program, &miss));
+}
+
+test "bpf_filter_portrange" {
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "tcp portrange 80-90");
+    defer program.deinit();
+    try std.testing.expect(matches(&program, &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 80, 0)));
+    try std.testing.expect(matches(&program, &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 90, 1, 0)));
+    try std.testing.expect(!matches(&program, &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 91, 0)));
+    try std.testing.expect(!matches(&program, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 85, 0)));
+}
+
+test "bpf_filter_rejects_unsupported_and_invalid" {
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 host 2001:db8::1"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "port http"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "host"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "net 1.2.3.0/33"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "tcp or"));
+}

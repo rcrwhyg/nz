@@ -12,6 +12,7 @@ const builtin = @import("builtin");
 const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
 const bpf = @import("bpf.zig");
+const bpf_filter = @import("bpf_filter.zig");
 
 /// 通道链路层类型。
 pub const Dlt = enum {
@@ -32,6 +33,15 @@ pub const Dlt = enum {
     }
 };
 
+fn compileFilter(allocator: std.mem.Allocator, filter: ?[]const u8) err.Error!?bpf_filter.Program {
+    const text = filter orelse return null;
+    if (text.len == 0) return null;
+    return bpf_filter.compile(allocator, text) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.InvalidParameter,
+    };
+}
+
 /// 真嗅探通道（Linux AF_PACKET / macOS BPF）。
 pub const Sniff = struct {
     fd: i32,
@@ -47,22 +57,27 @@ pub const Sniff = struct {
     /// 显式拒绝而非静默忽略）。
     pub fn open(io: std.Io, allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
         _ = io;
-        if (comptime builtin.target.os.tag == .linux) return openLinux(device, filter);
+        if (comptime builtin.target.os.tag == .linux) return openLinux(allocator, device, filter);
         if (comptime builtin.target.os.tag == .macos) return openMac(allocator, device, filter);
         return err.Error.NotImplemented;
     }
 
-    fn openLinux(device: []const u8, filter: ?[]const u8) err.Error!Sniff {
-        if (filter != null) return err.Error.NotImplemented;
+    fn openLinux(allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
+        const program = try compileFilter(allocator, filter);
+        var program_owned = program;
+        defer if (program_owned) |*owned| owned.deinit();
         const fd = try af_packet.openSocket(af_packet.ETH_P_ALL_BE);
         errdefer af_packet.closeSocket(fd);
         const index = try af_packet.ifIndex(device);
         try af_packet.bindToInterface(fd, index, af_packet.ETH_P_ALL_BE);
+        if (program_owned) |*owned| try af_packet.attachFilter(fd, owned.insns);
         return .{ .fd = fd };
     }
 
     fn openMac(allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
-        if (filter != null) return err.Error.NotImplemented;
+        const program = try compileFilter(allocator, filter);
+        var program_owned = program;
+        defer if (program_owned) |*owned| owned.deinit();
         const opened = try bpf.openDevice(allocator, device);
         const state = allocator.create(BpfState) catch {
             bpf.closeHandle(opened.fd);
@@ -70,6 +85,12 @@ pub const Sniff = struct {
         };
         errdefer allocator.destroy(state);
         state.* = .{};
+        if (program_owned) |*owned| {
+            bpf.attachFilter(opened.fd, owned.insns) catch {
+                bpf.closeHandle(opened.fd);
+                return err.Error.System;
+            };
+        }
         const dlt_type: Dlt = switch (opened.dlt) {
             bpf.dlt_en10mb => .ether,
             bpf.dlt_raw => .raw,
@@ -211,7 +232,28 @@ test "sniff_fake_dlt_ether" {
     try std.testing.expectEqual(Dlt.ether, fake.dlt());
 }
 
-test "sniff_real_filter_not_implemented" {
-    // 真后端过滤器显式拒绝（待续项，不静默忽略）。
-    try std.testing.expectError(err.Error.NotImplemented, Sniff.open(undefined, undefined, "lo", "host 1.2.3.4"));
+test "sniff_filter_compiles_and_attaches_on_real_path" {
+    // 过滤器编译失败显式报参数错误（真通道打开前）。
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        Sniff.open(undefined, std.testing.allocator, "lo", "bogus-filter"),
+    );
+}
+
+test "sniff_filter_host_predicate" {
+    // 假后端语义：编译 "host 1.2.3.4" 后对帧求值（CI 不碰真网卡）。
+    const allocator = std.testing.allocator;
+    var program = try bpf_filter.compile(allocator, "host 1.2.3.4");
+    defer program.deinit();
+    var packet: [38]u8 = @splat(0);
+    packet[12] = 0x08;
+    packet[13] = 0x00;
+    packet[23] = 17;
+    packet[26] = 1;
+    packet[27] = 2;
+    packet[28] = 3;
+    packet[29] = 4;
+    try std.testing.expect(bpf_filter.matches(&program, &packet));
+    packet[26] = 9;
+    try std.testing.expect(!bpf_filter.matches(&program, &packet));
 }

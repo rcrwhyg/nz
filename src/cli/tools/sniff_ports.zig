@@ -55,8 +55,12 @@ pub fn runSniffPortsWith(
             const filter = optionalNonEmpty(values.getString('f'));
             var channel = channel_factory.open(device, filter) catch |e| switch (e) {
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("sniff not supported on this platform or filter", .{});
+                    if (failure) |f| f.setText("sniff not supported on this platform", .{});
                     return error.NotImplemented;
+                },
+                error.InvalidParameter => {
+                    if (failure) |f| f.setText("invalid filter", .{});
+                    return error.Parse;
                 },
                 else => {
                     if (failure) |f| f.setText("cannot open sniff channel", .{});
@@ -122,7 +126,7 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     defer buf.deinit();
     try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
     try buf.writeAll("\n  -d|--device   device to sniff (default: first ethernet)");
-    try buf.writeAll("\n  -f|--filter   pcap filter (not supported yet)");
+    try buf.writeAll("\n  -f|--filter   pcap filter (subset: host/net/port/tcp/udp/icmp/arp/ether host)");
     if (include_advanced) {
         try buf.writeAll("\n(no advanced options)");
     }

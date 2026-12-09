@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const err = @import("../err.zig");
+const bpf_filter = @import("bpf_filter.zig");
 
 pub const AF_PACKET: u64 = 17;
 pub const SOCK_RAW: u64 = 3;
@@ -16,6 +17,8 @@ pub const AF_INET: u64 = 2;
 /// 线上（网络序）`ETH_P_ALL`（按平台字节序折算，内存字节恒为 00 03）。
 pub const ETH_P_ALL_BE: u16 = std.mem.nativeToBig(u16, 0x0003);
 pub const SIOCGIFINDEX: u64 = 0x8933;
+pub const SOL_SOCKET: u64 = 1;
+pub const SO_ATTACH_FILTER: u64 = 26;
 
 /// `struct sockaddr_ll`（packet(7)）。
 pub const SockaddrLl = extern struct {
@@ -120,6 +123,25 @@ pub fn receiveFrame(fd: i32, buffer: []u8) err.Error!usize {
     );
     if (!syscallOk(result)) return err.Error.System;
     return @intCast(result);
+}
+
+/// 挂接经典 BPF 过滤器（`SO_ATTACH_FILTER`；内核复制指令）。
+pub fn attachFilter(fd: i32, insns: []const bpf_filter.Insn) err.Error!void {
+    if (insns.len == 0 or insns.len > std.math.maxInt(u16)) return err.Error.InvalidParameter;
+    const SockFprog = extern struct {
+        len: u16,
+        filter: [*]const bpf_filter.Insn,
+    };
+    var program = SockFprog{ .len = @intCast(insns.len), .filter = insns.ptr };
+    const result = std.os.linux.syscall5(
+        .setsockopt,
+        @intCast(fd),
+        SOL_SOCKET,
+        SO_ATTACH_FILTER,
+        @intFromPtr(&program),
+        @sizeOf(SockFprog),
+    );
+    if (!syscallOk(result)) return err.Error.System;
 }
 
 /// 关闭套接字。
