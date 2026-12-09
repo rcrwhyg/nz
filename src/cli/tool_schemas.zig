@@ -161,6 +161,16 @@ pub fn tool9Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool9_specs, null) catch unreachable;
 }
 
+/// 工具 10 参数表（对照 `000010.c` / `spec/netwox/sniff/010.md`）。
+const tool10_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", null),
+};
+
+pub fn tool10Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool10_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -223,6 +233,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         7 => tool7Schema(),
         8 => tool8Schema(),
         9 => tool9Schema(),
+        10 => tool10Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         169 => tool169Schema(),
@@ -284,6 +295,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and display Ethernet addresses (ARP and IPv4).",
             .example = "nz 9",
             .usage = "nz 9|-|sniff-eth [-d device] [-f filter]",
+        },
+        10 => .{
+            .help = "Sniff and display network statistics.",
+            .example = "nz 10",
+            .usage = "nz 10|-|sniff-stats [-d device] [-f filter]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",

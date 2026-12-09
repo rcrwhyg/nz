@@ -63,6 +63,11 @@ pub const sniff_eth = @import("sniff_eth.zig");
 pub const runSniffEth = sniff_eth.runSniffEth;
 pub const runSniffEthWith = sniff_eth.runSniffEthWith;
 pub const SniffEthError = sniff_eth.SniffEthError;
+pub const sniff_stats = @import("sniff_stats.zig");
+pub const runSniffStats = sniff_stats.runSniffStats;
+pub const runSniffStatsWith = sniff_stats.runSniffStatsWith;
+pub const FakeClock = sniff_stats.FakeClock;
+pub const SniffStatsError = sniff_stats.SniffStatsError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -81,4 +86,5 @@ test {
     _ = @import("sniff_common.zig");
     _ = @import("sniff_ports.zig");
     _ = @import("sniff_eth.zig");
+    _ = @import("sniff_stats.zig");
 }
