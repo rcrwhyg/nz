@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 13 |
-| 已登记未实现 | 192 |
+| 已实现 | 14 |
+| 已登记未实现 | 191 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **13 / 186（7.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **14 / 186（7.5%）** |
 
 ## 按族
 
@@ -25,7 +25,7 @@
 | notnet | 15 | 2 | 13 | 0 |
 | notnet-file | 12 | 0 | 12 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
-| scan | 11 | 0 | 11 | 0 |
+| scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 0 | 10 | 0 |
 | ping | 10 | 0 | 10 | 0 |
@@ -78,6 +78,7 @@
 | 5 | `arp-scan` | Obtain Ethernet addresses of computers in an IP list |
 | 6 | `route-to` | Display how to reach an IP address |
 | 7 | `sniff` | Sniff |
+| 8 | `sniff-ports` | Sniff and display open ports |
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |

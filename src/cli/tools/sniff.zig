@@ -16,6 +16,7 @@ const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
+const sniff_common = @import("sniff_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -79,48 +80,11 @@ pub const StdinKeySource = struct {
     }
 };
 
-/// 假通道工厂（测试注入）。
-pub const FakeChannelFactory = struct {
-    /// 预置帧。
-    frames: []const []const u8,
+/// 假通道工厂（测试注入；见 `sniff_common`）。
+pub const FakeChannelFactory = sniff_common.FakeChannelFactory;
 
-    /// 忽略设备参数，返回按序交出帧的假通道。
-    pub fn open(self: *FakeChannelFactory, device: ?[]const u8, filter: ?[]const u8) SniffToolError!nz_net.net.sniff.FakeSniff {
-        _ = device;
-        _ = filter;
-        return nz_net.net.sniff.FakeSniff.fromFrames(self.frames);
-    }
-};
-
-/// 生产通道工厂：真 AF_PACKET 通道；缺省设备取第一块有 MAC 的以太网卡。
-pub const SystemChannelFactory = struct {
-    ctx: *RunCtx,
-
-    /// 打开真通道。
-    pub fn open(self: *SystemChannelFactory, device: ?[]const u8, filter: ?[]const u8) SniffToolError!nz_net.net.sniff.Sniff {
-        const name = device orelse try self.pickDefaultDevice();
-        return nz_net.net.sniff.Sniff.open(self.ctx.io, name, filter) catch |e| switch (e) {
-            error.NotImplemented => error.NotImplemented,
-            else => error.Channel,
-        };
-    }
-
-    fn pickDefaultDevice(self: *SystemChannelFactory) SniffToolError![]const u8 {
-        const snapshot = nz_net.net.system_inventory.SystemLocalConfiguration.query(self.ctx.allocator, self.ctx.io) catch
-            return error.Channel;
-        defer {
-            snapshot.deinit();
-            self.ctx.allocator.destroy(snapshot);
-        }
-        for (snapshot.devices) |dev| {
-            // 只按硬件类型选（MAC 缺失的平台也能选中，如 macOS 现状）。
-            if (dev.hardware_type == .ethernet) {
-                return self.ctx.allocator.dupe(u8, dev.real_name) catch error.OutOfMemory;
-            }
-        }
-        return error.Channel;
-    }
-};
+/// 生产通道工厂（真 AF_PACKET；见 `sniff_common`）。
+pub const SystemChannelFactory = sniff_common.SystemChannelFactory;
 
 /// 解析后的选项。
 const Options = struct {

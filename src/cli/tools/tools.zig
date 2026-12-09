@@ -54,6 +54,11 @@ pub const runSniffWith = sniff.runSniffWith;
 pub const FakeChannelFactory = sniff.FakeChannelFactory;
 pub const FakeKeySource = sniff.FakeKeySource;
 pub const SniffToolError = sniff.SniffToolError;
+pub const sniff_common = @import("sniff_common.zig");
+pub const sniff_ports = @import("sniff_ports.zig");
+pub const runSniffPorts = sniff_ports.runSniffPorts;
+pub const runSniffPortsWith = sniff_ports.runSniffPortsWith;
+pub const SniffPortsError = sniff_ports.SniffPortsError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -69,4 +74,6 @@ test {
     _ = @import("datetime.zig");
     _ = @import("ip_list.zig");
     _ = @import("sniff.zig");
+    _ = @import("sniff_common.zig");
+    _ = @import("sniff_ports.zig");
 }

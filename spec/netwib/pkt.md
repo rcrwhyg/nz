@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP（Ethernet/IPv4 形态）已实现；TCP/ICMP/conv/ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP（Ethernet/IPv4 形态）+ TCP 头解码已实现；TCP 编码/options、ICMP、conv/ipfrag 待续）
 
 ## 能力
 
@@ -53,9 +53,14 @@ ARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
 - [x] `ipv4_netwib_literal_vector`：官方 netwibtest_pkt_iphdr 字面头向量（2026-12-08 搬运）
 - [x] `udp_netwib_vector`：官方 netwibtest_pkt_udphdr 字面头向量（2026-12-08 搬运）
 
+TCP 头解码（2026-12-09，工具 8 用）已覆盖：
+
+- [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位
+- [x] `tcp_decode_rejects_truncated_and_bad_offset`：截断/非法数据偏移拒绝
+
 后续分期：
 
-- [ ] `tcp_syn_flags`：只置 SYN 时标志位正确
+- [ ] `tcp_syn_flags`：只置 SYN 时**编码**标志位正确（编码待续）
 - [ ] `arp_rarp_op_fields`：RARP 操作码与四方地址（现仅 request/reply）
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [ ] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头

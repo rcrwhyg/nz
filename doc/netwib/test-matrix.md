@@ -41,6 +41,7 @@
 | `pkt_arphdr.c` | `pkt/arp.zig`：`arp_roundtrip`、`arp_known_vector_request`、`arp_netwib_vector`、`arp_decode_rejects_truncated_and_foreign` | ✅ | 官方向量已搬（见下） |
 | `pkt_iphdr.c` | `pkt/ipv4.zig`：`ipv4_options_and_flags_roundtrip`、`ipv4_netwib_literal_vector`、`ipv4_decode_rejects_short_and_non_ipv4` | ⚠️ | IPv4 子集（官方向量已搬）；IPv6 头/扩展未实现 |
 | `pkt_udphdr.c` | `pkt/udp.zig`：`udp_*`（3 条）、`udp_netwib_vector` | ✅ | 官方向量已搬 |
+| `pkt_tcphdr.c` | `pkt/tcp.zig`：`tcp_decode_ports_and_flags`、`tcp_decode_rejects_truncated_and_bad_offset` | ⚠️ | 首期仅解码（工具 8 用）；编码/options/校验和待续 |
 | `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（3 条） | ⚠️ | 仅 Ethernet II；非 Ether DLT 未实现 |
 | `pkt_icmp4/icmp6/icmp6nd/tcphdr/tcpopt/tcpopts/ip4opt/ip4opts/ip6ext/ip6exts/ipfrag/conv/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
 
