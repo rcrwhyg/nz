@@ -11,6 +11,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
+const bpf = @import("bpf.zig");
 
 /// 通道链路层类型。
 pub const Dlt = enum {
@@ -31,18 +32,24 @@ pub const Dlt = enum {
     }
 };
 
-/// 真嗅探通道（Linux；其他平台后端待交付）。
+/// 真嗅探通道（Linux AF_PACKET / macOS BPF）。
 pub const Sniff = struct {
     fd: i32,
+    dlt_type: Dlt = .ether,
+    /// macOS BPF 的缓冲状态（Linux 为 null）。
+    bpf_state: ?*BpfState = null,
+    /// 释放 `bpf_state` 用的分配器。
+    allocator: ?std.mem.Allocator = null,
 
     /// 打开设备上的嗅探通道。
     ///
     /// `filter` 非 null 时返回 `NotImplemented`（真后端过滤器待续；
     /// 显式拒绝而非静默忽略）。
-    pub fn open(io: std.Io, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
+    pub fn open(io: std.Io, allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
         _ = io;
         if (comptime builtin.target.os.tag == .linux) return openLinux(device, filter);
-        return err.Error.NotImplemented; // macOS BPF 后端（net-sniff 1b）
+        if (comptime builtin.target.os.tag == .macos) return openMac(allocator, device, filter);
+        return err.Error.NotImplemented;
     }
 
     fn openLinux(device: []const u8, filter: ?[]const u8) err.Error!Sniff {
@@ -54,10 +61,31 @@ pub const Sniff = struct {
         return .{ .fd = fd };
     }
 
-    /// 通道 DLT（v1 恒为以太网）。
+    fn openMac(allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
+        if (filter != null) return err.Error.NotImplemented;
+        const opened = try bpf.openDevice(allocator, device);
+        const state = allocator.create(BpfState) catch {
+            bpf.closeHandle(opened.fd);
+            return err.Error.OutOfMemory;
+        };
+        errdefer allocator.destroy(state);
+        state.* = .{};
+        const dlt_type: Dlt = switch (opened.dlt) {
+            bpf.dlt_en10mb => .ether,
+            bpf.dlt_raw => .raw,
+            else => .other,
+        };
+        return .{
+            .fd = opened.fd,
+            .dlt_type = dlt_type,
+            .bpf_state = state,
+            .allocator = allocator,
+        };
+    }
+
+    /// 通道 DLT。
     pub fn dlt(self: *const Sniff) Dlt {
-        _ = self;
-        return .ether;
+        return self.dlt_type;
     }
 
     /// 真通道恒未读尽（`read` 的 null 表示超时，应继续读）。
@@ -68,15 +96,55 @@ pub const Sniff = struct {
 
     /// 读下一帧；`timeout_ms` 内无帧返回 null。返回切片指向 `buffer`。
     pub fn read(self: *Sniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
-        if (!try af_packet.waitReadable(self.fd, timeout_ms)) return null;
-        const received = try af_packet.receiveFrame(self.fd, buffer);
-        return buffer[0..received];
+        if (comptime builtin.target.os.tag == .macos) return self.readMac(buffer, timeout_ms);
+        if (comptime builtin.target.os.tag == .linux) {
+            if (!try af_packet.waitReadable(self.fd, timeout_ms)) return null;
+            const received = try af_packet.receiveFrame(self.fd, buffer);
+            return buffer[0..received];
+        }
+        return null;
+    }
+
+    fn readMac(self: *Sniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
+        const state = self.bpf_state.?;
+        while (true) {
+            var iterator = bpf.FrameIterator{
+                .buffer = state.buffer[0..state.len],
+                .offset = state.offset,
+            };
+            if (iterator.next()) |frame| {
+                state.offset = iterator.offset;
+                const length = @min(frame.len, buffer.len);
+                @memcpy(buffer[0..length], frame[0..length]);
+                return buffer[0..length];
+            }
+            state.len = 0;
+            state.offset = 0;
+            if (!try bpf.waitReadable(self.fd, timeout_ms)) return null;
+            state.len = try bpf.readChunk(self.fd, &state.buffer);
+            if (state.len == 0) return null;
+        }
     }
 
     /// 关闭通道。
     pub fn close(self: *Sniff) void {
-        af_packet.closeSocket(self.fd);
+        if (comptime builtin.target.os.tag == .linux) {
+            af_packet.closeSocket(self.fd);
+        } else if (comptime builtin.target.os.tag == .macos) {
+            bpf.closeHandle(self.fd);
+        }
+        if (self.bpf_state) |state| {
+            if (self.allocator) |allocator| allocator.destroy(state);
+            self.bpf_state = null;
+        }
     }
+};
+
+/// macOS BPF 读缓冲与游标。
+pub const BpfState = struct {
+    buffer: [bpf.buffer_size]u8 = undefined,
+    len: usize = 0,
+    offset: usize = 0,
 };
 
 /// 假嗅探通道：按序交出预置帧（测试注入）。
@@ -145,5 +213,5 @@ test "sniff_fake_dlt_ether" {
 
 test "sniff_real_filter_not_implemented" {
     // 真后端过滤器显式拒绝（待续项，不静默忽略）。
-    try std.testing.expectError(err.Error.NotImplemented, Sniff.open(undefined, "lo", "host 1.2.3.4"));
+    try std.testing.expectError(err.Error.NotImplemented, Sniff.open(undefined, undefined, "lo", "host 1.2.3.4"));
 }

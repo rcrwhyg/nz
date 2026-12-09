@@ -193,7 +193,7 @@ fn runArpScanActive(
         return runArpScanWith(ctx, tool_arguments, &passive, failure);
     };
     defer sender.close();
-    var receiver = nz_net.net.sniff.Sniff.open(ctx.io, endpoint.device.real_name, null) catch {
+    var receiver = nz_net.net.sniff.Sniff.open(ctx.io, ctx.allocator, endpoint.device.real_name, null) catch {
         var passive = SystemArpResolver{ .snapshot = snapshot };
         return runArpScanWith(ctx, tool_arguments, &passive, failure);
     };

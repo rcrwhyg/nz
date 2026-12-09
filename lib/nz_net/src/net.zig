@@ -15,9 +15,10 @@ pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
 
 comptime {
-    // 锚定：平台相关模块（真后端仅 Linux 引用）的纯逻辑测试须全平台
-    // 收集执行（见 05-zig 规则「测试收集陷阱」）。
+    // 锚定：平台相关模块（真后端按 comptime 平台分支引用）的纯逻辑测试
+    // 须全平台收集执行（见 05-zig 规则「测试收集陷阱」）。
     _ = @import("net/af_packet.zig");
+    _ = @import("net/bpf.zig");
     _ = @import("net/sniff.zig");
     _ = @import("net/spoof.zig");
 }

@@ -31,7 +31,7 @@
 | `net_port.c` / `net_ports.c` / `net_portsi.c` | `net/port_set.zig`：`port_*`（7 条） | ⚠️ | 文本语法 + 迭代；官方索引 API 不复制 |
 | `net_device.c` | `net/device.zig`：`device_*`（3 条） | ⚠️ | 假表 + 真列举（CI 编译期检查） |
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
-| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`、`net/spoof.zig`：`sniff_*`、`spoof_link_fake_records_frame` | ⚠️ | 假后端进 CI；真通道需 root，CI 外真跑 |
+| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/spoof.zig`：`sniff_*`、`bpf_*`、`spoof_link_fake_records_frame` | ⚠️ | 假后端与 BPF 帧切分进 CI；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
 
 ## pkt

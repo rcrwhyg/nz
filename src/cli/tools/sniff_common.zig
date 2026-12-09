@@ -37,7 +37,7 @@ pub const SystemChannelFactory = struct {
         filter: ?[]const u8,
     ) nz_net.err.Error!nz_net.net.sniff.Sniff {
         const name = device orelse try self.pickDefaultDevice();
-        return nz_net.net.sniff.Sniff.open(self.ctx.io, name, filter);
+        return nz_net.net.sniff.Sniff.open(self.ctx.io, self.ctx.allocator, name, filter);
     }
 
     fn pickDefaultDevice(self: *SystemChannelFactory) nz_net.err.Error![]const u8 {

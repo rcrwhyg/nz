@@ -2,7 +2,7 @@
 
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
-- 状态：partial（首期切片：假后端 + Linux AF_PACKET 链路后端；过滤器/rawip/macOS BPF 待续）
+- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF 后端；过滤器/rawip 待续）
 
 ## 能力
 
@@ -10,7 +10,7 @@
 
 默认测试走**假后端**：注入事先准备的帧（或 [record.md](record.md) 回放），不打开真网卡。真路径可 `cfg` + `privileged-tests`；CI 不依赖 root、不对公网。macOS CI 不假设 BPF 设备可用。
 
-过滤语义对齐 libpcap BPF（`host`/`net`/`port`/`ether host` 等）。实现闸可链系统 pcap；不必自研完整 BPF 编译器。假后端可用谓词或预过滤夹具代替。
+过滤语义对齐 libpcap BPF 的常用子集（`host`/`net`/`port`/`portrange`/`tcp`/`udp`/`icmp`/`arp`、`and/or/not`、括号）。**决策（2026-12-09，方案 A）**：自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF` 共用字节码），不链 libpcap；超出子集显式报错。假后端可用预过滤夹具代替。
 
 `--rawip` 时通道 DLT 为 `raw`（从 IP 头起）；否则为该网卡 sniff DLT（工具 13）。
 
@@ -22,11 +22,14 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 已实现（首期切片，2026-12-08）
 
-- `Sniff.open(io, device, filter)`：Linux 走 AF_PACKET 裸 syscall（零 libc，
-  `socket/bind/ioctl(SIOCGIFINDEX)`，见 `doc/syscall-surface.md`）；
-  `filter != null` 显式返回 `NotImplemented`（不静默忽略）。其他平台返回
-  `NotImplemented`（macOS BPF 后端待交付）。
-- `dlt()` 恒 `ether`（`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
+- `Sniff.open(io, allocator, device, filter)`：Linux 走 AF_PACKET 裸 syscall
+  （零 libc，`socket/bind/ioctl(SIOCGIFINDEX)`）；macOS 走 `/dev/bpf`
+  （`BIOCSBLEN/BIOCSETIF/BIOCIMMEDIATE/BIOCGDLT`，libc 触点已登记
+  `doc/syscall-surface.md`），一读多帧由 `bpf.FrameIterator` 切分，DLT 按
+  `BIOCGDLT` 映射 ether/raw/other。`filter != null` 显式返回 `NotImplemented`
+  （不静默忽略；方案 A 过滤器实现中）。
+- `dlt()` 返回通道 DLT（Linux 恒 ether；macOS 按 `BIOCGDLT` 映射
+  ether/raw/other；`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
   带 poll 超时，超时返回 null。
 - `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
   （错误联合），同一段调用代码可注入两种后端。
@@ -34,9 +37,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 待续
 
-- 真后端过滤器（BPF 编译或系统 pcap；v1 显式拒绝）
+- 真后端过滤器（方案 A：自研 BPF 子集编译器；接入前显式拒绝）
 - `rawip` DLT 与重组/重排读过滤器
-- macOS BPF 后端（net-sniff 1b）
 - `--losepriv` 降权
 
 ## 非目标
@@ -53,7 +55,7 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `sniff_fake_dlt_ether`：假 ether 网卡 DLT 为 `ether`
 - [x] `sniff_real_filter_not_implemented`：真后端过滤器显式拒绝（不静默忽略）
 
-CI 全走假后端；Linux 真路径只做编译期检查，不开真网卡。
+CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF 头布局经 C 探针核对），真机捕获需 root（本机 /dev/bpf* 600）。
 
 后续分期：
 

@@ -94,6 +94,8 @@ pub const SystemDltProvider = struct {
     snapshot: *nz_net.net.system_inventory.SystemLocalConfiguration,
     /// 打开通道用的 Io。
     io: std.Io,
+    /// 分配器（macOS BPF 读缓冲）。
+    allocator: std.mem.Allocator,
 
     /// 列出设备。
     pub fn listDevices(self: *const SystemDltProvider, allocator: std.mem.Allocator) ![]const Device {
@@ -109,7 +111,7 @@ pub const SystemDltProvider = struct {
 
     /// sniff 通道探测（打开即关）。
     pub fn probeSniff(self: *const SystemDltProvider, device: []const u8) ChannelProbe {
-        var channel = nz_net.net.sniff.Sniff.open(self.io, device, null) catch |e| return probeFromError(e);
+        var channel = nz_net.net.sniff.Sniff.open(self.io, self.allocator, device, null) catch |e| return probeFromError(e);
         defer channel.close();
         return .{ .supported = channel.dlt() };
     }
@@ -178,7 +180,7 @@ pub fn runDltInfo(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*F
         snapshot.deinit();
         ctx.allocator.destroy(snapshot);
     }
-    var provider = SystemDltProvider{ .snapshot = snapshot, .io = ctx.io };
+    var provider = SystemDltProvider{ .snapshot = snapshot, .io = ctx.io, .allocator = ctx.allocator };
     return runDltInfoWith(ctx, tool_arguments, &provider, failure);
 }
 
