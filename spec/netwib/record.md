@@ -2,7 +2,7 @@
 
 - 模块：sys / record
 - 对照：`netwib-doc_html/` 中 record 相关 + `sys/record.h`、`sys/record.c`
-- 状态：draft
+- 状态：partial（首期：bin/pcap/文本读写与追加规则；nano 魔数、注释头逐字对齐待续）
 
 ## 能力
 
@@ -47,12 +47,27 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 
 ## 验收
 
-- [ ] `record_bin_roundtrip`：两包（含一空包）写 bin 再读回
-- [ ] `record_mixed_blank_separates`：mixed 空行分两包
-- [ ] `record_read_sniffs_pcap_magic`：合法 pcap 魔数走 pcap 路径（可用最小夹具）
-- [ ] `record_read_sniffs_bin_magic`：`0xA84C1FE6` 走 bin
-- [ ] `record_pcap_append_fails`：对 pcap 追加失败
-- [ ] `record_dump_readable_as_text`：dump 写出的文件能当文本 record 读回（工具 28/29）
+- [x] `record_bin_roundtrip`：两包（含一空包）写 bin 再读回
+- [x] `record_mixed_blank_separates`：mixed 空行分两包
+- [x] `record_read_sniffs_pcap_magic`：合法 pcap 魔数走 pcap 路径（可用最小夹具）
+- [x] `record_read_sniffs_bin_magic`：`0xA84C1FE6` 走 bin
+- [x] `record_pcap_append_fails`：对 pcap 追加失败
+- [x] `record_dump_readable_as_text`：dump 写出的文件能当文本 record 读回（工具 28/29）
+- [x] `record_text_skips_comments`：文本 `#` 注释行跳过（补充项）
+
+## 落地记录（2026-12-08）
+
+- 新增 `sys` 模块：`lib/nz_net/src/sys/record.zig`，`RecordEncode` /
+  `RecordFormat` / `RecordReader` / `RecordWriter`；`root.zig` 导出 `sys`。
+- 线格式对齐 C：bin 为大端 4 字节魔数 `0xA84C1FE6` + 反复大端 `u32` 长度 +
+  载荷（空长度合法）；pcap 为经典 24 字节全局头（DLT=ether、snaplen 65535）
+  + 16 字节包记录（时间戳取墙钟，写入不依赖系统库）；文本按 `dat` 编码
+  逐包写出、包间空行。读取按魔数嗅探 bin/pcap，否则按文本（`#` 注释与
+  空行分隔；可选 `DecodeFormat`，缺省原样返回块文本）。
+- 追加：文本/bin 允许（在文件末尾定位写）；`pcap` 追加返回参数错误
+  （对照 C 未实现）。pcap 小端（魔数对调）读取已支持。
+- 待续：nano 变体时间戳精度、文本注释头逐字对齐、pcap 时间戳严格化。
+- 该切片是工具 7（落盘）与工具 14–20（record 族）的地基。
 
 ## 覆盖率
 
