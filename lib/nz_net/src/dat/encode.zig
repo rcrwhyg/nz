@@ -3,6 +3,7 @@
 //! 对照 netwib `dat/bufenc.h` 与工具 12 表单别名。`hexa`=`hexa1`，`mixed`=`mixed1`，`array`=`array8`。
 
 const std = @import("std");
+const err = @import("../err.zig");
 
 /// 编码输出格式（相位 1 子集）。
 pub const EncodeFormat = enum {
@@ -34,6 +35,25 @@ pub const EncodeFormat = enum {
     lowercase,
     /// 十六进制大写。
     uppercase,
+
+    /// 从参数名解析编码格式（取值表对齐工具 12；允许 `hexa1`/`mixed1`/`array8` 别名）。
+    pub fn parse(text: []const u8) err.Error!EncodeFormat {
+        if (std.mem.eql(u8, text, "data")) return .data;
+        if (std.mem.eql(u8, text, "hexa") or std.mem.eql(u8, text, "hexa1")) return .hexa;
+        if (std.mem.eql(u8, text, "mixed") or std.mem.eql(u8, text, "mixed1")) return .mixed;
+        if (std.mem.eql(u8, text, "base64")) return .base64;
+        if (std.mem.eql(u8, text, "text")) return .text;
+        if (std.mem.eql(u8, text, "nothing")) return .nothing;
+        if (std.mem.eql(u8, text, "synth")) return .synth;
+        if (std.mem.eql(u8, text, "dump")) return .dump;
+        if (std.mem.eql(u8, text, "array") or std.mem.eql(u8, text, "array8")) return .array;
+        if (std.mem.eql(u8, text, "hexa_wrap")) return .hexa_wrap;
+        if (std.mem.eql(u8, text, "mixed_wrap")) return .mixed_wrap;
+        if (std.mem.eql(u8, text, "mixedh_wrap")) return .mixed_hex_wrap;
+        if (std.mem.eql(u8, text, "lowercase")) return .lowercase;
+        if (std.mem.eql(u8, text, "uppercase")) return .uppercase;
+        return err.Error.InvalidParameter;
+    }
 };
 
 /// 默认折行宽度（对照 netwib wrap 常用 76 列）。

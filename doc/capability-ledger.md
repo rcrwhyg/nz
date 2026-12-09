@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 12 |
-| 已登记未实现 | 193 |
+| 已实现 | 13 |
+| 已登记未实现 | 192 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **12 / 186（6.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **13 / 186（7.0%）** |
 
 ## 按族
 
@@ -35,7 +35,7 @@
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 4 | 1 | 0 |
-| sniff | 5 | 1 | 4 | 0 |
+| sniff | 5 | 2 | 3 | 0 |
 | server-tcp-generic | 5 | 0 | 5 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
@@ -77,6 +77,7 @@
 | 4 | `eth-info` | Display information about an Ethernet address |
 | 5 | `arp-scan` | Obtain Ethernet addresses of computers in an IP list |
 | 6 | `route-to` | Display how to reach an IP address |
+| 7 | `sniff` | Sniff |
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |

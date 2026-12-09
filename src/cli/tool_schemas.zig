@@ -13,6 +13,13 @@ fn adv(base: ArgSpec) ArgSpec {
     return copy;
 }
 
+/// 默认开启的布尔（对照 C 的 `"1"` 默认值）。
+fn boolWithDefault(key: u8, long_name: []const u8, help: []const u8, enabled: bool) ArgSpec {
+    var spec = ArgSpec.optionalBool(key, long_name, help);
+    spec.default = if (enabled) "1" else "0";
+    return spec;
+}
+
 /// 某工具的静态说明（toolhelp 用）。
 pub const ToolTextMeta = struct {
     /// 帮助正文。
@@ -111,6 +118,29 @@ pub fn tool6Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool6_specs, null) catch unreachable;
 }
 
+/// 工具 7 参数表（对照 `000007.c` / `spec/netwox/sniff/007.md`）。
+const tool7_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", null),
+    adv(boolWithDefault('r', "rawip", "sniff at IP level", false)),
+    ArgSpec.optionalBool('p', "pause", "can pause"),
+    adv(boolWithDefault('x', "extended", "display other protocols", true)),
+    adv(boolWithDefault('i', "ipreas", "reassemble IP packets", false)),
+    adv(boolWithDefault('t', "tcpreord", "reorder TCP packets", false)),
+    adv(boolWithDefault('s', "screen", "display to screen", true)),
+    ArgSpec.optionalString('H', "hdrencode", "header encoding type for screen", "array"),
+    ArgSpec.optionalString('D', "dataencode", "data encoding type for screen", "dump"),
+    adv(ArgSpec.optionalString('o', "outfile", "save in record file", null)),
+    adv(ArgSpec.optionalString('R', "recordencode", "encoding type for record file", "bin")),
+    adv(ArgSpec.optionalU32('c', "split-size", "maximum size of record in bytes", 0)),
+    adv(ArgSpec.optionalU32('C', "split-age", "maximum age of record in seconds", 0)),
+    adv(ArgSpec.optionalBool('Q', "losepriv", "drop privileges on Linux")),
+};
+
+pub fn tool7Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool7_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -170,6 +200,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         4 => tool4Schema(),
         5 => tool5Schema(),
         6 => tool6Schema(),
+        7 => tool7Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         169 => tool169Schema(),
@@ -216,6 +247,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display how to reach an IP address (device, IPs, Eths).",
             .example = "nz 6 -q 127.0.0.1",
             .usage = "nz 6|-|route-to [-t|+t] [-d|+d] [-i|+i] [-I|+I] [-e|+e] [-E|+E] -q ip",
+        },
+        7 => .{
+            .help = "Sniff packets and display or record them.",
+            .example = "nz 7",
+            .usage = "nz 7|-|sniff [-d device] [-f filter] [-p|+p] [-H encode] [-D encode] [-o file] [advanced]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",

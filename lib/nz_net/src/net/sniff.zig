@@ -60,6 +60,12 @@ pub const Sniff = struct {
         return .ether;
     }
 
+    /// 真通道恒未读尽（`read` 的 null 表示超时，应继续读）。
+    pub fn ended(self: *const Sniff) bool {
+        _ = self;
+        return false;
+    }
+
     /// 读下一帧；`timeout_ms` 内无帧返回 null。返回切片指向 `buffer`。
     pub fn read(self: *Sniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
         if (!try af_packet.waitReadable(self.fd, timeout_ms)) return null;
@@ -100,6 +106,16 @@ pub const FakeSniff = struct {
         if (frame.len > buffer.len) return null;
         @memcpy(buffer[0..frame.len], frame);
         return buffer[0..frame.len];
+    }
+
+    /// 假通道是否已读尽（`null` 且 `ended()` 为 true 表示回放结束）。
+    pub fn ended(self: *const FakeSniff) bool {
+        return self.next_index >= self.frames.len;
+    }
+
+    /// 假通道无需关闭（与真通道接口对齐）。
+    pub fn close(self: *FakeSniff) void {
+        _ = self;
     }
 };
 

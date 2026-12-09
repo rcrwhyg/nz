@@ -48,6 +48,12 @@ pub const DateTimeError = datetime.DateTimeError;
 pub const ip_list = @import("ip_list.zig");
 pub const runIpList = ip_list.runIpList;
 pub const IpListError = ip_list.IpListError;
+pub const sniff = @import("sniff.zig");
+pub const runSniff = sniff.runSniff;
+pub const runSniffWith = sniff.runSniffWith;
+pub const FakeChannelFactory = sniff.FakeChannelFactory;
+pub const FakeKeySource = sniff.FakeKeySource;
+pub const SniffToolError = sniff.SniffToolError;
 
 test {
     std.testing.refAllDecls(@This());
@@ -62,4 +68,5 @@ test {
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");
     _ = @import("ip_list.zig");
+    _ = @import("sniff.zig");
 }
