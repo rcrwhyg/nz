@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP（Ethernet/IPv4 形态）+ TCP 头解码已实现；TCP 编码/options、ICMP、conv/ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv/ipfrag 待续）
 
 ## 能力
 
@@ -52,6 +52,12 @@ ARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
 - [x] `arp_decode_rejects_truncated_and_foreign`：截断或非 Ethernet/IPv4 形态拒绝
 - [x] `ipv4_netwib_literal_vector`：官方 netwibtest_pkt_iphdr 字面头向量（2026-12-08 搬运）
 - [x] `udp_netwib_vector`：官方 netwibtest_pkt_udphdr 字面头向量（2026-12-08 搬运）
+
+IPv6 固定头（2026-12-09，sniff 族用）已覆盖：
+
+- [x] `ipv6_roundtrip`：固定头 + 载荷往返
+- [x] `ipv6_netwib_vector`：官方 netwibtest_pkt_iphdr IPv6 向量逐字节一致
+- [x] `ipv6_decode_rejects_truncated_and_bad_version`：截断/版本非 6/声明超长拒绝
 
 TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 

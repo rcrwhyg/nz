@@ -158,12 +158,11 @@ fn analyze(dlt: nz_net.net.sniff.Dlt, packet: []const u8, stats: *NetStat) void 
         return;
     }
     if (ether_type.eql(.{ .ipv6 = {} })) {
+        const decoded_ip = nz_net.pkt.Ipv6Packet.decode(decoded_eth.payload) catch return;
         stats.count_ip6 +|= 1;
         stats.size_ip6 +|= size;
-        // v1：直接读固定头 next header（扩展头待续）。
-        if (decoded_eth.payload.len >= 7) {
-            classifyTransport(decoded_eth.payload[6], stats, size);
-        }
+        // 固定头 next header 归类；扩展头链待续。
+        classifyTransport(decoded_ip.packet.next_header, stats, size);
         return;
     }
     if (ether_type.eql(.{ .arp = {} })) {
@@ -374,4 +373,38 @@ test "t010_zero_denominator_percent" {
     const stats = NetStat{};
     try display(t.ctx.stdout, &stats);
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "c%") != null);
+}
+
+fn ipv6UdpFrame(allocator: std.mem.Allocator) ![]u8 {
+    const segment: [8]u8 = @splat(0);
+    const packet = nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 1 }),
+        .destination = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 2 }),
+        .payload = &segment,
+    };
+    const ip_bytes = try packet.encode(allocator);
+    defer allocator.free(ip_bytes);
+    return (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 0x01 }),
+        .source = nz_net.net.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 0x02 }),
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+}
+
+// IPv6 按 next header 归入 UDP
+test "t010_counts_ipv6_udp" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const frame = try ipv6UdpFrame(t.ctx.allocator);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    var clock = FakeClock{ .seconds = &.{1} };
+    _ = try runSniffStatsWith(&t.ctx, &.{}, &factory, &clock, null);
+    const values = countValues(t.stdoutText());
+    try std.testing.expectEqual(@as(u32, 1), values[0]); // LINK
+    try std.testing.expectEqual(@as(u32, 1), values[3]); // IP6
+    try std.testing.expectEqual(@as(u32, 1), values[4]); // UDP
 }

@@ -87,7 +87,12 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ Ou
     var ip_bytes: []const u8 = packet;
     if (dlt == .ether) {
         const decoded_eth = nz_net.pkt.EthernetFrame.decode(packet) catch return;
-        if (!decoded_eth.frame.resolvedEtherType().eql(.{ .ipv4 = {} })) return;
+        const ether_type = decoded_eth.frame.resolvedEtherType();
+        if (ether_type.eql(.{ .ipv6 = {} })) {
+            try verifyIpv6(ctx, decoded_eth.payload);
+            return;
+        }
+        if (!ether_type.eql(.{ .ipv4 = {} })) return;
         ip_bytes = decoded_eth.payload;
     } else if (dlt != .raw) {
         return;
@@ -180,6 +185,88 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ Ou
             try writeResult(ctx, "IP", ip_seen, ip_expected, true);
         },
     }
+}
+
+/// IPv6：固定头 next header 直接是传输层时校验（扩展头链待续）。
+fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) error{ OutOfMemory, WriteFailed }!void {
+    const decoded = nz_net.pkt.Ipv6Packet.decode(bytes) catch {
+        try ctx.stdout.print("IPv6 packet not decoded\n", .{});
+        return;
+    };
+    const payload = decoded.packet.payload;
+    const next_header = decoded.packet.next_header;
+    switch (next_header) {
+        17, 6 => {
+            const minimum: usize = if (next_header == 17) 8 else 20;
+            if (payload.len < minimum) {
+                if (next_header == 17) {
+                    try ctx.stdout.print("UDP packet not decoded\n", .{});
+                } else {
+                    try ctx.stdout.print("TCP packet not decoded\n", .{});
+                }
+                return;
+            }
+            try writeIpv6Prefix(ctx, decoded.packet.source, decoded.packet.destination);
+            if (next_header == 17) {
+                const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, payload, 6);
+                try writeResult(ctx, "UDP", std.mem.readInt(u16, payload[6..8], .big), expected, true);
+            } else {
+                const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, payload, 16);
+                try writeResult(ctx, "TCP", std.mem.readInt(u16, payload[16..18], .big), expected, true);
+            }
+        },
+        58 => {
+            if (payload.len < 4) {
+                try ctx.stdout.print("ICMP6 packet not decoded\n", .{});
+                return;
+            }
+            try writeIpv6Prefix(ctx, decoded.packet.source, decoded.packet.destination);
+            const copy = try ctx.allocator.dupe(u8, payload);
+            defer ctx.allocator.free(copy);
+            const seen = std.mem.readInt(u16, copy[2..4], .big);
+            std.mem.writeInt(u16, copy[2..4], 0, .big);
+            const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, copy, 0);
+            try writeResult(ctx, "ICMP6", seen, expected, true);
+        },
+        else => try ctx.stdout.print("IPv6 packet not decoded\n", .{}),
+    }
+}
+
+fn writeIpv6Prefix(
+    ctx: *RunCtx,
+    source: nz_net.net.Ipv6Address,
+    destination: nz_net.net.Ipv6Address,
+) error{ OutOfMemory, WriteFailed }!void {
+    const source_text = try source.textAlloc(ctx.allocator);
+    defer ctx.allocator.free(source_text);
+    const destination_text = try destination.textAlloc(ctx.allocator);
+    defer ctx.allocator.free(destination_text);
+    try ctx.stdout.print("{s}->{s} : ", .{ source_text, destination_text });
+}
+
+/// IPv6 伪头（40 字节）+ 传输段（校验和字段置 0）的一补码和。
+fn pseudoChecksumV6(
+    allocator: std.mem.Allocator,
+    source: nz_net.net.Ipv6Address,
+    destination: nz_net.net.Ipv6Address,
+    protocol: u8,
+    segment: []const u8,
+    checksum_offset: usize,
+) !u16 {
+    const buffer = try allocator.alloc(u8, 40 + segment.len);
+    defer allocator.free(buffer);
+    @memcpy(buffer[0..16], &source.octets);
+    @memcpy(buffer[16..32], &destination.octets);
+    std.mem.writeInt(u32, buffer[32..36], @intCast(segment.len), .big);
+    buffer[36] = 0;
+    buffer[37] = 0;
+    buffer[38] = 0;
+    buffer[39] = protocol;
+    @memcpy(buffer[40..], segment);
+    if (checksum_offset != 0 and 40 + checksum_offset + 2 <= buffer.len) {
+        std.mem.writeInt(u16, buffer[40 + checksum_offset ..][0..2], 0, .big);
+    }
+    return checksumBytes(buffer);
 }
 
 fn writeTransportPrefix(
@@ -371,4 +458,107 @@ test "t011_rawip_rejected" {
         runSniffCsumWith(&t.ctx, &.{"-r"}, &factory, &failure),
     );
     try std.testing.expect(std.mem.indexOf(u8, failure.message(), "rawip") != null);
+}
+
+fn ipv6PseudoHeader(
+    buffer: *[40]u8,
+    source: nz_net.net.Ipv6Address,
+    destination: nz_net.net.Ipv6Address,
+    protocol: u8,
+    segment_len: u32,
+) void {
+    @memcpy(buffer[0..16], &source.octets);
+    @memcpy(buffer[16..32], &destination.octets);
+    std.mem.writeInt(u32, buffer[32..36], segment_len, .big);
+    buffer[36] = 0;
+    buffer[37] = 0;
+    buffer[38] = 0;
+    buffer[39] = protocol;
+}
+
+fn v6UdpFrame(allocator: std.mem.Allocator) ![]u8 {
+    const source = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 1 });
+    const destination = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 2 });
+    var segment: [11]u8 = @splat(0);
+    std.mem.writeInt(u16, segment[0..2], 1234, .big);
+    std.mem.writeInt(u16, segment[2..4], 53, .big);
+    std.mem.writeInt(u16, segment[4..6], 11, .big);
+    @memcpy(segment[8..11], "abc");
+    var pseudo: [40]u8 = undefined;
+    ipv6PseudoHeader(&pseudo, source, destination, 17, 11);
+    var hasher = nz_net.dat.InternetChecksum.init();
+    hasher.update(&pseudo);
+    hasher.update(&segment);
+    std.mem.writeInt(u16, segment[6..8], hasher.finish(), .big);
+    const packet = nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = source,
+        .destination = destination,
+        .payload = &segment,
+    };
+    const ip_bytes = try packet.encode(allocator);
+    defer allocator.free(ip_bytes);
+    return (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 0x01 }),
+        .source = nz_net.net.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 0x02 }),
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+}
+
+fn v6Icmp6Frame(allocator: std.mem.Allocator) ![]u8 {
+    const source = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 1 });
+    const destination = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 2 });
+    var segment: [8]u8 = @splat(0);
+    segment[0] = 128; // echo request
+    var pseudo: [40]u8 = undefined;
+    ipv6PseudoHeader(&pseudo, source, destination, 58, 8);
+    var hasher = nz_net.dat.InternetChecksum.init();
+    hasher.update(&pseudo);
+    hasher.update(&segment);
+    std.mem.writeInt(u16, segment[2..4], hasher.finish(), .big);
+    const packet = nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 58,
+        .hop_limit = 64,
+        .source = source,
+        .destination = destination,
+        .payload = &segment,
+    };
+    const ip_bytes = try packet.encode(allocator);
+    defer allocator.free(ip_bytes);
+    return (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.EthernetAddress.fromBytes(.{ 0x33, 0x33, 0, 0, 0, 0x02 }),
+        .source = nz_net.net.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 0x02 }),
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+}
+
+// IPv6 UDP 校验（IPv6 伪头）
+test "t011_good_ipv6_udp_ok" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const frame = try v6UdpFrame(t.ctx.allocator);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffCsumWith(&t.ctx, &.{}, &factory, null);
+    try std.testing.expectEqualStrings(
+        "2001:db8::1->2001:db8::2 : UDP:ok\n",
+        t.stdoutText(),
+    );
+}
+
+// IPv6 ICMPv6 校验（IPv6 伪头）
+test "t011_good_icmp6_ok" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const frame = try v6Icmp6Frame(t.ctx.allocator);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffCsumWith(&t.ctx, &.{}, &factory, null);
+    try std.testing.expectEqualStrings(
+        "2001:db8::1->2001:db8::2 : ICMP6:ok\n",
+        t.stdoutText(),
+    );
 }

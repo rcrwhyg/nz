@@ -105,6 +105,17 @@ fn analyze(ctx: *RunCtx, packet: []const u8) error{ OutOfMemory, WriteFailed }!v
         try printMapping(ctx, frame.destination, decoded_ip.packet.destination.octets);
         return;
     }
+    if (ether_type.eql(.{ .ipv6 = {} })) {
+        const decoded_ip = nz_net.pkt.Ipv6Packet.decode(decoded_eth.payload) catch return;
+        if (!isZeroIpv6(decoded_ip.packet.source)) {
+            try printMappingV6(ctx, frame.source, decoded_ip.packet.source);
+        }
+        if (isBroadcastMac(frame.destination)) return;
+        if (isLinkLocalMulticastMac(frame.destination)) return;
+        if (isZeroIpv6(decoded_ip.packet.destination)) return;
+        try printMappingV6(ctx, frame.destination, decoded_ip.packet.destination);
+        return;
+    }
     if (ether_type.eql(.{ .arp = {} })) {
         const arp = nz_net.pkt.ArpPacket.decode(decoded_eth.payload) catch return;
         try printMapping(ctx, arp.sender_hardware, arp.sender_protocol.octets);
@@ -112,7 +123,7 @@ fn analyze(ctx: *RunCtx, packet: []const u8) error{ OutOfMemory, WriteFailed }!v
             try printMapping(ctx, arp.target_hardware, arp.target_protocol.octets);
         }
     }
-    // v1 待续：IPv6（网卡头 + IP 源/目的）与 RARP。
+    // v1 待续：RARP（ArpPacket.decode 目前只收 ptype 0x0800）。
 }
 
 fn printMapping(
@@ -129,6 +140,30 @@ fn printMapping(
             ip[3],
         },
     );
+}
+
+fn printMappingV6(
+    ctx: *RunCtx,
+    mac: nz_net.net.EthernetAddress,
+    address: nz_net.net.Ipv6Address,
+) error{ OutOfMemory, WriteFailed }!void {
+    const text = try address.textAlloc(ctx.allocator);
+    defer ctx.allocator.free(text);
+    try ctx.stdout.print(
+        "{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}\t{s}\n",
+        .{
+            mac.octets[0], mac.octets[1], mac.octets[2],
+            mac.octets[3], mac.octets[4], mac.octets[5],
+            text,
+        },
+    );
+}
+
+fn isZeroIpv6(address: nz_net.net.Ipv6Address) bool {
+    for (address.octets) |octet| {
+        if (octet != 0) return false;
+    }
+    return true;
 }
 
 fn isZeroIpv4(octets: [4]u8) bool {
@@ -297,4 +332,43 @@ test "t009_non_ether_ok_exit" {
     const output = try runSniffEthWith(&t.ctx, &.{}, &factory, null);
     try std.testing.expectEqual(@as(usize, 0), output.len);
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "does not support Ethernet") != null);
+}
+
+fn ipv6Frame(
+    allocator: std.mem.Allocator,
+    source_mac: [6]u8,
+    destination_mac: [6]u8,
+) ![]u8 {
+    const packet = nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 59, // no next header
+        .hop_limit = 64,
+        .source = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 1 }),
+        .destination = nz_net.net.Ipv6Address.fromGroups(.{ 0x2001, 0x00db8, 0, 0, 0, 0, 0, 2 }),
+        .payload = &.{},
+    };
+    const ip_bytes = try packet.encode(allocator);
+    defer allocator.free(ip_bytes);
+    return (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.EthernetAddress.fromBytes(destination_mac),
+        .source = nz_net.net.EthernetAddress.fromBytes(source_mac),
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+}
+
+// IPv6：打出源/目的 MAC 与 IPv6 文本
+test "t009_ipv6_mapping" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const frame = try ipv6Frame(
+        t.ctx.allocator,
+        .{ 0x02, 0, 0, 0, 0, 0x02 },
+        .{ 0x02, 0, 0, 0, 0, 0x01 },
+    );
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffEthWith(&t.ctx, &.{}, &factory, null);
+    const screen = t.stdoutText();
+    try std.testing.expect(std.mem.indexOf(u8, screen, "02:00:00:00:00:02\t2001:db8::1\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, screen, "02:00:00:00:00:01\t2001:db8::2\n") != null);
 }
