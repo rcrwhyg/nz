@@ -11,6 +11,8 @@ const cli_mod = @import("../../cli.zig");
 pub const FakeChannelFactory = struct {
     /// 预置帧。
     frames: []const []const u8,
+    /// 通道 DLT（缺省以太网）。
+    dlt_type: nz_net.net.sniff.Dlt = .ether,
 
     /// 忽略设备/过滤参数，返回按序交出帧的假通道。
     pub fn open(
@@ -20,7 +22,7 @@ pub const FakeChannelFactory = struct {
     ) nz_net.err.Error!nz_net.net.sniff.FakeSniff {
         _ = device;
         _ = filter;
-        return nz_net.net.sniff.FakeSniff.fromFrames(self.frames);
+        return nz_net.net.sniff.FakeSniff.withDlt(self.frames, self.dlt_type);
     }
 };
 

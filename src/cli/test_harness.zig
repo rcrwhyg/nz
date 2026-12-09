@@ -42,13 +42,13 @@ pub const TestHarness = struct {
         std.heap.page_allocator.destroy(self);
     }
 
-    /// 至此捕获的 stdout 文本。
+    /// 至此捕获的 stdout 文本（非破坏性，可多次读取）。
     pub fn stdoutText(self: *TestHarness) []const u8 {
-        return self.out_aw.toArrayList().items;
+        return self.out_aw.written();
     }
 
-    /// 至此捕获的 stderr 文本。
+    /// 至此捕获的 stderr 文本（非破坏性，可多次读取）。
     pub fn stderrText(self: *TestHarness) []const u8 {
-        return self.err_aw.toArrayList().items;
+        return self.err_aw.written();
     }
 };

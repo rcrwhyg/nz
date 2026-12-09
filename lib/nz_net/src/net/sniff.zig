@@ -79,20 +79,26 @@ pub const Sniff = struct {
     }
 };
 
-/// 假嗅探通道：按序交出预置帧（测试注入；DLT 恒以太网）。
+/// 假嗅探通道：按序交出预置帧（测试注入）。
 pub const FakeSniff = struct {
     frames: []const []const u8,
     next_index: usize = 0,
+    /// 通道 DLT（缺省以太网；`withDlt` 可改为 raw/other）。
+    dlt_type: Dlt = .ether,
 
-    /// 由预置帧构造。
+    /// 由预置帧构造（DLT 以太网）。
     pub fn fromFrames(frames: []const []const u8) FakeSniff {
         return .{ .frames = frames };
     }
 
+    /// 由预置帧与指定 DLT 构造。
+    pub fn withDlt(frames: []const []const u8, dlt_type: Dlt) FakeSniff {
+        return .{ .frames = frames, .dlt_type = dlt_type };
+    }
+
     /// 通道 DLT。
     pub fn dlt(self: *const FakeSniff) Dlt {
-        _ = self;
-        return .ether;
+        return self.dlt_type;
     }
 
     /// 读下一帧；耗尽返回 null（`timeout_ms` 对假通道无意义）。
