@@ -58,6 +58,7 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `sniff_filter_compiles_and_attaches_on_real_path`：非法过滤器在打开通道前报参数错误
 - [x] `sniff_filter_host_predicate`：`host 1.2.3.4` 的 BPF 语义（解释器求值）
 - [x] `bpf_filter_*`：端口/裸端口/host/net/ether host/portrange/否定/组合/拒绝子集外语法
+- [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
 
 CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF 头布局经 C 探针核对），真机捕获需 root（本机 /dev/bpf* 600）。
 

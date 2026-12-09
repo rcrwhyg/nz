@@ -19,6 +19,10 @@ pub const TcpHeader = struct {
     sequence_number: u32,
     /// 确认号。
     acknowledgement_number: u32,
+    /// CWR 标志。
+    cwr: bool,
+    /// ECE 标志。
+    ece: bool,
     /// FIN 标志。
     fin: bool,
     /// SYN 标志。
@@ -55,6 +59,8 @@ pub const TcpHeader = struct {
             .destination_port = std.mem.readInt(u16, bytes[2..4], .big),
             .sequence_number = std.mem.readInt(u32, bytes[4..8], .big),
             .acknowledgement_number = std.mem.readInt(u32, bytes[8..12], .big),
+            .cwr = flags & 0x80 != 0,
+            .ece = flags & 0x40 != 0,
             .fin = flags & 0x01 != 0,
             .syn = flags & 0x02 != 0,
             .rst = flags & 0x04 != 0,
@@ -69,6 +75,24 @@ pub const TcpHeader = struct {
     }
 };
 
+test "tcp_netwib_vector" {
+    // 官方 netwibtest_pkt_tcphdr.c 向量。
+    const expected = [_]u8{
+        0x00, 0x01, 0x00, 0x02, 0x11, 0x22, 0x33, 0x44,
+        0x00, 0x00, 0x00, 0x00, 0x5a, 0x55, 0x34, 0x34,
+        0x00, 0x00, 0x12, 0x12,
+    };
+    const header = try TcpHeader.decode(&expected);
+    try std.testing.expectEqual(@as(u16, 1), header.source_port);
+    try std.testing.expectEqual(@as(u16, 2), header.destination_port);
+    try std.testing.expectEqual(@as(u32, 0x11223344), header.sequence_number);
+    try std.testing.expect(header.ece and header.ack and header.rst and header.fin);
+    try std.testing.expect(!header.syn and !header.urg and !header.psh and !header.cwr);
+    try std.testing.expectEqual(@as(u16, 0x3434), header.window);
+    try std.testing.expectEqual(@as(u16, 0x1212), header.urgent_pointer);
+    try std.testing.expectEqual(@as(u8, 5), header.data_offset);
+}
+
 test "tcp_decode_ports_and_flags" {
     var bytes: [20]u8 = @splat(0);
     std.mem.writeInt(u16, bytes[0..2], 443, .big);
@@ -81,6 +105,7 @@ test "tcp_decode_ports_and_flags" {
     try std.testing.expectEqual(@as(u16, 12345), header.destination_port);
     try std.testing.expect(header.syn and header.ack);
     try std.testing.expect(!header.fin and !header.rst and !header.psh and !header.urg);
+    try std.testing.expect(!header.cwr and !header.ece);
     try std.testing.expectEqual(@as(u8, 5), header.data_offset);
 }
 

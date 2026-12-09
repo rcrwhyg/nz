@@ -31,7 +31,7 @@
 | `net_port.c` / `net_ports.c` / `net_portsi.c` | `net/port_set.zig`：`port_*`（7 条） | ⚠️ | 文本语法 + 迭代；官方索引 API 不复制 |
 | `net_device.c` | `net/device.zig`：`device_*`（3 条） | ⚠️ | 假表 + 真列举（CI 编译期检查） |
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
-| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 过滤器语义经解释器全覆盖；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
+| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 官方用例全部需管理员（`netwibtest_testadm`）且为 5 秒实时抓包：语义部分已移植（含官方过滤器 `ip or not ip`）；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
 
 ## pkt
@@ -41,8 +41,8 @@
 | `pkt_arphdr.c` | `pkt/arp.zig`：`arp_roundtrip`、`arp_known_vector_request`、`arp_netwib_vector`、`arp_decode_rejects_truncated_and_foreign` | ✅ | 官方向量已搬（见下） |
 | `pkt_iphdr.c` | `pkt/ipv4.zig`（IPv4 向量）、`pkt/ipv6.zig`（IPv6 固定头向量） | ⚠️ | IPv4+IPv6 固定头已覆盖；IPv6 扩展头待续 |
 | `pkt_udphdr.c` | `pkt/udp.zig`：`udp_*`（3 条）、`udp_netwib_vector` | ✅ | 官方向量已搬 |
-| `pkt_tcphdr.c` | `pkt/tcp.zig`：`tcp_decode_ports_and_flags`、`tcp_decode_rejects_truncated_and_bad_offset` | ⚠️ | 首期仅解码（工具 8 用）；编码/options/校验和待续 |
-| `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（3 条） | ⚠️ | 仅 Ethernet II；非 Ether DLT 未实现 |
+| `pkt_tcphdr.c` | `pkt/tcp.zig`：`tcp_decode_ports_and_flags`、`tcp_netwib_vector`（官方向量）、`tcp_decode_rejects_truncated_and_bad_offset` | ⚠️ | 仅解码（工具 8/11 用，含 CWR/ECE）；编码/options/校验和待续 |
+| `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（4 条，含官方向量） | ⚠️ | 仅 Ethernet II；null/loop 等非 Ether DLT 未实现 |
 | `pkt_icmp4/icmp6/icmp6nd/tcphdr/tcpopt/tcpopts/ip4opt/ip4opts/ip6ext/ip6exts/ipfrag/conv/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
 
 ## shw / sys
@@ -69,3 +69,15 @@
 - `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
 - `shw_*`：工具 13/14+ 后置
 - `sys_record` / `sys_iousual`：待 record/IO 抽象落地（工具 14–20）
+
+## sniff 族覆盖清单（2026-12-09）
+
+| 工具 | 验收测试 | 状态 |
+|------|----------|------|
+| 7 `sniff` | `t007_*`（screen/record/pause/split/stdin/rotates/deferred/rejected/invalid encode） | 10 条全绿 |
+| 8 `sniff-ports` | `t008_*` + `t008_filter_passed_to_channel` | 6 条全绿 |
+| 9 `sniff-eth` | `t009_*`（IPv4/IPv6/ARP/广播跳过/non-ether 成功退出） | 6 条全绿 |
+| 10 `sniff-stats` | `t010_*`（计数/每秒刷新/零分母/IPv6） | 5 条全绿 |
+| 11 `sniff-csum` | `t011_*`（UDP 正常/错误/IPv6 UDP/ICMPv6/未解码/rawip） | 6 条全绿 |
+
+官方 `net_sniff.c` 的管理员/实时用例不移植；等价语义由上述测试 + `bpf_filter` 解释器承担。

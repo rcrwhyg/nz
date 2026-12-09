@@ -862,6 +862,19 @@ test "bpf_filter_portrange" {
     try std.testing.expect(!matches(&program, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 85, 0)));
 }
 
+test "bpf_filter_official_ip_or_not_ip" {
+    // 官方 netwibtest_net_sniff.c 使用的过滤器 "ip or not ip"（恒真）。
+    const allocator = std.testing.allocator;
+    var program = try compile(allocator, "ip or not ip");
+    defer program.deinit();
+    try std.testing.expect(matches(&program, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0)));
+    try std.testing.expect(matches(&program, &arpFrame()));
+    var ip6: [60]u8 = @splat(0);
+    ip6[12] = 0x86;
+    ip6[13] = 0xdd;
+    try std.testing.expect(matches(&program, &ip6));
+}
+
 test "bpf_filter_rejects_unsupported_and_invalid" {
     const allocator = std.testing.allocator;
     try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 host 2001:db8::1"));

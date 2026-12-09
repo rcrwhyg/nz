@@ -211,6 +211,31 @@ fn ipv4TcpFrame(
     }).encodeWithPayload(allocator, ip_bytes);
 }
 
+/// 记录工厂转交给通道的过滤器文本。
+const RecordingChannelFactory = struct {
+    frames: []const []const u8,
+    seen_filter: ?[]const u8 = null,
+
+    pub fn open(
+        self: *RecordingChannelFactory,
+        device: ?[]const u8,
+        filter: ?[]const u8,
+    ) nz_net.err.Error!nz_net.net.sniff.FakeSniff {
+        _ = device;
+        self.seen_filter = filter;
+        return nz_net.net.sniff.FakeSniff.fromFrames(self.frames);
+    }
+};
+
+// 过滤器文本原样交给通道层（真正编译/挂接在 Sniff.open）
+test "t008_filter_passed_to_channel" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var factory = RecordingChannelFactory{ .frames = &.{} };
+    _ = try runSniffPortsWith(&t.ctx, &.{ "-f", "udp port 53" }, &factory, null);
+    try std.testing.expectEqualStrings("udp port 53", factory.seen_filter.?);
+}
+
 // spec `t008_help_parses`
 test "t008_help_parses" {
     const t = try harness.TestHarness.init();

@@ -100,6 +100,19 @@ pub const DecodedEthernetFrame = struct {
     payload: []const u8,
 };
 
+test "ethernet_netwib_vector" {
+    // 官方 netwibtest_pkt_linkhdr.c 向量。
+    const allocator = std.testing.allocator;
+    const frame = try (EthernetFrame{
+        .destination = EthernetAddress.fromBytes(.{ 1, 2, 3, 4, 5, 6 }),
+        .source = EthernetAddress.fromBytes(.{ 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 }),
+        .ether_type = .ipv4,
+    }).encodeWithPayload(allocator, &.{});
+    defer allocator.free(frame);
+    const expected = [_]u8{ 1, 2, 3, 4, 5, 6, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x08, 0x00 };
+    try std.testing.expectEqualSlices(u8, &expected, frame);
+}
+
 test "ethernet_type_helpers" {
     try std.testing.expect(EthernetType.fromU16(0x0800).eql(.ipv4));
     try std.testing.expect(EthernetType.fromU16(0x86DD).eql(.ipv6));

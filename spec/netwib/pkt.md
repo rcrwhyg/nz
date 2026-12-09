@@ -61,8 +61,10 @@ IPv6 固定头（2026-12-09，sniff 族用）已覆盖：
 
 TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 
-- [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位
+- [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位（含 CWR/ECE）
+- [x] `tcp_netwib_vector`：官方 netwibtest_pkt_tcphdr 向量（2026-12-09 搬运）
 - [x] `tcp_decode_rejects_truncated_and_bad_offset`：截断/非法数据偏移拒绝
+- [x] `ethernet_netwib_vector`：官方 netwibtest_pkt_linkhdr 向量（2026-12-09 搬运）
 
 后续分期：
 
