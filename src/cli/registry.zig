@@ -249,7 +249,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 169, 187, 213 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 169, 187, 213 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -260,7 +260,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 169, 187, 213 => {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 169, 187, 213 => {
             var tool_failure: cli_mod.Fail = .{};
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -273,6 +273,7 @@ pub fn invokeTool(
                 8 => @import("tools/tools.zig").runSniffPorts(ctx, tool_arguments, &tool_failure),
                 9 => @import("tools/tools.zig").runSniffEth(ctx, tool_arguments, &tool_failure),
                 10 => @import("tools/tools.zig").runSniffStats(ctx, tool_arguments, &tool_failure),
+                11 => @import("tools/tools.zig").runSniffCsum(ctx, tool_arguments, &tool_failure),
                 12 => @import("tools/tools.zig").runParamValues(ctx, tool_arguments, &tool_failure),
                 13 => @import("tools/tools.zig").runDltInfo(ctx, tool_arguments, &tool_failure),
                 169 => @import("tools/tools.zig").runNetConfSimple(ctx, tool_arguments, &tool_failure),
@@ -464,8 +465,8 @@ test "implemented_tool_ids_do_not_hit_stub" {
     for (IMPLEMENTED_TOOL_IDS) |id| {
         const entry = lookupById(id) orelse return error.TestUnexpectedResult;
         var failure: cli_mod.Fail = .{};
-        // 工具 0/7–10 传 --help（7–10 无参会在真机开通道阻塞）；其余为无参可跑的信息工具。
-        const sniff_like = id == 7 or id == 8 or id == 9 or id == 10;
+        // 工具 0/7–11 传 --help（7–11 无参会在真机开通道阻塞）；其余为无参可跑的信息工具。
+        const sniff_like = id >= 7 and id <= 11;
         const args: []const []const u8 = if (id == 0 or sniff_like) &.{"--help"} else &.{};
         const code = try invokeTool(&t.ctx, entry, args, &failure);
         // 桩路径的特征码是 2；非 2 即接通了真实工具（退出码语义归各工具测试）。

@@ -171,6 +171,18 @@ pub fn tool10Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool10_specs, null) catch unreachable;
 }
 
+/// 工具 11 参数表（对照 `000011.c` / `spec/netwox/sniff/011.md`）。
+const tool11_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", null),
+    adv(ArgSpec.optionalBool('r', "rawip", "sniff at IP level")),
+    adv(ArgSpec.optionalBool('i', "ipreas", "reassemble IP packets")),
+};
+
+pub fn tool11Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool11_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -234,6 +246,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         8 => tool8Schema(),
         9 => tool9Schema(),
         10 => tool10Schema(),
+        11 => tool11Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         169 => tool169Schema(),
@@ -300,6 +313,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and display network statistics.",
             .example = "nz 10",
             .usage = "nz 10|-|sniff-stats [-d device] [-f filter]",
+        },
+        11 => .{
+            .help = "Sniff and verify IP/UDP/TCP/ICMP checksums.",
+            .example = "nz 11",
+            .usage = "nz 11|-|sniff-csum [-d device] [-f filter] [advanced]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",
