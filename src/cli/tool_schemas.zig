@@ -197,6 +197,19 @@ pub fn tool13Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool13_specs, null) catch unreachable;
 }
 
+/// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
+const tool19_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "src-file", "input record file"),
+    ArgSpec.requiredString('F', "dst-file", "output record file"),
+    ArgSpec.optionalString('r', "recordencode", "encoding type for output record", "bin"),
+    ArgSpec.optionalU32('s', "start", "start packet (from 1)", 0),
+    ArgSpec.optionalU32('e', "end", "end packet (0=nolimit)", 0),
+};
+
+pub fn tool19Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool19_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -249,6 +262,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         11 => tool11Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
+        19 => tool19Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -328,6 +342,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain DLT type for sniff and spoof for each device.",
             .example = "nz 13",
             .usage = "nz 13|-|dlt-info",
+        },
+        19 => .{
+            .help = "Extract a range of packets from a record.",
+            .example = "nz 19 -f in.pcap -F out.pcap --start 2 --end 5",
+            .usage = "nz 19|-|record-slice -f file -F file [-r recordencode] [-s uint32] [-e uint32]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
