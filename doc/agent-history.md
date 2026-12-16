@@ -1,0 +1,66 @@
+# Agent 迁移与项目记忆
+
+本仓库从 Cursor 起步，随后用 Claude Code 推进，现在由 Codex 继续工作。为避免出现三套漂移的 agent 配置，规则与技能仍以仓库内 `.cursor/rules/` 与 `.cursor/skills/` 为 canonical 来源：这些路径是旧工具适配留下的目录名，不代表规则只属于某个 IDE。任何 agent（包括 Codex）在开始任务前都必须先读 `AGENTS.md`、`spec/_index.md`、对应 rule/skill 和本文件的当前状态。
+
+## 迁移地图
+
+| 旧 agent 位置 | 迁移后作用 |
+|---|---|
+| `AGENTS.md` | 总入口：产品边界、闸门、复刻口径、必须与禁止事项 |
+| `.cursor/rules/*.mdc` | 通用治理细则：决策、范围、工作流、测试、git、Zig、编码与 nz-arg |
+| `.cursor/skills/*/SKILL.md` | 工作流与领域技能正文；由 `skills/README.md` 索引 |
+| `doc/gaps.md` | 已拍板决策、作废决策和待拍板事项 |
+| `doc/syscall-surface.md` | libc/syscall 触点台账 |
+| `doc/perf-baselines.md` | 性能基线；netwox 同机对照列仍待补 |
+| `doc/capability-ledger.md` | 工具能力对账；状态源是 `src/cli/registry.zig` |
+
+没有可见的 Claude 项目级 `CLAUDE.md`；Claude 侧的 durable memory 已经逐项沉淀到本文件和上述台账里。个人用户偏好不进入公开仓库。
+
+## 历史阶段
+
+1. **2026-08-18，闸 0 关闭**：建立 `AGENTS.md`、规则、目录骨架、工具索引和 skill 草案。源树随后换成完整发行版 `netw-ib-ox-ag-5.39.0/`。
+2. **2026-08-19，闸 1–3 快速推进**：抽取 netwib / netwox / netwag 摘录，落成工作流与领域 skills，再按模板写库、CLI、工具和 GUI spec。
+3. **Rust 期**：闸 4 与少量工具用 Rust 实现。没有书面记录说明为什么偏离最初的纯 Zig 意图；当时拉力主要是 egui 和 Rust 生态质量门，但这些决策已在 Zig 迁移时作废或重议。
+4. **2026-12-07，回归 Zig 拍板**：以 2% 工具进度为最便宜切换点，把闸 4 成果按既有 spec 全量移植回 Zig，删除 Rust 期文件；doc/spec/skills 复用。迁移随 PR #6 合入 main。
+5. **2026-12-08 起，syscall-first 与测试基建**：Linux 用 netlink 和 AF_PACKET 裸 syscall；macOS 因 ABI 现实保留 libc；建立能力对账、性能基线骨架和 pcap 语料约定。
+6. **2026-12-09，sniff 族推进**：record/pcap reader，工具 7–11，IPv6 header codec，macOS BPF capture backend，BPF 子集 filter compiler，官方向量回放。当前 capability ledger 为 17/186 已实现。
+
+## 当前闸与状态
+
+- 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
+- 已实现工具：0–13、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
+- 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
+- 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
+
+## 已固化的工作流
+
+用户在 2026-12-09 要求固定以下流程，不跳步：
+
+1. 确认本次只做一个可验收单元。
+2. 实现与测试：spec 验收同名测试、库向量、假后端；特权路径用回放或假接口。
+3. 全量验证：`zig fmt --check src lib`、`typos`、三个包的 `zig build test`、Linux cross-compile；平台分支行为只有 CI Linux 实跑才算证实。
+4. 更新 spec 状态、验收勾选、落地记录、capability ledger、test matrix。
+5. 展示 diff 并等用户 review。
+6. 用户明确说提交后才提交一次；pre-commit 全绿，禁止 `--no-verify`。
+7. 用户明确说推送后才 push；随后看 CI 并汇报。
+8. 已 push 的提交若 CI 失败，修进同一笔并用 `git push --force-with-lease`；功能集完成或已有后续提交则新开提交。
+
+## 已固化的决策
+
+- **纯 Zig，零第三方运行时依赖**：引入任何包/C 库必须走决策协议。libc/内核 ABI 是 OS 边界，不算第三方运行时依赖；造轮子的对象是 netwib 能力层。
+- **syscall-first**：Linux 尽量不链 libc，直接走 `std.os.linux`；所有 libc 触点登记 `doc/syscall-surface.md`。macOS 保留 libc 是 ABI 现实，不是债务。
+- **工具 0 契约**：`--formupdate` / `--run` / `--run-key` 读命令文件成功即删除；GUI 不要求 Tcl，但信息面必须可测。
+- **CLI 双模式**：数字工具号 + 建议名；不把对照源搜索同义词变成跨工具 CLI 硬别名。
+- **测试优先**：spec 每条验收都要自动化测试；Zig 行覆盖率是参考指标，不作为硬门。
+- **性能/压力/覆盖率配套**：性能基线、能力对账、pcap 回放语料是正式工作项；第二期还差 pcap replay harness、协议 fuzz 和 netwox 同机对照。
+- **GUI 禁止 webview/Tauri/Wry/Tcl-Tk 移植**；选型在闸 6 前重新拍板。
+
+## 必须记住的技术陷阱
+
+- `/proc/net/*` 是 seq_file，不支持 pread。`Dir.readFileAlloc` 和 `File.Reader` 走 positional 槽会静默读空；必须用 `File.readStreaming`。
+- Zig lazy test collection：只被平台分支引用的文件，其测试在其他平台可能不被收集。用容器级 `comptime { _ = @import(...); }` 锚定。
+- 静态示例数据不要在函数体里以 `&[_]T{...}` 返回；容器级常量才有稳定切片。
+- `std.builtin.Optimize` 成员是小写 `debug/safe/fast/small`；`std.mem.trimEnd` 替代旧 `trimRight`；时间取值用 `std.Io.Timestamp.now`。
+- 三个包都要跑测试：根 CLI、`lib/nz_net`、`lib/nz_arg`。根包全绿不代表子包测试跑过。
+- 长会话后先看 `git log`、capability ledger 和本文件，不要把旧 agent memory 里已经过期的“下一步”当作当前任务。

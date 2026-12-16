@@ -2,7 +2,7 @@
 
 Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全集，再扩展现代协议。
 
-对照源（只读、不进 git）：`netw-ib-ox-ag-5.39.0/`。细则见 `.cursor/rules/`。
+对照源（只读、不进 git）：`netw-ib-ox-ag-5.39.0/`。细则见 `.cursor/rules/`；agent 迁移、历史决策与当前进展见 `doc/agent-history.md`。
 
 ## 三层产品
 
@@ -22,7 +22,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 2. 写 `.cursor/skills/` 正文
 3. 按模板写 spec（先库，再工具族）
 4. 包 + CLI 注册表 + 工具 0 — **已完成**（Rust 期实现；2026-12 迁移 Zig 时按既有 spec 移植回 Zig）
-5. 按族实现工具 — **当前**（一次一工具；已实现：工具 1–4）
+5. 按族实现工具 — **当前**（一次一工具；已实现：工具 0–13、169、187、213，以 capability ledger 为进度源）
 6. native GUI
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
@@ -74,6 +74,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 ## 文档地图
 
 - `doc/` 对照摘录与缺口（含 `doc/nz-arg/` 解析器设计）
+- `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）
 - `README.md` 仓库首页（英文默认）；`README.zh.md` 中文。两份改动必须同步

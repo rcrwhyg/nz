@@ -1,6 +1,6 @@
 # skills
 
-协商面已关闭。正文在 `.cursor/skills/<name>/SKILL.md`。协议族 skill 仍按需再拆，不一工具一 skill。
+协商面已关闭。正文在 `.cursor/skills/<name>/SKILL.md`。这些路径来自旧 Cursor 目录，但内容是本仓库全部 agent 共用的 canonical skills；协议族 skill 仍按需再拆，不一工具一 skill。
 
 ## 流程（每次任务）
 
