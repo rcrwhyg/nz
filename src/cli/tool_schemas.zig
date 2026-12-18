@@ -349,6 +349,15 @@ pub fn tool24Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool24_specs, null) catch unreachable;
 }
 
+/// 工具 25 参数表（对照 `000025.c` / `spec/netwox/files/025.md`）。
+const tool25_specs = [_]ArgSpec{
+    ArgSpec.requiredString('d', "dir", "directory to test"),
+};
+
+pub fn tool25Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool25_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -425,6 +434,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         22 => tool22Schema(),
         23 => tool23Schema(),
         24 => tool24Schema(),
+        25 => tool25Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -561,6 +571,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert IP address ranges to range, prefix, mask and hostname forms.",
             .example = "nz 24 --ips 192.168.1.128/27 --iprange --ipnumber --ipmask",
             .usage = "nz 24|-|ip-calc -i ips [-h|+h] [-r|+r] [-n|+n] [-m|+m]",
+        },
+        25 => .{
+            .help = "Test if a directory is secure (not publicly writable).",
+            .example = "nz 25 -d /tmp",
+            .usage = "nz 25|-|dir-secure -d dir",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
