@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 20 |
-| 已登记未实现 | 185 |
+| 已实现 | 21 |
+| 已登记未实现 | 184 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **20 / 186（10.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **21 / 186（11.3%）** |
 
 ## 按族
 
@@ -30,7 +30,7 @@
 | spoof-eth | 10 | 0 | 10 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
-| record | 7 | 3 | 4 | 0 |
+| record | 7 | 4 | 3 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
@@ -86,6 +86,7 @@
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
 | 15 | `record-show` | Display content of a record |
 | 16 | `record-convert` | Convert a record |
+| 17 | `record-csum` | Recompute checksums of packets in a record |
 | 19 | `record-slice` | Extract a range of packets from a record |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |

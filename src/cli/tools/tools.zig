@@ -47,6 +47,9 @@ pub const RecordShowError = record_show.RecordShowError;
 pub const record_convert = @import("record_convert.zig");
 pub const runRecordConvert = record_convert.runRecordConvert;
 pub const RecordConvertError = record_convert.RecordConvertError;
+pub const record_csum = @import("record_csum.zig");
+pub const runRecordCsum = record_csum.runRecordCsum;
+pub const RecordCsumError = record_csum.RecordCsumError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -96,6 +99,7 @@ test {
     _ = @import("record_slice.zig");
     _ = @import("record_show.zig");
     _ = @import("record_convert.zig");
+    _ = @import("record_csum.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");

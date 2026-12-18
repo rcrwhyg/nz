@@ -18,6 +18,7 @@ const sniff_common = @import("sniff_common.zig");
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const checksumBytes = nz_net.dat.checksumBytes;
+const packet_checksum = nz_net.pkt.checksum;
 
 /// 工具 11 失败。
 pub const SniffCsumError = error{
@@ -87,7 +88,7 @@ pub fn runSniffCsumWith(
 }
 
 /// 单包校验（以太网链路；非 IPv4 跳过）。
-fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ OutOfMemory, WriteFailed }!void {
+fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) !void {
     var ip_bytes: []const u8 = packet;
     if (dlt == .ether) {
         const decoded_eth = nz_net.pkt.EthernetFrame.decode(packet) catch return;
@@ -146,7 +147,14 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ Ou
             const destination_port = std.mem.readInt(u16, payload[2..4], .big);
             try writeTransportPrefix(ctx, source, destination, source_port, destination_port);
             try writeResult(ctx, "IP", ip_seen, ip_expected, false);
-            const expected = try pseudoChecksum(ctx.allocator, source, destination, protocol, payload, 6);
+            const expected = try packet_checksum.pseudoHeaderChecksumIpv4(
+                ctx.allocator,
+                decoded_ip.packet.source,
+                decoded_ip.packet.destination,
+                protocol,
+                payload,
+                6,
+            );
             try writeResult(ctx, "UDP", std.mem.readInt(u16, payload[6..8], .big), expected, true);
         },
         6 => {
@@ -158,7 +166,14 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ Ou
             const destination_port = std.mem.readInt(u16, payload[2..4], .big);
             try writeTransportPrefix(ctx, source, destination, source_port, destination_port);
             try writeResult(ctx, "IP", ip_seen, ip_expected, false);
-            const expected = try pseudoChecksum(ctx.allocator, source, destination, protocol, payload, 16);
+            const expected = try packet_checksum.pseudoHeaderChecksumIpv4(
+                ctx.allocator,
+                decoded_ip.packet.source,
+                decoded_ip.packet.destination,
+                protocol,
+                payload,
+                16,
+            );
             try writeResult(ctx, "TCP", std.mem.readInt(u16, payload[16..18], .big), expected, true);
         },
         1 => {
@@ -192,7 +207,7 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) error{ Ou
 }
 
 /// IPv6：固定头 next header 直接是传输层时校验（扩展头链待续）。
-fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) error{ OutOfMemory, WriteFailed }!void {
+fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) !void {
     const decoded = nz_net.pkt.Ipv6Packet.decode(bytes) catch {
         try ctx.stdout.print("IPv6 packet not decoded\n", .{});
         return;
@@ -212,10 +227,24 @@ fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) error{ OutOfMemory, WriteFailed }
             }
             try writeIpv6Prefix(ctx, decoded.packet.source, decoded.packet.destination);
             if (next_header == 17) {
-                const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, payload, 6);
+                const expected = try packet_checksum.pseudoHeaderChecksumIpv6(
+                    ctx.allocator,
+                    decoded.packet.source,
+                    decoded.packet.destination,
+                    next_header,
+                    payload,
+                    6,
+                );
                 try writeResult(ctx, "UDP", std.mem.readInt(u16, payload[6..8], .big), expected, true);
             } else {
-                const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, payload, 16);
+                const expected = try packet_checksum.pseudoHeaderChecksumIpv6(
+                    ctx.allocator,
+                    decoded.packet.source,
+                    decoded.packet.destination,
+                    next_header,
+                    payload,
+                    16,
+                );
                 try writeResult(ctx, "TCP", std.mem.readInt(u16, payload[16..18], .big), expected, true);
             }
         },
@@ -229,7 +258,14 @@ fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) error{ OutOfMemory, WriteFailed }
             defer ctx.allocator.free(copy);
             const seen = std.mem.readInt(u16, copy[2..4], .big);
             std.mem.writeInt(u16, copy[2..4], 0, .big);
-            const expected = try pseudoChecksumV6(ctx.allocator, decoded.packet.source, decoded.packet.destination, next_header, copy, 0);
+            const expected = try packet_checksum.pseudoHeaderChecksumIpv6(
+                ctx.allocator,
+                decoded.packet.source,
+                decoded.packet.destination,
+                next_header,
+                copy,
+                0,
+            );
             try writeResult(ctx, "ICMP6", seen, expected, true);
         },
         else => try ctx.stdout.print("IPv6 packet not decoded\n", .{}),
@@ -246,31 +282,6 @@ fn writeIpv6Prefix(
     const destination_text = try destination.textAlloc(ctx.allocator);
     defer ctx.allocator.free(destination_text);
     try ctx.stdout.print("{s}->{s} : ", .{ source_text, destination_text });
-}
-
-/// IPv6 伪头（40 字节）+ 传输段（校验和字段置 0）的一补码和。
-fn pseudoChecksumV6(
-    allocator: std.mem.Allocator,
-    source: nz_net.net.Ipv6Address,
-    destination: nz_net.net.Ipv6Address,
-    protocol: u8,
-    segment: []const u8,
-    checksum_offset: usize,
-) !u16 {
-    const buffer = try allocator.alloc(u8, 40 + segment.len);
-    defer allocator.free(buffer);
-    @memcpy(buffer[0..16], &source.octets);
-    @memcpy(buffer[16..32], &destination.octets);
-    std.mem.writeInt(u32, buffer[32..36], @intCast(segment.len), .big);
-    buffer[36] = 0;
-    buffer[37] = 0;
-    buffer[38] = 0;
-    buffer[39] = protocol;
-    @memcpy(buffer[40..], segment);
-    if (checksum_offset != 0 and 40 + checksum_offset + 2 <= buffer.len) {
-        std.mem.writeInt(u16, buffer[40 + checksum_offset ..][0..2], 0, .big);
-    }
-    return checksumBytes(buffer);
 }
 
 fn writeTransportPrefix(
@@ -307,29 +318,6 @@ fn writeResult(
             try ctx.stdout.print("{s}:{d}!={d} ", .{ kind, seen, expected });
         }
     }
-}
-
-/// IPv4 伪头 + 传输层（校验和字段置 0）的一补码和。
-fn pseudoChecksum(
-    allocator: std.mem.Allocator,
-    source: [4]u8,
-    destination: [4]u8,
-    protocol: u8,
-    segment: []const u8,
-    checksum_offset: usize,
-) !u16 {
-    const buffer = try allocator.alloc(u8, 12 + segment.len);
-    defer allocator.free(buffer);
-    @memcpy(buffer[0..4], &source);
-    @memcpy(buffer[4..8], &destination);
-    buffer[8] = 0;
-    buffer[9] = protocol;
-    std.mem.writeInt(u16, buffer[10..12], @intCast(segment.len), .big);
-    @memcpy(buffer[12..], segment);
-    if (12 + checksum_offset + 2 <= buffer.len) {
-        std.mem.writeInt(u16, buffer[12 + checksum_offset ..][0..2], 0, .big);
-    }
-    return checksumBytes(buffer);
 }
 
 fn notImplemented(failure: ?*Fail, what: []const u8) SniffCsumError {

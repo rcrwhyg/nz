@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw 首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw 首期 + checksum 重算首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、ipfrag 待续）
 
 ## 能力
 
@@ -82,6 +82,15 @@ TCP 头解码（2026-12-09，工具 8 用）已覆盖：
   从 IP 版本推断 EtherType，无法获得的 Ethernet 地址字段填零。
 - 相同 DLT 返回原包拷贝；ARP/非 IP 载荷和未实现的 DLT 组合显式失败。
 - 该库切片供工具 16 `record-convert` 使用，后续可在此扩展其它 DLT。
+
+## checksum 重算首期（2026-12-16）
+
+- 新增 `pkt/checksum.zig`；重算 IPv4 头校验和，以及 IPv4/IPv6 直连
+  UDP/TCP/ICMP/ICMPv6 校验和，IPv4 分片只更新 IP 头。
+- 工具 11 的伪头校验和计算改为复用库函数，工具 17 使用同一实现校验和重算。
+- 无法解析、分片或未支持的 IPv6 扩展头由工具 17 原样拷贝，不丢包。
+- [x] `checksum_recompute_ipv4_udp_fixes_ip_and_udp`
+- [x] `checksum_recompute_ipv6_udp`
 
 ## 覆盖率
 

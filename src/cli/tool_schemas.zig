@@ -223,6 +223,18 @@ pub fn tool16Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool16_specs, null) catch unreachable;
 }
 
+/// 工具 17 参数表（对照 `000017.c` / `spec/netwox/record/017.md`）。
+const tool17_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "src-file", "input record file"),
+    ArgSpec.optionalString('t', "input-dlt", "dlt type of input record", "ether"),
+    ArgSpec.requiredString('F', "dst-file", "output record file"),
+    ArgSpec.optionalString('r', "recordencode", "encoding type for output record", "bin"),
+};
+
+pub fn tool17Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool17_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -290,6 +302,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         13 => tool13Schema(),
         15 => tool15Schema(),
         16 => tool16Schema(),
+        17 => tool17Schema(),
         19 => tool19Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
@@ -380,6 +393,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert a record format or DLT.",
             .example = "nz 16 -f in.pcap -F out.mixed --recordencode mixed_wrap",
             .usage = "nz 16|-|record-convert -f file [-t dlt] -F file [-T dlt] [-r recordencode]",
+        },
+        17 => .{
+            .help = "Recompute checksums of packets in a record.",
+            .example = "nz 17 -f in.pcap -F out.pcap",
+            .usage = "nz 17|-|record-csum -f file [-t dlt] -F file [-r recordencode]",
         },
         19 => .{
             .help = "Extract a range of packets from a record.",
