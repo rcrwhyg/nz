@@ -326,6 +326,16 @@ pub fn tool22Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool22_specs, null) catch unreachable;
 }
 
+/// 工具 23 参数表（对照 `000023.c` / `spec/netwox/files/023.md`）。
+const tool23_specs = [_]ArgSpec{
+    ArgSpec.optionalBool('e', "extended", "also display extended chars"),
+    ArgSpec.optionalBool('E', "all", "display all extended chars"),
+};
+
+pub fn tool23Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool23_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -400,6 +410,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         20 => tool20Schema(),
         21 => tool21Schema(),
         22 => tool22Schema(),
+        23 => tool23Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -526,6 +537,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .usage = "nz 22|-|conv-str -d data [-s|+s] [-h|+h] [-m|+m] [-b|+b] " ++
                 "[-t|+t] [-S|+S] [-H|+H] [-M|+M] [-B|+B] [-2|+2] [-4|+4] " ++
                 "[-5|+5] [-C|+C] [-D|+D] [-E|+E] [-F|+F] [-G|+G] [-J|+J] [-K|+K]",
+        },
+        23 => .{
+            .help = "Display an ASCII table from 0 to 127 or 255.",
+            .example = "nz 23",
+            .usage = "nz 23|-|ascii-table [-e|+e] [-E|+E]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

@@ -66,6 +66,9 @@ pub const ConvNumError = conv_num.ConvNumError;
 pub const conv_str = @import("conv_str.zig");
 pub const runConvStr = conv_str.runConvStr;
 pub const ConvStrError = conv_str.ConvStrError;
+pub const ascii_table = @import("ascii_table.zig");
+pub const runAsciiTable = ascii_table.runAsciiTable;
+pub const AsciiTableError = ascii_table.AsciiTableError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -121,6 +124,7 @@ test {
     _ = @import("record_grep.zig");
     _ = @import("conv_num.zig");
     _ = @import("conv_str.zig");
+    _ = @import("ascii_table.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");
