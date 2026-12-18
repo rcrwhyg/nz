@@ -41,6 +41,9 @@ pub const DltInfoError = dlt_info.DltInfoError;
 pub const record_slice = @import("record_slice.zig");
 pub const runRecordSlice = record_slice.runRecordSlice;
 pub const RecordSliceError = record_slice.RecordSliceError;
+pub const record_show = @import("record_show.zig");
+pub const runRecordShow = record_show.runRecordShow;
+pub const RecordShowError = record_show.RecordShowError;
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
 pub const runNetConfSimpleWith = net_conf_simple.runNetConfSimpleWith;
@@ -87,6 +90,7 @@ test {
     _ = @import("param_values.zig");
     _ = @import("dlt_info.zig");
     _ = @import("record_slice.zig");
+    _ = @import("record_show.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");
     _ = @import("ip_list.zig");

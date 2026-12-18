@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 18 |
-| 已登记未实现 | 187 |
+| 已实现 | 19 |
+| 已登记未实现 | 186 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **18 / 186（9.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **19 / 186（10.2%）** |
 
 ## 按族
 
@@ -30,7 +30,7 @@
 | spoof-eth | 10 | 0 | 10 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
-| record | 7 | 1 | 6 | 0 |
+| record | 7 | 2 | 5 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
@@ -84,6 +84,7 @@
 | 11 | `sniff-csum` | Sniff and verify checksums |
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
+| 15 | `record-show` | Display content of a record |
 | 19 | `record-slice` | Extract a range of packets from a record |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
