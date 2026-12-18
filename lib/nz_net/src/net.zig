@@ -33,6 +33,7 @@ pub const Device = device.Device;
 pub const FakeDeviceInventory = device.FakeDeviceInventory;
 pub const PortSet = port_set.PortSet;
 pub const IpAddressSet = ip_set.IpAddressSet;
+pub const IpAddressRange = ip_set.IpAddressRange;
 pub const IpOnDevice = conf.IpOnDevice;
 pub const ArpEntry = conf.ArpEntry;
 pub const RouteSource = conf.RouteSource;

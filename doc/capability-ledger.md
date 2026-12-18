@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 27 |
-| 已登记未实现 | 178 |
+| 已实现 | 28 |
+| 已登记未实现 | 177 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **27 / 186（14.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **28 / 186（15.1%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
-| notnet | 15 | 5 | 10 | 0 |
+| notnet | 15 | 6 | 9 | 0 |
 | notnet-file | 12 | 0 | 12 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
@@ -94,6 +94,7 @@
 | 21 | `conv-num` | Convert a number |
 | 22 | `conv-str` | Convert a string |
 | 23 | `ascii-table` | Display ASCII table |
+| 24 | `ip-calc` | Convert IP addresses ranges |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
 | 213 | `ip-list` | Display a list of IP addresses |

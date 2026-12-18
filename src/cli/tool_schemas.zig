@@ -336,6 +336,19 @@ pub fn tool23Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool23_specs, null) catch unreachable;
 }
 
+/// 工具 24 参数表（对照 `000024.c` / `spec/netwox/files/024.md`）。
+const tool24_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list/range of IPs (e.g. 192.168.1.0/24)"),
+    adv(ArgSpec.optionalBool('h', "hnrange", "display hostnames")),
+    adv(ArgSpec.optionalBool('r', "iprange", "display ip-ip")),
+    adv(ArgSpec.optionalBool('n', "ipnumber", "display ip/num")),
+    adv(ArgSpec.optionalBool('m', "ipmask", "display ip/mask")),
+};
+
+pub fn tool24Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool24_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -411,6 +424,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         21 => tool21Schema(),
         22 => tool22Schema(),
         23 => tool23Schema(),
+        24 => tool24Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -542,6 +556,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display an ASCII table from 0 to 127 or 255.",
             .example = "nz 23",
             .usage = "nz 23|-|ascii-table [-e|+e] [-E|+E]",
+        },
+        24 => .{
+            .help = "Convert IP address ranges to range, prefix, mask and hostname forms.",
+            .example = "nz 24 --ips 192.168.1.128/27 --iprange --ipnumber --ipmask",
+            .usage = "nz 24|-|ip-calc -i ips [-h|+h] [-r|+r] [-n|+n] [-m|+m]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

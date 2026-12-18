@@ -28,11 +28,12 @@
 8. **2026-12-16，非网络/文件族起步**：工具 21 `conv-num` 完成数字进制转换，并修正原摘录中的十六进制示例算术错误；capability ledger 更新为 25/186。
 9. **哈希库与工具 22 落地**：`dat.hash` 补齐 MD2/MD4/RIPEMD 并统一 MD5/SHA-1/SHA-2 流式接口；工具 22 `conv-str` 完成四种编码输入输出与十种摘要显示；capability ledger 更新为 26/186。
 10. **工具 23 落地**：`ascii-table` 完成 0–127 与 128–255 六列表格，保留 `--all` 隐含 extended 并显示高位控制字节的原版语义；capability ledger 更新为 27/186。
+11. **工具 24 落地**：`IpAddressSet.canonicalRanges` 补齐不展开大 CIDR 的合并/排除区间输出与 IPv4 点分掩码；`ip-calc` 完成 range/prefix/mask/hostname 四种形态；capability ledger 更新为 28/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–23、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–24、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

@@ -140,6 +140,135 @@ pub const IpAddressSet = struct {
         return list.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
     }
 
+    /// 规范化为按族与数值排序、合并重叠/相邻项并扣除排除项后的区间。
+    ///
+    /// 不展开 CIDR，因此适合大范围输出；v4 区间总是在 v6 区间之前。
+    pub fn canonicalRanges(
+        self: *const IpAddressSet,
+        allocator: std.mem.Allocator,
+    ) error{OutOfMemory}![]IpAddressRange {
+        var v4_includes: std.ArrayList(NumericRange(u32)) = .empty;
+        defer v4_includes.deinit(allocator);
+        var v6_includes: std.ArrayList(NumericRange(u128)) = .empty;
+        defer v6_includes.deinit(allocator);
+        var v4_excludes: std.ArrayList(u32) = .empty;
+        defer v4_excludes.deinit(allocator);
+        var v6_excludes: std.ArrayList(u128) = .empty;
+        defer v6_excludes.deinit(allocator);
+
+        for (self.includes.items) |include| {
+            switch (include) {
+                .all => {
+                    try v4_includes.append(allocator, .{
+                        .start = 0,
+                        .end = std.math.maxInt(u32),
+                    });
+                    try v6_includes.append(allocator, .{
+                        .start = 0,
+                        .end = std.math.maxInt(u128),
+                    });
+                },
+                .single => |address| switch (address) {
+                    .v4 => |v4| try v4_includes.append(allocator, .{
+                        .start = v4.toU32(),
+                        .end = v4.toU32(),
+                    }),
+                    .v6 => |v6| try v6_includes.append(allocator, .{
+                        .start = v6.toU128(),
+                        .end = v6.toU128(),
+                    }),
+                },
+                .range => |range| {
+                    if (range.start.family_rank == 0 and range.end.family_rank == 0) {
+                        try v4_includes.append(allocator, .{
+                            .start = @truncate(range.start.value),
+                            .end = @truncate(range.end.value),
+                        });
+                    } else if (range.start.family_rank == 1) {
+                        try v6_includes.append(allocator, .{
+                            .start = range.start.value,
+                            .end = range.end.value,
+                        });
+                    } else {
+                        try v4_includes.append(allocator, .{
+                            .start = @truncate(range.start.value),
+                            .end = std.math.maxInt(u32),
+                        });
+                        try v6_includes.append(allocator, .{
+                            .start = 0,
+                            .end = range.end.value,
+                        });
+                    }
+                },
+                .v4_cidr => |cidr| {
+                    if (cidr.exclude_endpoints and cidr.broadcast > cidr.network) {
+                        if (cidr.broadcast > cidr.network + 1) {
+                            try v4_includes.append(allocator, .{
+                                .start = cidr.network + 1,
+                                .end = cidr.broadcast - 1,
+                            });
+                        }
+                    } else {
+                        try v4_includes.append(allocator, .{
+                            .start = cidr.network,
+                            .end = cidr.broadcast,
+                        });
+                    }
+                },
+                .v6_cidr => |cidr| {
+                    if (cidr.exclude_endpoints and cidr.broadcast > cidr.network) {
+                        if (cidr.broadcast > cidr.network + 1) {
+                            try v6_includes.append(allocator, .{
+                                .start = cidr.network + 1,
+                                .end = cidr.broadcast - 1,
+                            });
+                        }
+                    } else {
+                        try v6_includes.append(allocator, .{
+                            .start = cidr.network,
+                            .end = cidr.broadcast,
+                        });
+                    }
+                },
+            }
+        }
+        for (self.excludes.items) |address| switch (address) {
+            .v4 => |v4| try v4_excludes.append(allocator, v4.toU32()),
+            .v6 => |v6| try v6_excludes.append(allocator, v6.toU128()),
+        };
+
+        const normalized_v4 = try normalizeNumericRanges(
+            allocator,
+            u32,
+            v4_includes.items,
+            v4_excludes.items,
+        );
+        defer allocator.free(normalized_v4);
+        const normalized_v6 = try normalizeNumericRanges(
+            allocator,
+            u128,
+            v6_includes.items,
+            v6_excludes.items,
+        );
+        defer allocator.free(normalized_v6);
+
+        var ranges: std.ArrayList(IpAddressRange) = .empty;
+        errdefer ranges.deinit(allocator);
+        for (normalized_v4) |range| {
+            try ranges.append(allocator, .{
+                .start = .{ .v4 = Ipv4Address.fromU32(range.start) },
+                .end = .{ .v4 = Ipv4Address.fromU32(range.end) },
+            });
+        }
+        for (normalized_v6) |range| {
+            try ranges.append(allocator, .{
+                .start = .{ .v6 = Ipv6Address.fromU128(range.start) },
+                .end = .{ .v6 = Ipv6Address.fromU128(range.end) },
+            });
+        }
+        return ranges.toOwnedSlice(allocator);
+    }
+
     /// 加入；重复忽略（spec `ip_add_duplicate_ok`）。
     ///
     /// 解析失败时返回 `err.Error.InvalidParameter`。
@@ -208,6 +337,101 @@ pub const IpAddressSet = struct {
         self.excludes.deinit(allocator);
     }
 };
+
+/// 规范化后的同族闭区间。
+pub const IpAddressRange = struct {
+    start: IpAddress,
+    end: IpAddress,
+};
+
+fn NumericRange(comptime Number: type) type {
+    return struct {
+        start: Number,
+        end: Number,
+    };
+}
+
+fn lessThanNumericRange(
+    comptime Number: type,
+) fn (void, NumericRange(Number), NumericRange(Number)) bool {
+    return struct {
+        fn order(
+            _: void,
+            left: NumericRange(Number),
+            right: NumericRange(Number),
+        ) bool {
+            if (left.start != right.start) return left.start < right.start;
+            return left.end < right.end;
+        }
+    }.order;
+}
+
+fn normalizeNumericRanges(
+    allocator: std.mem.Allocator,
+    comptime Number: type,
+    input: []const NumericRange(Number),
+    excluded_input: []const Number,
+) error{OutOfMemory}![]NumericRange(Number) {
+    if (input.len == 0) return allocator.alloc(NumericRange(Number), 0);
+
+    const ranges = try allocator.dupe(NumericRange(Number), input);
+    defer allocator.free(ranges);
+    std.mem.sort(
+        NumericRange(Number),
+        ranges,
+        {},
+        lessThanNumericRange(Number),
+    );
+    var merged_count: usize = 0;
+    for (ranges) |range| {
+        if (merged_count == 0) {
+            ranges[0] = range;
+            merged_count = 1;
+            continue;
+        }
+        const current = &ranges[merged_count - 1];
+        if (range.start <= current.end +| 1) {
+            if (range.end > current.end) current.end = range.end;
+        } else {
+            ranges[merged_count] = range;
+            merged_count += 1;
+        }
+    }
+
+    const excluded = try allocator.dupe(Number, excluded_input);
+    defer allocator.free(excluded);
+    std.mem.sort(Number, excluded, {}, std.sort.asc(Number));
+
+    var output: std.ArrayList(NumericRange(Number)) = .empty;
+    errdefer output.deinit(allocator);
+    for (ranges[0..merged_count]) |range| {
+        var cursor = range.start;
+        var has_remaining = true;
+        for (excluded) |excluded_value| {
+            if (excluded_value < cursor) continue;
+            if (excluded_value > range.end) break;
+            if (excluded_value > cursor) {
+                try output.append(allocator, .{
+                    .start = cursor,
+                    .end = excluded_value - 1,
+                });
+            }
+            if (excluded_value == std.math.maxInt(Number)) {
+                has_remaining = false;
+                break;
+            }
+            cursor = excluded_value + 1;
+            if (cursor > range.end) {
+                has_remaining = false;
+                break;
+            }
+        }
+        if (has_remaining) {
+            try output.append(allocator, .{ .start = cursor, .end = range.end });
+        }
+    }
+    return output.toOwnedSlice(allocator);
+}
 
 /// 排序比较：家族 v4 < v6，同族按数值升序（与 `IpRangeKey` 同序）。
 fn addressLessThan(_: void, left: IpAddress, right: IpAddress) bool {
@@ -311,11 +535,15 @@ fn parseIpInclude(token: []const u8) err.Error!IpInclude {
 }
 
 fn parseCidr(address_text: []const u8, prefix_text: []const u8, exclude_endpoints: bool) err.Error!IpInclude {
-    const prefix = std.fmt.parseInt(u8, std.mem.trim(u8, prefix_text, " \t"), 10) catch
-        return err.Error.InvalidParameter;
     const address = try parseIpWithShortForm(std.mem.trim(u8, address_text, " \t"));
+    const trimmed_prefix = std.mem.trim(u8, prefix_text, " \t");
     switch (address) {
         .v4 => |v4| {
+            const prefix = if (std.mem.indexOfScalar(u8, trimmed_prefix, '.') != null)
+                try parseIpv4MaskPrefix(trimmed_prefix)
+            else
+                std.fmt.parseInt(u8, trimmed_prefix, 10) catch
+                    return err.Error.InvalidParameter;
             if (prefix > 32) return err.Error.InvalidParameter;
             const base = normalizeIpv4Network(v4, prefix).toU32();
             const bounds = prefixBounds(u32, base, prefix);
@@ -326,6 +554,8 @@ fn parseCidr(address_text: []const u8, prefix_text: []const u8, exclude_endpoint
             } };
         },
         .v6 => |v6| {
+            const prefix = std.fmt.parseInt(u8, trimmed_prefix, 10) catch
+                return err.Error.InvalidParameter;
             if (prefix > 128) return err.Error.InvalidParameter;
             const base = normalizeIpv6Network(v6, prefix).toU128();
             const bounds = prefixBounds(u128, base, prefix);
@@ -336,6 +566,15 @@ fn parseCidr(address_text: []const u8, prefix_text: []const u8, exclude_endpoint
             } };
         },
     }
+}
+
+fn parseIpv4MaskPrefix(text: []const u8) err.Error!u8 {
+    const address = try parseIpAddress(text);
+    if (address != .v4) return err.Error.InvalidParameter;
+    const mask = address.v4.toU32();
+    const host_mask = ~mask;
+    if ((host_mask & (host_mask +% 1)) != 0) return err.Error.InvalidParameter;
+    return @intCast(@clz(~mask));
 }
 
 /// 解析可缺省末段的 IPv4 文本（如 `1.2.3/24` → `1.2.3.0/24`）。
@@ -539,4 +778,62 @@ test "ip_expand_sorted_unique_empty_and_single" {
     defer allocator.free(single_list);
     try std.testing.expectEqual(@as(usize, 1), single_list.len);
     try std.testing.expect(single_list[0].eql(try IpAddress.parse("9.9.9.9")));
+}
+
+test "ip_v4_dotted_mask_parse" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(allocator, "1.2.3.0/255.255.255.0");
+    defer set.deinit(allocator);
+    try std.testing.expect(set.contains(.{
+        .v4 = Ipv4Address.fromBytes(.{ 1, 2, 3, 0 }),
+    }));
+    try std.testing.expect(set.contains(.{
+        .v4 = Ipv4Address.fromBytes(.{ 1, 2, 3, 255 }),
+    }));
+    try std.testing.expect(!set.contains(.{
+        .v4 = Ipv4Address.fromBytes(.{ 1, 2, 4, 0 }),
+    }));
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        IpAddressSet.parse(allocator, "1.2.3.0/255.0.255.0"),
+    );
+}
+
+test "ip_canonical_ranges_merge_and_exclude" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(
+        allocator,
+        "1.2.3.4-1.2.3.6,1.2.3.8,1.2.3.7,!1.2.3.5",
+    );
+    defer set.deinit(allocator);
+    const ranges = try set.canonicalRanges(allocator);
+    defer allocator.free(ranges);
+    try std.testing.expectEqual(@as(usize, 2), ranges.len);
+    try std.testing.expect(ranges[0].start.eql(try IpAddress.parse("1.2.3.4")));
+    try std.testing.expect(ranges[0].end.eql(try IpAddress.parse("1.2.3.4")));
+    try std.testing.expect(ranges[1].start.eql(try IpAddress.parse("1.2.3.6")));
+    try std.testing.expect(ranges[1].end.eql(try IpAddress.parse("1.2.3.8")));
+}
+
+test "ip_canonical_ranges_ipv6_and_all" {
+    const allocator = std.testing.allocator;
+    var v6 = try IpAddressSet.parse(allocator, "2001:db8::/126");
+    defer v6.deinit(allocator);
+    const v6_ranges = try v6.canonicalRanges(allocator);
+    defer allocator.free(v6_ranges);
+    try std.testing.expectEqual(@as(usize, 1), v6_ranges.len);
+    try std.testing.expect(v6_ranges[0].start.eql(try IpAddress.parse("2001:db8::")));
+    try std.testing.expect(v6_ranges[0].end.eql(try IpAddress.parse("2001:db8::3")));
+
+    var all = try IpAddressSet.parse(allocator, "all,!0.0.0.0");
+    defer all.deinit(allocator);
+    const all_ranges = try all.canonicalRanges(allocator);
+    defer allocator.free(all_ranges);
+    try std.testing.expectEqual(@as(usize, 2), all_ranges.len);
+    try std.testing.expect(all_ranges[0].start.eql(try IpAddress.parse("0.0.0.1")));
+    try std.testing.expect(all_ranges[0].end.eql(try IpAddress.parse("255.255.255.255")));
+    try std.testing.expect(all_ranges[1].start.eql(try IpAddress.parse("::")));
+    try std.testing.expect(all_ranges[1].end.eql(try IpAddress.parse(
+        "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    )));
 }
