@@ -358,6 +358,16 @@ pub fn tool25Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool25_specs, null) catch unreachable;
 }
 
+/// 工具 26 参数表（对照 `000026.c` / `spec/netwox/files/026.md`）。
+const tool26_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "src-file", "source filename"),
+    ArgSpec.optionalString('e', "encode", "encoding type", "dump"),
+};
+
+pub fn tool26Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool26_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -435,6 +445,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         23 => tool23Schema(),
         24 => tool24Schema(),
         25 => tool25Schema(),
+        26 => tool26Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -576,6 +587,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Test if a directory is secure (not publicly writable).",
             .example = "nz 25 -d /tmp",
             .usage = "nz 25|-|dir-secure -d dir",
+        },
+        26 => .{
+            .help = "Dump a file using dump, base64, hexa, mixed and other encodings.",
+            .example = "nz 26 -f t.bin --encode dump",
+            .usage = "nz 26|-|file-dump -f file [-e encode]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

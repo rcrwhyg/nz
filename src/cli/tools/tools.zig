@@ -76,6 +76,9 @@ pub const IpCalcError = ip_calc.IpCalcError;
 pub const dir_secure = @import("dir_secure.zig");
 pub const runDirSecure = dir_secure.runDirSecure;
 pub const DirSecureError = dir_secure.DirSecureError;
+pub const file_dump = @import("file_dump.zig");
+pub const runFileDump = file_dump.runFileDump;
+pub const FileDumpError = file_dump.FileDumpError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -134,6 +137,7 @@ test {
     _ = @import("ascii_table.zig");
     _ = @import("ip_calc.zig");
     _ = @import("dir_secure.zig");
+    _ = @import("file_dump.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");

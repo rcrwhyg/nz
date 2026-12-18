@@ -17,7 +17,7 @@
 |----------|----------------|------|------|
 | `dat_buf.c` | `dat/buffer.zig`：`buf_roundtrip_bytes`、`buffer_from_slice_constructor` | ✅ | 只保留 ByteBuffer 最小 API |
 | `dat_checksum.c` | `dat/checksum.zig`：`checksum_*`、`checksum_netwib_vectors` | ✅ | 官方 5 条向量已搬（见下） |
-| `dat_bufenc.c` | `dat/encode.zig`：`encode_*`（12 条） | ⚠️ | wrap 折行为基础实现（列宽 76） |
+| `dat_bufenc.c` | `dat/encode.zig`：`encode_*`（13 条） | ⚠️ | wrap 折行为基础实现（列宽 76）；含 `base64_wrap` 54 字节分块 |
 | `dat_bufdec.c` | `dat/decode.zig`：`decode_*`（10 条） | ✅ | hexa/mixed/base64 语义对齐 |
 | `dat_array/bufpool/c/c2/debug/fmt/hash/hashi/priv/ptr/regexp/ring/ringi/tlv/uint64` | — | ⏳ | dat 非目标或后续 spec（ring/tlv/regexp/uint64） |
 

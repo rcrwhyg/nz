@@ -1,6 +1,7 @@
 //! 字节缓冲编码写出。
 //!
-//! 对照 netwib `dat/bufenc.h` 与工具 12 表单别名。`hexa`=`hexa1`，`mixed`=`mixed1`，`array`=`array8`。
+//! 对照 netwib `dat/bufenc.h` 与工具 12 表单别名。`hexa`=`hexa1`，
+//! `mixed`=`mixed1`，`array`=`array8`。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -15,6 +16,8 @@ pub const EncodeFormat = enum {
     mixed,
     /// 标准 Base64。
     base64,
+    /// 标准 Base64，每 54 个输入字节折行（`base64_wrap`）。
+    base64_wrap,
     /// UTF-8 文本（不可解码时替换 U+FFFD）。
     text,
     /// 空串。
@@ -36,12 +39,13 @@ pub const EncodeFormat = enum {
     /// 十六进制大写。
     uppercase,
 
-    /// 从参数名解析编码格式（取值表对齐工具 12；允许 `hexa1`/`mixed1`/`array8` 别名）。
+    /// 从参数名解析编码格式（对齐工具 12；允许 `hexa1`/`mixed1`/`array8`）。
     pub fn parse(text: []const u8) err.Error!EncodeFormat {
         if (std.mem.eql(u8, text, "data")) return .data;
         if (std.mem.eql(u8, text, "hexa") or std.mem.eql(u8, text, "hexa1")) return .hexa;
         if (std.mem.eql(u8, text, "mixed") or std.mem.eql(u8, text, "mixed1")) return .mixed;
         if (std.mem.eql(u8, text, "base64")) return .base64;
+        if (std.mem.eql(u8, text, "base64_wrap")) return .base64_wrap;
         if (std.mem.eql(u8, text, "text")) return .text;
         if (std.mem.eql(u8, text, "nothing")) return .nothing;
         if (std.mem.eql(u8, text, "synth")) return .synth;
@@ -81,6 +85,7 @@ pub fn encodeBytes(allocator: std.mem.Allocator, data: []const u8, format: Encod
             try wrapLines(allocator, &out);
         },
         .base64 => try encodeBase64(allocator, &out, data),
+        .base64_wrap => try encodeBase64Wrap(allocator, &out, data),
         .text => try encodeLossyUtf8(allocator, &out, data),
         .nothing => {},
         .synth => try encodeSynth(allocator, &out, data),
@@ -97,7 +102,12 @@ fn isPrintable(byte: u8) bool {
     return byte >= 0x20 and byte <= 0x7E;
 }
 
-fn appendByteHex(out: *std.ArrayList(u8), allocator: std.mem.Allocator, byte: u8, case: HexCase) !void {
+fn appendByteHex(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    byte: u8,
+    case: HexCase,
+) !void {
     var tmp: [2]u8 = undefined;
     const digits = if (case == .lower) "0123456789abcdef" else "0123456789ABCDEF";
     tmp[0] = digits[byte >> 4];
@@ -116,7 +126,12 @@ fn encodeData(allocator: std.mem.Allocator, out: *std.ArrayList(u8), data: []con
     }
 }
 
-fn encodeHexa(allocator: std.mem.Allocator, out: *std.ArrayList(u8), data: []const u8, case: HexCase) !void {
+fn encodeHexa(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    data: []const u8,
+    case: HexCase,
+) !void {
     for (data, 0..) |byte, index| {
         if (index > 0) try out.append(allocator, ' ');
         try appendByteHex(out, allocator, byte, case);
@@ -216,9 +231,27 @@ fn encodeBase64(allocator: std.mem.Allocator, out: *std.ArrayList(u8), data: []c
 
         try out.append(allocator, table[b0 >> 2]);
         try out.append(allocator, table[((b0 & 0x03) << 4) | (b1 >> 4)]);
-        try out.append(allocator, if (remaining > 1) table[((b1 & 0x0F) << 2) | (b2 >> 6)] else '=');
+        const third = if (remaining > 1)
+            table[((b1 & 0x0F) << 2) | (b2 >> 6)]
+        else
+            '=';
+        try out.append(allocator, third);
         try out.append(allocator, if (remaining > 2) table[b2 & 0x3F] else '=');
         index += 3;
+    }
+}
+
+fn encodeBase64Wrap(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    data: []const u8,
+) !void {
+    var offset: usize = 0;
+    while (offset < data.len) {
+        if (offset != 0) try out.append(allocator, '\n');
+        const end = @min(offset + 54, data.len);
+        try encodeBase64(allocator, out, data[offset..end]);
+        offset = end;
     }
 }
 
@@ -307,6 +340,21 @@ test "encode_base64_padding_lengths" {
     const two = try encodeBytes(std.testing.allocator, "AB", .base64);
     defer std.testing.allocator.free(two);
     try std.testing.expectEqualStrings("QUI=", two);
+}
+
+test "encode_base64_wrap_54_byte_blocks" {
+    const allocator = std.testing.allocator;
+    const data: [60]u8 = @splat('A');
+    const out = try encodeBytes(allocator, &data, .base64_wrap);
+    defer allocator.free(out);
+    const first = try encodeBytes(allocator, data[0..54], .base64);
+    defer allocator.free(first);
+    const second = try encodeBytes(allocator, data[54..], .base64);
+    defer allocator.free(second);
+    const expected = try allocator.print("{s}\n{s}", .{ first, second });
+    defer allocator.free(expected);
+    try std.testing.expectEqualStrings(expected, out);
+    try std.testing.expectEqual(@as(usize, 54), data[0..54].len);
 }
 
 test "encode_array_format" {
