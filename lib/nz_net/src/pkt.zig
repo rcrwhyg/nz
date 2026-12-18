@@ -16,6 +16,7 @@ pub const stack_tcp = @import("pkt/tcp.zig");
 pub const stack_ipv6 = @import("pkt/ipv6.zig");
 pub const conv = @import("pkt/conv.zig");
 pub const checksum = @import("pkt/checksum.zig");
+pub const reasm = @import("pkt/reasm.zig");
 
 comptime {
     // 锚定：ARP/TCP/IPv6 编解码测试全平台收集（见 05-zig 规则「测试收集陷阱」）。
@@ -24,6 +25,7 @@ comptime {
     _ = stack_ipv6;
     _ = conv;
     _ = checksum;
+    _ = reasm;
 }
 
 pub const EthernetFrame = stack_eth.EthernetFrame;

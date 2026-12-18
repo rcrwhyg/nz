@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw 首期 + checksum 重算首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -74,7 +74,7 @@ TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
 - [ ] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
-- [ ] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
+- [x] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
 
 ## conv 首期（2026-12-16）
 
@@ -91,6 +91,14 @@ TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 - 无法解析、分片或未支持的 IPv6 扩展头由工具 17 原样拷贝，不丢包。
 - [x] `checksum_recompute_ipv4_udp_fixes_ip_and_udp`
 - [x] `checksum_recompute_ipv6_udp`
+
+## 重组与 TCP 重排首期（2026-12-16）
+
+- 新增 `pkt/reasm.zig`：IPv4 分片按（源/目的/协议/id）分组；完整时按
+  首片头部重建 IP 头并重算校验和，缺片或未覆盖完整区间时丢弃。
+- `reorderTcpPackets` 按同五元组 TCP 序号重排原有记录槽位，不创建字节流；
+  序号按数值升序，暂不处理回绕窗口。
+- 首期只覆盖 IPv4 分片；IPv6 分片、重叠片冲突策略、完整 TCP 流重组仍是后续工作。
 
 ## 覆盖率
 
