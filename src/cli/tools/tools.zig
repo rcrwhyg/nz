@@ -79,6 +79,9 @@ pub const DirSecureError = dir_secure.DirSecureError;
 pub const file_dump = @import("file_dump.zig");
 pub const runFileDump = file_dump.runFileDump;
 pub const FileDumpError = file_dump.FileDumpError;
+pub const file_md5 = @import("file_md5.zig");
+pub const runFileMd5 = file_md5.runFileMd5;
+pub const FileMd5Error = file_md5.FileMd5Error;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -138,6 +141,7 @@ test {
     _ = @import("ip_calc.zig");
     _ = @import("dir_secure.zig");
     _ = @import("file_dump.zig");
+    _ = @import("file_md5.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");

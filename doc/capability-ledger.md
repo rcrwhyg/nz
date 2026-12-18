@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 30 |
-| 已登记未实现 | 175 |
+| 已实现 | 31 |
+| 已登记未实现 | 174 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **30 / 186（16.1%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **31 / 186（16.7%）** |
 
 ## 按族
 
@@ -23,7 +23,7 @@
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
 | notnet | 15 | 7 | 8 | 0 |
-| notnet-file | 12 | 1 | 11 | 0 |
+| notnet-file | 12 | 2 | 10 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
@@ -97,6 +97,7 @@
 | 24 | `ip-calc` | Convert IP addresses ranges |
 | 25 | `dir-secure` | Test if a directory is secure |
 | 26 | `file-dump` | Dump a file |
+| 27 | `file-md5` | Compute MD5 of a file |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
 | 213 | `ip-list` | Display a list of IP addresses |

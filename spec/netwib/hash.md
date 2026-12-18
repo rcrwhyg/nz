@@ -12,7 +12,7 @@
 
 `HashAlg` 枚举（含原版顺序 `all`、`name()`、`digestLength()`）+ 固定容量
 `Digest` + `Hasher`（`init/update/final` 流式上下文）+ `hash`/`hashHex`
-（内存字节）+ `hashFile`/`hashStream`（顺序文件流）。MD2、MD4、RIPEMD-128、
+（内存字节）+ `hexDigest` + `hashFile`/`hashStream`（顺序文件流）。MD2、MD4、RIPEMD-128、
 RIPEMD-160 零依赖自实现；MD5、SHA-1、SHA-2 委托 Zig 标准库。禁止 `netwox_*`。
 
 ## 非目标

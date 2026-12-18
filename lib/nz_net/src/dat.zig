@@ -26,6 +26,7 @@ pub const Hasher = hash.Hasher;
 pub const hashBytes = hash.hash;
 pub const hashHex = hash.hashHex;
 pub const hashFile = hash.hashFile;
+pub const hexDigest = hash.hexDigest;
 pub const DateTime = time.DateTime;
 pub const fromUnixSeconds = time.fromUnixSeconds;
 pub const Regex = regexp.Regex;
