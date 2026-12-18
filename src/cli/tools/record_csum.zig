@@ -32,7 +32,7 @@ pub fn runRecordCsum(
     failure: ?*Fail,
 ) RecordCsumError![]u8 {
     const schema = tool_schemas.tool17Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordCsumError.Parse,
     };
@@ -43,12 +43,26 @@ pub fn runRecordCsum(
             const destination_path = values.getString('F').?;
             const dlt_text = values.getString('t') orelse "ether";
             const dlt_kind = dlt_compat.parse(dlt_text) orelse {
-                if (failure) |f| f.setText("invalid input-dlt: {s}", .{dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "input-dlt",
+                            .value = dlt_text,
+                        },
+                    };
+                }
                 return RecordCsumError.Parse;
             };
             const encoding_text = values.getString('r') orelse "bin";
             const encoding = RecordEncode.parse(encoding_text) catch {
-                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "recordencode",
+                            .value = encoding_text,
+                        },
+                    };
+                }
                 return RecordCsumError.Parse;
             };
             const checksum_dlt: ?nz_net.pkt.checksum.Dlt = switch (dlt_kind) {
@@ -73,7 +87,15 @@ fn checksumRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, source_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = source_path,
+                    },
+                };
+            }
             return RecordCsumError.Record;
         },
     };
@@ -82,7 +104,15 @@ fn checksumRecord(
     var writer = RecordWriter.open(ctx.io, ctx.allocator, destination_path, encoding, false) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordCsumError.Record;
         },
     };
@@ -92,7 +122,15 @@ fn checksumRecord(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read input record: {s}", .{source_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "input record",
+                            .path = source_path,
+                        },
+                    };
+                }
                 return RecordCsumError.Record;
             },
         } orelse break;
@@ -124,7 +162,15 @@ fn writePacket(
     writer.write(packet) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot write output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .write,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordCsumError.Record;
         },
     };
@@ -221,10 +267,11 @@ test "t017_unparsable_copied" {
 test "t017_invalid_dlt_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordCsumError.Parse,
         runRecordCsum(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-t", "bogus" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "bogus") != null);
 }

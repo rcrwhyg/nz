@@ -26,12 +26,14 @@ pub fn readCommandFileThenDelete(
     failure: ?*Fail,
 ) CommandFileError![][]const u8 {
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 20)) catch {
-        if (failure) |f| f.setText("command file '{s}': failed to read", .{path});
+        if (failure) |f| f.* = .{ .command_file_io = .{ .path = path } };
         return CommandFileError.Io;
     };
 
     std.Io.Dir.cwd().deleteFile(io, path) catch {
-        if (failure) |f| f.setText("command file '{s}': read ok but delete failed", .{path});
+        if (failure) |f| {
+            f.* = .{ .command_file_io = .{ .path = path, .after_read = true } };
+        }
         return CommandFileError.Io;
     };
 
@@ -44,15 +46,12 @@ pub fn readCommandFileThenDelete(
         try buf.print(" {s}", .{trimmed});
     }
 
-    return nz_arg.tokenize(allocator, buf.slice(), failure) catch |e| switch (e) {
+    var parse_failure: nz_arg.ParseFailure = .out_of_memory;
+    return nz_arg.tokenize(allocator, buf.slice(), &parse_failure) catch |e| switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         else => blk: {
-            // tokenize 已把原始文案写进 failure；复制后再加前缀，避免自引用。
             if (failure) |f| {
-                var raw: [512]u8 = undefined;
-                const copied_len = @min(f.message().len, raw.len);
-                @memcpy(raw[0..copied_len], f.message()[0..copied_len]);
-                f.setText("command file tokenize: {s}", .{raw[0..copied_len]});
+                f.* = .{ .command_file_parse = parse_failure };
             }
             break :blk CommandFileError.Tokenize;
         },

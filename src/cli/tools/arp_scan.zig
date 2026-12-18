@@ -217,7 +217,7 @@ pub fn runArpScanWith(
     failure: ?*Fail,
 ) ArpScanError![]u8 {
     const schema = tool_schemas.tool5Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return ArpScanError.Parse,
     };
@@ -227,7 +227,14 @@ pub fn runArpScanWith(
             // required 由 schema 在 parse 内校验；未设不可能走到这里。
             const ips_text = values.getString('i').?;
             var address_set = nz_net.net.ip_set.IpAddressSet.parse(ctx.allocator, ips_text) catch {
-                if (failure) |f| f.setText("invalid ips: {s}", .{ips_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "ips",
+                            .value = ips_text,
+                        },
+                    };
+                }
                 return ArpScanError.Parse;
             };
             defer address_set.deinit(ctx.allocator);
@@ -296,11 +303,12 @@ test "t005_help_parses" {
 test "t005_missing_ips_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const b = backend();
     const result = runArpScanWith(&t.ctx, &.{}, &b, &failure);
     try std.testing.expectError(ArpScanError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "ips") != null);
+    const missing_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, missing_message, "ips") != null);
 }
 
 // spec `t005_resolved_line`：假表命中时 `ip\teth`
@@ -363,11 +371,12 @@ test "t005_ips_dedup" {
 test "t005_invalid_ips_fails_with_context" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const b = backend();
     const result = runArpScanWith(&t.ctx, &.{ "-i", "not-an-ip" }, &b, &failure);
     try std.testing.expectError(ArpScanError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "not-an-ip") != null);
+    const invalid_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, invalid_message, "not-an-ip") != null);
 }
 
 // 真实路径：查询失败按空表处理（全部 unresolved），不落假数据

@@ -56,7 +56,7 @@ pub fn runRecordGrep(
                     const decoded = nz_net.dat.decodeInput(ctx.allocator, options.pattern, .mixed) catch |e| switch (e) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => {
-                            if (failure) |f| f.setText("invalid mixed pattern", .{});
+                            if (failure) |f| f.* = .{ .invalid_argument = "mixed pattern" };
                             return RecordGrepError.Parse;
                         },
                     };
@@ -71,7 +71,14 @@ pub fn runRecordGrep(
                     ) catch |e| switch (e) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => {
-                            if (failure) |f| f.setText("invalid regexp: {s}", .{options.pattern});
+                            if (failure) |f| {
+                                f.* = .{
+                                    .invalid_value = .{
+                                        .field = "regexp",
+                                        .value = options.pattern,
+                                    },
+                                };
+                            }
                             return RecordGrepError.Parse;
                         },
                     };
@@ -90,7 +97,7 @@ fn parseOptions(
     failure: ?*Fail,
 ) RecordGrepError!ParseOutcome {
     const schema = tool_schemas.tool20Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordGrepError.Parse,
     };
@@ -99,7 +106,14 @@ fn parseOptions(
         .parsed => |*values| {
             const encoding_text = values.getString('r') orelse "bin";
             const encoding = RecordEncode.parse(encoding_text) catch {
-                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "recordencode",
+                            .value = encoding_text,
+                        },
+                    };
+                }
                 return RecordGrepError.Parse;
             };
             const is_string = values.getBool('S') orelse false;
@@ -110,7 +124,7 @@ fn parseOptions(
             if (is_mixed) selected += 1;
             if (is_regexp) selected += 1;
             if (selected > 1) {
-                if (failure) |f| f.setText("search options are mutually exclusive", .{});
+                if (failure) |f| f.* = .{ .conflict = "search options" };
                 return RecordGrepError.Parse;
             }
             return .{ .options = .{
@@ -135,7 +149,15 @@ fn grepRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, options.source_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{options.source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = options.source_path,
+                    },
+                };
+            }
             return RecordGrepError.Record;
         },
     };
@@ -150,7 +172,15 @@ fn grepRecord(
     ) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open output record: {s}", .{options.destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "output record",
+                        .path = options.destination_path,
+                    },
+                };
+            }
             return RecordGrepError.Record;
         },
     };
@@ -160,7 +190,15 @@ fn grepRecord(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read input record: {s}", .{options.source_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "input record",
+                            .path = options.source_path,
+                        },
+                    };
+                }
                 return RecordGrepError.Record;
             },
         } orelse break;
@@ -178,7 +216,15 @@ fn grepRecord(
             writer.write(packet) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
-                    if (failure) |f| f.setText("cannot write output record: {s}", .{options.destination_path});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .write,
+                                .subject = "output record",
+                                .path = options.destination_path,
+                            },
+                        };
+                    }
                     return RecordGrepError.Record;
                 },
             };
@@ -352,10 +398,11 @@ test "t020_empty_pattern_matches_all" {
 test "t020_radio_conflict_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordGrepError.Parse,
         runRecordGrep(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-p", "x", "-S", "-M" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "mutually exclusive") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "mutually exclusive") != null);
 }

@@ -24,7 +24,7 @@ pub fn runFileDump(
     failure: ?*Fail,
 ) FileDumpError![]u8 {
     const schema = tool_schemas.tool26Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -43,7 +43,12 @@ pub fn runFileDump(
             const encoding_text = values.getString('e') orelse "dump";
             const encoding = nz_net.dat.EncodeFormat.parse(encoding_text) catch {
                 if (failure) |f| {
-                    f.setText("invalid encode: {s}", .{encoding_text});
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "encode",
+                            .value = encoding_text,
+                        },
+                    };
                 }
                 return FileDumpError.Parse;
             };
@@ -52,7 +57,13 @@ pub fn runFileDump(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.System => {
                         if (failure) |f| {
-                            f.setText("cannot read file: {s}", .{path});
+                            f.* = .{
+                                .io_failure = .{
+                                    .operation = .read,
+                                    .subject = "file",
+                                    .path = path,
+                                },
+                            };
                         }
                         return FileDumpError.Parse;
                     },
@@ -185,10 +196,11 @@ test "t026_missing_file_fails" {
 
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runFileDump(&t.ctx, &.{ "-f", path }, &failure);
     try std.testing.expectError(FileDumpError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), path) != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, path) != null);
 }
 
 test "t026_base64_wrap_uses_54_byte_blocks" {
@@ -226,12 +238,13 @@ test "t026_invalid_encode_fails" {
     defer std.testing.allocator.free(path);
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runFileDump(
         &t.ctx,
         &.{ "-f", path, "-e", "not-an-encoding" },
         &failure,
     );
     try std.testing.expectError(FileDumpError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "not-an-encoding") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "not-an-encoding") != null);
 }

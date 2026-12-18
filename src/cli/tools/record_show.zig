@@ -52,7 +52,7 @@ pub fn runRecordShow(
     failure: ?*Fail,
 ) RecordShowError![]u8 {
     const schema = tool_schemas.tool15Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordShowError.Parse,
     };
@@ -62,17 +62,35 @@ pub fn runRecordShow(
             const file_path = values.getString('f').?;
             const dlt_text = values.getString('t') orelse "ether";
             const dlt_kind = dlt_compat.parse(dlt_text) orelse {
-                if (failure) |f| f.setText("invalid dlt: {s}", .{dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{ .field = "dlt", .value = dlt_text },
+                    };
+                }
                 return RecordShowError.Parse;
             };
             const header_text = values.getString('H') orelse "array";
             const header_encode = EncodeFormat.parse(header_text) catch {
-                if (failure) |f| f.setText("invalid hdrencode: {s}", .{header_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "hdrencode",
+                            .value = header_text,
+                        },
+                    };
+                }
                 return RecordShowError.Parse;
             };
             const data_text = values.getString('D') orelse "dump";
             const data_encode = EncodeFormat.parse(data_text) catch {
-                if (failure) |f| f.setText("invalid dataencode: {s}", .{data_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "dataencode",
+                            .value = data_text,
+                        },
+                    };
+                }
                 return RecordShowError.Parse;
             };
             const options = Options{
@@ -97,7 +115,15 @@ fn showRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, file_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open record: {s}", .{file_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "record",
+                        .path = file_path,
+                    },
+                };
+            }
             return RecordShowError.Record;
         },
     };
@@ -108,7 +134,15 @@ fn showRecord(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read record: {s}", .{file_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "record",
+                            .path = file_path,
+                        },
+                    };
+                }
                 return RecordShowError.Record;
             },
         } orelse break;
@@ -118,7 +152,7 @@ fn showRecord(
             error.WriteFailed => return RecordShowError.Output,
         };
         packet_number = std.math.add(u32, packet_number, 1) catch {
-            if (failure) |f| f.setText("packet number overflow", .{});
+            if (failure) |f| f.* = .{ .overflow = "packet number" };
             return RecordShowError.Record;
         };
     }
@@ -626,12 +660,13 @@ test "t015_raw_dlt_decodes_ipv4_udp" {
 test "t015_invalid_options_fail" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordShowError.Parse,
         runRecordShow(&t.ctx, &.{ "-f", "unused", "-t", "bogus" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "bogus") != null);
     try std.testing.expectError(
         RecordShowError.Parse,
         runRecordShow(&t.ctx, &.{ "-f", "unused", "-H", "bogus" }, &failure),

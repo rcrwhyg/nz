@@ -109,7 +109,7 @@ fn collectMore(
 ) ParseError!void {
     if (rest.len == 0) return;
     if (!schema.allowsMore()) {
-        return fail(failure, .unexpected_positional, "unexpected positional argument: {s}", .{rest[0]});
+        return fail(failure, .{ .unexpected_positional = rest[0] });
     }
     for (rest) |token| {
         try parsed.pushMore(allocator, token);
@@ -141,7 +141,7 @@ fn handleLong(
         if (std.mem.eql(u8, token, "--argfile")) {
             index.* += 1;
             if (index.* >= tokens.len) {
-                return fail(failure, .argfile_missing_path, "option '--argfile' must be followed by a filename", .{});
+                return fail(failure, .argfile_missing_path);
             }
             // argfile token 有意保留在分配器上：ParsedArgs 的字符串值引用这些切片，
             // 由调用方 arena 统一回收（见 root.zig 内存约定）。
@@ -152,7 +152,7 @@ fn handleLong(
             return null;
         }
         if (std.mem.eql(u8, token, "--kbd") or std.mem.startsWith(u8, token, "--kbd-")) {
-            return fail(failure, .interactive_not_supported, "interactive --kbd is not supported in nz-arg MVP", .{});
+            return fail(failure, .interactive_not_supported);
         }
     }
 
@@ -160,7 +160,7 @@ fn handleLong(
         const name = token[5..];
         const spec = try schema.resolveLongName(name, failure);
         if (spec.value_kind != .boolean) {
-            return fail(failure, .unknown_option, "unknown option: {s}", .{token});
+            return fail(failure, .{ .unknown_option = .{ .token = token } });
         }
         try parsed.setBoolean(spec.key, false, failure);
         return null;
@@ -168,7 +168,7 @@ fn handleLong(
 
     const name = token[2..];
     if (name.len == 0) {
-        return fail(failure, .bare_sign, "option '{s}' is not recognized", .{token});
+        return fail(failure, .{ .bare_sign = token });
     }
     const spec = try schema.resolveLongName(name, failure);
     if (spec.value_kind == .boolean) {
@@ -177,7 +177,7 @@ fn handleLong(
     }
     index.* += 1;
     if (index.* >= tokens.len) {
-        return fail(failure, .missing_value, "option '{s}' requires a value", .{token});
+        return fail(failure, .{ .missing_value = .{ .token = token } });
     }
     try parsed.setRaw(schema, spec.key, tokens[index.*], failure);
     return null;
@@ -190,18 +190,20 @@ fn handlePlus(
     parsed: *ParsedArgs,
 ) ParseError!void {
     if (std.mem.eql(u8, token, "+")) {
-        return fail(failure, .bare_sign, "option '{s}' is not recognized", .{token});
+        return fail(failure, .{ .bare_sign = token });
     }
     const keys = token[1..];
     if (keys.len == 0) {
-        return fail(failure, .bare_sign, "option '{s}' is not recognized", .{token});
+        return fail(failure, .{ .bare_sign = token });
     }
     for (keys) |key| {
         const spec = schema.findByKey(key) orelse {
-            return fail(failure, .unknown_option, "unknown option: +{c}", .{key});
+            return fail(failure, .{ .unknown_option = .{ .plus = key } });
         };
         if (spec.value_kind != .boolean) {
-            return fail(failure, .non_boolean_in_cluster, "option '{c}' is not boolean (in '{s}')", .{ key, token });
+            return fail(failure, .{
+                .non_boolean_in_cluster = .{ .key = key, .token = token },
+            });
         }
         try parsed.setBoolean(key, false, failure);
     }
@@ -216,21 +218,23 @@ fn handleShort(
 ) ParseError!void {
     const token = tokens[index.*];
     if (std.mem.eql(u8, token, "-")) {
-        return fail(failure, .bare_sign, "option '{s}' is not recognized", .{token});
+        return fail(failure, .{ .bare_sign = token });
     }
     const body = token[1..];
     if (body.len == 0) {
-        return fail(failure, .bare_sign, "option '{s}' is not recognized", .{token});
+        return fail(failure, .{ .bare_sign = token });
     }
 
     // 多字符：全部必须是布尔连写
     if (body.len > 1) {
         for (body) |key| {
             const spec = schema.findByKey(key) orelse {
-                return fail(failure, .unknown_option, "unknown option: -{c}", .{key});
+                return fail(failure, .{ .unknown_option = .{ .short = key } });
             };
             if (spec.value_kind != .boolean) {
-                return fail(failure, .non_boolean_in_cluster, "option '{c}' is not boolean (in '{s}')", .{ key, token });
+                return fail(failure, .{
+                    .non_boolean_in_cluster = .{ .key = key, .token = token },
+                });
             }
             try parsed.setBoolean(key, true, failure);
         }
@@ -239,7 +243,7 @@ fn handleShort(
 
     const key = body[0];
     const spec = schema.findByKey(key) orelse {
-        return fail(failure, .unknown_option, "unknown option: -{c}", .{key});
+        return fail(failure, .{ .unknown_option = .{ .short = key } });
     };
     if (spec.value_kind == .boolean) {
         try parsed.setBoolean(key, true, failure);
@@ -247,7 +251,11 @@ fn handleShort(
     }
     index.* += 1;
     if (index.* >= tokens.len) {
-        return fail(failure, .missing_value, "option '-{c}|--{s}' requires a value", .{ key, spec.long_name });
+        return fail(failure, .{
+            .missing_value = .{
+                .option = .{ .key = key, .long_name = spec.long_name },
+            },
+        });
     }
     try parsed.setRaw(schema, key, tokens[index.*], failure);
 }

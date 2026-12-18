@@ -64,7 +64,7 @@ fn parseOptions(
     failure: ?*Fail,
 ) RecordReasmError!ParseOutcome {
     const schema = tool_schemas.tool18Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordReasmError.Parse,
     };
@@ -73,12 +73,26 @@ fn parseOptions(
         .parsed => |*values| {
             const dlt_text = values.getString('t') orelse "ether";
             const dlt_kind = dlt_compat.parse(dlt_text) orelse {
-                if (failure) |f| f.setText("invalid input-dlt: {s}", .{dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "input-dlt",
+                            .value = dlt_text,
+                        },
+                    };
+                }
                 return RecordReasmError.Parse;
             };
             const encoding_text = values.getString('r') orelse "bin";
             const encoding = RecordEncode.parse(encoding_text) catch {
-                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "recordencode",
+                            .value = encoding_text,
+                        },
+                    };
+                }
                 return RecordReasmError.Parse;
             };
             const dlt: ?nz_net.pkt.reasm.Dlt = switch (dlt_kind) {
@@ -105,7 +119,15 @@ fn reasmRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, options.source_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{options.source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = options.source_path,
+                    },
+                };
+            }
             return RecordReasmError.Record;
         },
     };
@@ -114,7 +136,15 @@ fn reasmRecord(
     var writer = RecordWriter.open(ctx.io, ctx.allocator, options.destination_path, options.encoding, false) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open output record: {s}", .{options.destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "output record",
+                        .path = options.destination_path,
+                    },
+                };
+            }
             return RecordReasmError.Record;
         },
     };
@@ -148,7 +178,14 @@ fn reasmRecord(
         nz_net.pkt.reasm.reorderTcpPackets(ctx.allocator, options.dlt.?, slots.items) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot reorder TCP packets", .{});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .reorder,
+                            .subject = "TCP packets",
+                        },
+                    };
+                }
                 return RecordReasmError.Reasm;
             },
         };
@@ -183,7 +220,15 @@ fn nextPacket(
     return reader.next() catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot read input record: {s}", .{source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .read,
+                        .subject = "input record",
+                        .path = source_path,
+                    },
+                };
+            }
             return RecordReasmError.Record;
         },
     };
@@ -218,7 +263,15 @@ fn writePacket(
     writer.write(packet) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot write output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .write,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordReasmError.Record;
         },
     };
@@ -406,10 +459,11 @@ test "t018_tcpreord_orders_seq" {
 test "t018_invalid_dlt_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordReasmError.Parse,
         runRecordReasm(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-t", "bogus" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "bogus") != null);
 }

@@ -27,7 +27,7 @@ pub const RecordSliceError = error{
 /// 默认入口。
 pub fn runRecordSlice(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) RecordSliceError![]u8 {
     const schema = tool_schemas.tool19Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordSliceError.Parse,
     };
@@ -38,7 +38,14 @@ pub fn runRecordSlice(ctx: *RunCtx, tool_arguments: []const []const u8, failure:
             const destination_path = values.getString('F').?;
             const encoding_text = values.getString('r') orelse "bin";
             const encoding = RecordEncode.parse(encoding_text) catch {
-                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "recordencode",
+                            .value = encoding_text,
+                        },
+                    };
+                }
                 return RecordSliceError.Parse;
             };
 
@@ -47,7 +54,14 @@ pub fn runRecordSlice(ctx: *RunCtx, tool_arguments: []const []const u8, failure:
             if (start == 0) start = 1;
             if (end == 0) end = std.math.maxInt(u32);
             if (start > end) {
-                if (failure) |f| f.setText("invalid packet range: start > end", .{});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_state = .{
+                            .subject = "invalid packet range:",
+                            .detail = "start > end",
+                        },
+                    };
+                }
                 return RecordSliceError.Parse;
             }
 
@@ -69,7 +83,15 @@ fn sliceRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, source_path, null) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = source_path,
+                    },
+                };
+            }
             return RecordSliceError.Record;
         },
     };
@@ -78,7 +100,15 @@ fn sliceRecord(
     var writer = RecordWriter.open(ctx.io, ctx.allocator, destination_path, encoding, false) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordSliceError.Record;
         },
     };
@@ -89,7 +119,15 @@ fn sliceRecord(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read input record: {s}", .{source_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "input record",
+                            .path = source_path,
+                        },
+                    };
+                }
                 return RecordSliceError.Record;
             },
         } orelse break;
@@ -98,14 +136,22 @@ fn sliceRecord(
             writer.write(packet) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
-                    if (failure) |f| f.setText("cannot write output record: {s}", .{destination_path});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .write,
+                                .subject = "output record",
+                                .path = destination_path,
+                            },
+                        };
+                    }
                     return RecordSliceError.Record;
                 },
             };
         }
         packet_number = std.math.add(u32, packet_number, 1) catch {
             // `RecordReader` 的 64 MiB 上限保证不会到达 u32 包号上限；仍按溢出失败。
-            if (failure) |f| f.setText("packet number overflow", .{});
+            if (failure) |f| f.* = .{ .overflow = "packet number" };
             return RecordSliceError.Record;
         };
     }
@@ -226,12 +272,13 @@ test "t019_end_zero_to_eof" {
 test "t019_start_gt_end_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordSliceError.Parse,
         runRecordSlice(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-s", "5", "-e", "2" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "start > end") != null);
+    const range_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, range_message, "start > end") != null);
 }
 
 // 输出编码参数可映射到工具 12 的枚举并写出可读文本。
@@ -255,10 +302,11 @@ test "t019_recordencode_mixed_wrap" {
 test "t019_invalid_recordencode_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordSliceError.Parse,
         runRecordSlice(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-r", "bogus" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+    const encoding_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, encoding_message, "bogus") != null);
 }

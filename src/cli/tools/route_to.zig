@@ -145,7 +145,7 @@ pub fn runRouteToWith(
     failure: ?*Fail,
 ) RouteToError![]u8 {
     const schema = tool_schemas.tool6Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RouteToError.Parse,
     };
@@ -154,7 +154,11 @@ pub fn runRouteToWith(
         .parsed => |*values| {
             const ip_text = values.getString('q').?;
             const destination = IpAddress.parse(ip_text) catch {
-                if (failure) |f| f.setText("invalid ip: {s}", .{ip_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{ .field = "ip", .value = ip_text },
+                    };
+                }
                 return RouteToError.Parse;
             };
             const flags = DisplayFlags.fromParsed(values).effective();
@@ -319,11 +323,12 @@ test "t006_unresolved_when_no_route" {
 test "t006_invalid_ip_fails_with_context" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const b = backend();
     const result = runRouteToWith(&t.ctx, &.{ "-q", "not-an-ip" }, &b, &failure);
     try std.testing.expectError(RouteToError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "not-an-ip") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "not-an-ip") != null);
 }
 
 // 本机路由对齐 `ROUTELOCALDEV`：只报设备（原版同款）

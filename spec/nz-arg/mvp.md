@@ -25,8 +25,9 @@
 
 ## Zig 形状
 
-- `ArgSpec` / `ArgSchema` / `ParseMode` / `ParsedArgs` / `ParseOutcome` / `ParseError`
-- `parse(allocator, io, schema, args, mode, failure) !ParseOutcome`（`args` **不含**程序名；文案走 `?*ParseFailure`）
+- `ArgSpec` / `ArgSchema` / `ParseMode` / `ParsedArgs` / `ParseOutcome`
+- `ParseError` error set 负责控制流；`ParseFailure` 是 `union(enum)`，按变体携带 token/option/raw 等结构化负载
+- `parse(allocator, io, schema, args, mode, failure) ParseError!ParseOutcome`（`args` **不含**程序名；诊断写入 `?*ParseFailure`，按负载延迟渲染）
 - MVP `value_kind`：`boolean`、`string`、`uint32`
 
 详见 [`doc/nz-arg/design.md`](../../doc/nz-arg/design.md)。
@@ -60,6 +61,8 @@
 - [x] `argfile_loads_and_merges`
 - [x] `argfile_quoted_tokens`
 - [x] `kbd_not_supported_errors`
+- [x] `parse_failure_keeps_structured_payload` — 错误标签与字段负载同时保留
+- [x] `parse_failure_render_is_not_truncated` — 700 字节 token 完整延迟渲染
 - [x] `registry_bool_triple_parses` — 见 `spec/netwox/registry.md`
 - [x] `registry_help_and_help2_flags_exist` — 同上
 
@@ -69,7 +72,7 @@
 
 ## 依赖
 
-- 可选：`thiserror`（与 `nz-net` 同 workspace 依赖，已批准用于错误类型）
+- 无第三方依赖
 - 无其它 nz crate
 
 ## 约束交叉引用

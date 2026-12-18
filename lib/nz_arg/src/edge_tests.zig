@@ -25,19 +25,21 @@ test "parse_bare_signs_and_clusters" {
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    var failure = nz_arg.ParseFailure{};
+    var failure: nz_arg.ParseFailure = .out_of_memory;
     const dash = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"-"}, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.BareSign, dash);
-    try std.testing.expectEqualStrings("option '-' is not recognized", failure.message());
+    const dash_text = try failure.renderAlloc(allocator);
+    try std.testing.expectEqualStrings("option '-' is not recognized", dash_text);
 
     const plus = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"+"}, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.BareSign, plus);
 
     const cluster = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"-as"}, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.NonBooleanInCluster, cluster);
+    const cluster_text = try failure.renderAlloc(allocator);
     try std.testing.expectEqualStrings(
         "option 's' is not boolean (in '-as')",
-        failure.message(),
+        cluster_text,
     );
 
     const plus_cluster = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"+as"}, .cli, &failure);
@@ -53,12 +55,13 @@ test "parse_unexpected_more_and_missing_paths" {
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    var failure = nz_arg.ParseFailure{};
+    var failure: nz_arg.ParseFailure = .out_of_memory;
     const extra = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"extra"}, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.UnexpectedPositional, extra);
+    const extra_text = try failure.renderAlloc(allocator);
     try std.testing.expectEqualStrings(
         "unexpected positional argument: extra",
-        failure.message(),
+        extra_text,
     );
 
     const no_path = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{"--argfile"}, .cli, &failure);
@@ -100,12 +103,13 @@ test "parse_invalid_values_and_defaults" {
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    var failure = nz_arg.ParseFailure{};
+    var failure: nz_arg.ParseFailure = .out_of_memory;
     const bad = nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{ "-u", "nope" }, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.InvalidValue, bad);
+    const bad_text = try failure.renderAlloc(allocator);
     try std.testing.expectEqualStrings(
         "option '-u|--uint' could not parse value 'nope'",
-        failure.message(),
+        bad_text,
     );
 
     const outcome = try nz_arg.parse(allocator, threaded.io(), &schema, &[_][]const u8{}, .cli, null);
@@ -231,31 +235,85 @@ test "formupdate_skips_required_check" {
 }
 
 test "error_display_smoke" {
-    var failure = nz_arg.ParseFailure{};
-    try std.testing.expectEqual(nz_arg.ParseError.InvalidSchema, nz_arg.error_mod.fail(&failure, .invalid_schema, "{s}", .{"x"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.UnknownOption, nz_arg.error_mod.fail(&failure, .unknown_option, "unknown option: {s}", .{"--z"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.AmbiguousPrefix, nz_arg.error_mod.fail(&failure, .ambiguous_prefix, "ambiguous long option prefix '{s}' matches --{s} and --{s}", .{ "d", "device", "devil" }));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.MissingValue, nz_arg.error_mod.fail(&failure, .missing_value, "option '{s}' requires a value", .{"--n"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.InvalidValue, nz_arg.error_mod.fail(&failure, .invalid_value, "option '{s}' could not parse value '{s}'", .{ "-u", "x" }));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.MissingRequired, nz_arg.error_mod.fail(&failure, .missing_required, "required option '-{c}|--{s}' is missing", .{ 's', "server" }));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.UnexpectedPositional, nz_arg.error_mod.fail(&failure, .unexpected_positional, "unexpected positional argument: {s}", .{"a"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.ArgFileMissingPath, nz_arg.error_mod.fail(&failure, .argfile_missing_path, "option '--argfile' must be followed by a filename", .{}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.ArgFileIo, nz_arg.error_mod.fail(&failure, .argfile_io, "failed to read argfile '{s}': {s}", .{ "p", "m" }));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.ArgFileTokenize, nz_arg.error_mod.fail(&failure, .argfile_tokenize, "failed to tokenize argfile content: {s}", .{"t"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.InteractiveNotSupported, nz_arg.error_mod.fail(&failure, .interactive_not_supported, "interactive --kbd is not supported in nz-arg MVP", .{}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.BareSign, nz_arg.error_mod.fail(&failure, .bare_sign, "option '{s}' is not recognized", .{"-"}));
-    try std.testing.expect(failure.message().len > 0);
-    try std.testing.expectEqual(nz_arg.ParseError.NonBooleanInCluster, nz_arg.error_mod.fail(&failure, .non_boolean_in_cluster, "option '{c}' is not boolean (in '{s}')", .{ 's', "-as" }));
-    try std.testing.expect(failure.message().len > 0);
+    const allocator = std.testing.allocator;
+    var failure: nz_arg.ParseFailure = .out_of_memory;
+    const cases = [_]struct {
+        value: nz_arg.ParseFailure,
+        error_code: nz_arg.ParseError,
+    }{
+        .{
+            .value = .{ .invalid_schema = .{ .duplicate_key = 'a' } },
+            .error_code = nz_arg.ParseError.InvalidSchema,
+        },
+        .{
+            .value = .{ .unknown_option = .{ .long_name = "z" } },
+            .error_code = nz_arg.ParseError.UnknownOption,
+        },
+        .{
+            .value = .{
+                .ambiguous_prefix = .{
+                    .prefix = "d",
+                    .first = "device",
+                    .second = "devil",
+                },
+            },
+            .error_code = nz_arg.ParseError.AmbiguousPrefix,
+        },
+        .{
+            .value = .{ .missing_value = .{ .token = "--n" } },
+            .error_code = nz_arg.ParseError.MissingValue,
+        },
+        .{
+            .value = .{
+                .invalid_value = .{
+                    .option = .{ .key = 'u', .long_name = "uint" },
+                    .raw = "x",
+                },
+            },
+            .error_code = nz_arg.ParseError.InvalidValue,
+        },
+        .{
+            .value = .{
+                .missing_required = .{ .key = 's', .long_name = "server" },
+            },
+            .error_code = nz_arg.ParseError.MissingRequired,
+        },
+        .{
+            .value = .{ .unexpected_positional = "a" },
+            .error_code = nz_arg.ParseError.UnexpectedPositional,
+        },
+        .{
+            .value = .argfile_missing_path,
+            .error_code = nz_arg.ParseError.ArgFileMissingPath,
+        },
+        .{
+            .value = .{ .argfile_io = .{ .path = "p" } },
+            .error_code = nz_arg.ParseError.ArgFileIo,
+        },
+        .{
+            .value = .{ .argfile_tokenize = .unclosed_quote },
+            .error_code = nz_arg.ParseError.ArgFileTokenize,
+        },
+        .{
+            .value = .interactive_not_supported,
+            .error_code = nz_arg.ParseError.InteractiveNotSupported,
+        },
+        .{
+            .value = .{ .bare_sign = "-" },
+            .error_code = nz_arg.ParseError.BareSign,
+        },
+        .{
+            .value = .{ .non_boolean_in_cluster = .{ .key = 's', .token = "-as" } },
+            .error_code = nz_arg.ParseError.NonBooleanInCluster,
+        },
+    };
+    for (cases) |case| {
+        try std.testing.expectEqual(
+            case.error_code,
+            nz_arg.error_mod.fail(&failure, case.value),
+        );
+        const text = try failure.renderAlloc(allocator);
+        defer allocator.free(text);
+        try std.testing.expect(text.len > 0);
+    }
 }

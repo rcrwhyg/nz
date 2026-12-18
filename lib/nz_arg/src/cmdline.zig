@@ -57,7 +57,9 @@ pub fn tokenize(
     }
 
     if (in_double or in_single) {
-        return fail(failure, .argfile_tokenize, "failed to tokenize argfile content: {s}", .{"unclosed quote"});
+        return fail(failure, .{
+            .argfile_tokenize = .unclosed_quote,
+        });
     }
     if (current.items.len > 0) {
         try tokens.append(allocator, try current.toOwnedSlice(allocator));
@@ -74,7 +76,9 @@ fn pushEscaped(
 ) error_mod.ParseError!void {
     index.* += 1;
     if (index.* >= input.len) {
-        return fail(failure, .argfile_tokenize, "failed to tokenize argfile content: {s}", .{"trailing backslash"});
+        return fail(failure, .{
+            .argfile_tokenize = .trailing_backslash,
+        });
     }
     try current.append(allocator, input[index.*]);
 }

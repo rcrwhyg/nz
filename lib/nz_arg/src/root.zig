@@ -16,8 +16,16 @@ pub const argfile = @import("argfile.zig");
 pub const parse_mod = @import("parse.zig");
 
 pub const ParseError = error_mod.ParseError;
-pub const ParseErrorKind = error_mod.ParseErrorKind;
 pub const ParseFailure = error_mod.ParseFailure;
+pub const OptionRef = error_mod.OptionRef;
+pub const SchemaIssue = error_mod.SchemaIssue;
+pub const UnknownOption = error_mod.UnknownOption;
+pub const AmbiguousPrefix = error_mod.AmbiguousPrefix;
+pub const MissingValue = error_mod.MissingValue;
+pub const InvalidValue = error_mod.InvalidValue;
+pub const NonBooleanInCluster = error_mod.NonBooleanInCluster;
+pub const TokenizeIssue = error_mod.TokenizeIssue;
+pub const ArgFileIo = error_mod.ArgFileIo;
 pub const ArgClass = schema.ArgClass;
 pub const ValueKind = schema.ValueKind;
 pub const ArgSpec = schema.ArgSpec;

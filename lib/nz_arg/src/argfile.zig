@@ -19,7 +19,7 @@ pub fn loadArgfileTokens(
     failure: ?*ParseFailure,
 ) error_mod.ParseError![][]const u8 {
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 20)) catch {
-        return fail(failure, .argfile_io, "failed to read argfile '{s}'", .{path});
+        return fail(failure, .{ .argfile_io = .{ .path = path } });
     };
     defer allocator.free(text);
 

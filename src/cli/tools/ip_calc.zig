@@ -67,7 +67,7 @@ pub fn runIpCalcWith(
     failure: ?*Fail,
 ) IpCalcError![]u8 {
     const schema = tool_schemas.tool24Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -87,7 +87,14 @@ pub fn runIpCalcWith(
                 ctx.allocator,
                 ips_text,
             ) catch {
-                if (failure) |f| f.setText("invalid ips: {s}", .{ips_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "ips",
+                            .value = ips_text,
+                        },
+                    };
+                }
                 return IpCalcError.Parse;
             };
             defer address_set.deinit(ctx.allocator);
@@ -409,8 +416,9 @@ test "t024_hnrange_uses_resolver_and_falls_back" {
 test "t024_invalid_ips_fails_with_context" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runIpCalc(&t.ctx, &.{ "-i", "not-an-ip" }, &failure);
     try std.testing.expectError(IpCalcError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "not-an-ip") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "not-an-ip") != null);
 }

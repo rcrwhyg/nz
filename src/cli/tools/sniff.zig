@@ -165,7 +165,7 @@ pub fn runSniffWith(
     failure: ?*Fail,
 ) SniffToolError![]u8 {
     const schema = tool_schemas.tool7Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return SniffToolError.Parse,
     };
@@ -180,15 +180,29 @@ pub fn runSniffWith(
 
             var channel = channel_factory.open(options.device, options.filter) catch |e| switch (e) {
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("sniff not supported on this platform", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .unsupported = .{
+                                .subject = "sniff",
+                                .platform = true,
+                            },
+                        };
+                    }
                     return error.NotImplemented;
                 },
                 error.InvalidParameter => {
-                    if (failure) |f| f.setText("invalid filter", .{});
+                    if (failure) |f| f.* = .{ .invalid_argument = "filter" };
                     return error.Parse;
                 },
                 else => {
-                    if (failure) |f| f.setText("cannot open sniff channel", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .open,
+                                .subject = "sniff channel",
+                            },
+                        };
+                    }
                     return error.Channel;
                 },
             };
@@ -205,15 +219,30 @@ fn parseOptions(values: *const nz_arg.ParsedArgs, failure: ?*Fail) SniffToolErro
     const data_text = values.getString('D').?;
     const record_text = values.getString('R').?;
     const hdr_encode = EncodeFormat.parse(hdr_text) catch {
-        if (failure) |f| f.setText("invalid -H encode: {s}", .{hdr_text});
+        if (failure) |f| {
+            f.* = .{
+                .invalid_value = .{ .field = "-H encode", .value = hdr_text },
+            };
+        }
         return error.Parse;
     };
     const data_encode = EncodeFormat.parse(data_text) catch {
-        if (failure) |f| f.setText("invalid -D encode: {s}", .{data_text});
+        if (failure) |f| {
+            f.* = .{
+                .invalid_value = .{ .field = "-D encode", .value = data_text },
+            };
+        }
         return error.Parse;
     };
     const record_encode = RecordEncode.parse(record_text) catch {
-        if (failure) |f| f.setText("invalid -R recordencode: {s}", .{record_text});
+        if (failure) |f| {
+            f.* = .{
+                .invalid_value = .{
+                    .field = "-R recordencode",
+                    .value = record_text,
+                },
+            };
+        }
         return error.Parse;
     };
     return .{
@@ -241,7 +270,7 @@ fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
 }
 
 fn notImplemented(failure: ?*Fail, what: []const u8) SniffToolError {
-    if (failure) |f| f.setText("{s} not implemented yet", .{what});
+    if (failure) |f| f.* = .{ .not_implemented = what };
     return error.NotImplemented;
 }
 
@@ -264,12 +293,27 @@ fn runLoop(
     if (options.outfile != null) {
         if (uses_split) {
             split.openNext(ctx, options.split_age) catch {
-                if (failure) |f| f.setText("cannot open split record file", .{});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .open,
+                            .subject = "split record file",
+                        },
+                    };
+                }
                 return SniffToolError.Record;
             };
         } else {
             record = RecordWriter.open(ctx.io, ctx.allocator, options.outfile.?, options.record_encode, false) catch {
-                if (failure) |f| f.setText("cannot open record file: {s}", .{options.outfile.?});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .open,
+                            .subject = "record file",
+                            .path = options.outfile.?,
+                        },
+                    };
+                }
                 return SniffToolError.Record;
             };
         }
@@ -303,16 +347,37 @@ fn runLoop(
         if (options.outfile != null) {
             if (uses_split) {
                 split.maybeSplit(ctx, options.split_size, options.split_age, packet.len) catch {
-                    if (failure) |f| f.setText("cannot split record file", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .split,
+                                .subject = "record file",
+                            },
+                        };
+                    }
                     return SniffToolError.Record;
                 };
                 split.writer.?.write(packet) catch {
-                    if (failure) |f| f.setText("cannot write record", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .write,
+                                .subject = "record",
+                            },
+                        };
+                    }
                     return SniffToolError.Record;
                 };
             } else {
                 record.?.write(packet) catch {
-                    if (failure) |f| f.setText("cannot write record", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .write,
+                                .subject = "record",
+                            },
+                        };
+                    }
                     return SniffToolError.Record;
                 };
             }
@@ -528,12 +593,13 @@ test "t007_deferred_flags_rejected" {
     defer t.deinit();
     var factory = FakeChannelFactory{ .frames = &.{} };
     var keys = FakeKeySource{ .events = &.{} };
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         error.NotImplemented,
         runSniffWith(&t.ctx, &.{"-r"}, &factory, &keys, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "rawip") != null);
+    const rawip_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, rawip_message, "rawip") != null);
 }
 
 // 非法编码报参数错误
@@ -542,10 +608,11 @@ test "t007_invalid_encode_fails" {
     defer t.deinit();
     var factory = FakeChannelFactory{ .frames = &.{} };
     var keys = FakeKeySource{ .events = &.{} };
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         SniffToolError.Parse,
         runSniffWith(&t.ctx, &.{ "-H", "nope" }, &factory, &keys, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "nope") != null);
+    const encode_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, encode_message, "nope") != null);
 }

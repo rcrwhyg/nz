@@ -2,8 +2,8 @@
 //!
 //! 对照 `netwib-src/src/netwib/err.h` 的**分区语义**（数据/参数/逻辑/系统/用户），
 //! 不把 C 数值表当作稳定 ABI。工具 0 `--error` 打印本模块类型的可读文本。
-//! Zig 错误值不带负载：需要动态原因（如「odd hex digit count」）的调用点在
-//! 捕获处自行输出上下文，本模块只保证分区与可读文本可映射。
+//! Zig error set 负责控制流标签；需要动态原因时由调用方使用 `union(enum)`
+//! 诊断负载（如 `nz_arg.ParseFailure` / CLI `Fail`），不把负载塞进 error set。
 
 const std = @import("std");
 

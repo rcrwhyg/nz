@@ -44,7 +44,7 @@ pub fn runSniffEthWith(
     failure: ?*Fail,
 ) SniffEthError![]u8 {
     const schema = tool_schemas.tool9Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return SniffEthError.Parse,
     };
@@ -55,15 +55,29 @@ pub fn runSniffEthWith(
             const filter = optionalNonEmpty(values.getString('f'));
             var channel = channel_factory.open(device, filter) catch |e| switch (e) {
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("sniff not supported on this platform", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .unsupported = .{
+                                .subject = "sniff",
+                                .platform = true,
+                            },
+                        };
+                    }
                     return error.NotImplemented;
                 },
                 error.InvalidParameter => {
-                    if (failure) |f| f.setText("invalid filter", .{});
+                    if (failure) |f| f.* = .{ .invalid_argument = "filter" };
                     return error.Parse;
                 },
                 else => {
-                    if (failure) |f| f.setText("cannot open sniff channel", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .open,
+                                .subject = "sniff channel",
+                            },
+                        };
+                    }
                     return error.Channel;
                 },
             };

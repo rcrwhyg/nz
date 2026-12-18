@@ -24,7 +24,7 @@ pub const DebugInfoError = error{
 /// 运行工具 2（无业务参数；帮助文本也作为成功返回）。
 pub fn runDebugInfo(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) DebugInfoError![]u8 {
     const schema = tool_schemas.tool2Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return DebugInfoError.Parse,
     };

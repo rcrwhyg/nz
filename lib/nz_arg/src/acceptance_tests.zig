@@ -108,12 +108,13 @@ test "long_name_ambiguous_prefix_errors" {
     defer threaded.deinit();
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    var failure = nz_arg.ParseFailure{};
+    var failure: nz_arg.ParseFailure = .out_of_memory;
     const result = nz_arg.parse(arena.allocator(), threaded.io(), &schema, &[_][]const u8{"--de"}, .cli, &failure);
     try std.testing.expectError(nz_arg.ParseError.AmbiguousPrefix, result);
+    const failure_text = try failure.renderAlloc(arena.allocator());
     try std.testing.expectEqualStrings(
         "ambiguous long option prefix 'de' matches --device and --devil",
-        failure.message(),
+        failure_text,
     );
 }
 
@@ -175,7 +176,7 @@ test "required_missing_errors" {
     defer threaded.deinit();
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    var failure = nz_arg.ParseFailure{};
+    var failure: nz_arg.ParseFailure = .out_of_memory;
     const result = nz_arg.parse(
         arena.allocator(),
         threaded.io(),
@@ -185,9 +186,10 @@ test "required_missing_errors" {
         &failure,
     );
     try std.testing.expectError(nz_arg.ParseError.MissingRequired, result);
+    const failure_text = try failure.renderAlloc(arena.allocator());
     try std.testing.expectEqualStrings(
         "required option '-s|--server' is missing",
-        failure.message(),
+        failure_text,
     );
 }
 

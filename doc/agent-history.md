@@ -32,6 +32,9 @@
 12. **工具 25 落地**：`dir-secure` 检查目标与绝对路径祖先链的公开可写位，Windows 确认存在后视为安全；所有者/组信任缺口写入 spec；capability ledger 更新为 29/186。
 13. **工具 26 落地**：`dat.encode` 补齐 `base64_wrap` 54 字节分块；`file-dump` 完成默认十六进制/ASCII dump、Base64 与其他 encode 的文件输出；capability ledger 更新为 30/186。
 14. **工具 27 落地**：`file-md5` 复用 `dat.hashFile(.md5)` 顺序流式计算并输出小写十六进制；capability ledger 更新为 31/186。
+15. **错误模型改造**：`ParseError`/`err.Error` 继续作为 error set 控制流，
+    `nz_arg.ParseFailure` 与 CLI `Fail` 改为带类型化负载的 `union(enum)`；
+    移除固定 512 字节错误缓冲与 `ParseErrorKind` 重复状态，文案改为按负载延迟渲染。
 
 ## 当前闸与状态
 

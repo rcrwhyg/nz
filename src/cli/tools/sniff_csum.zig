@@ -46,7 +46,7 @@ pub fn runSniffCsumWith(
     failure: ?*Fail,
 ) SniffCsumError![]u8 {
     const schema = tool_schemas.tool11Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return SniffCsumError.Parse,
     };
@@ -59,15 +59,29 @@ pub fn runSniffCsumWith(
             const filter = optionalNonEmpty(values.getString('f'));
             var channel = channel_factory.open(device, filter) catch |e| switch (e) {
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("sniff not supported on this platform", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .unsupported = .{
+                                .subject = "sniff",
+                                .platform = true,
+                            },
+                        };
+                    }
                     return error.NotImplemented;
                 },
                 error.InvalidParameter => {
-                    if (failure) |f| f.setText("invalid filter", .{});
+                    if (failure) |f| f.* = .{ .invalid_argument = "filter" };
                     return error.Parse;
                 },
                 else => {
-                    if (failure) |f| f.setText("cannot open sniff channel", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .open,
+                                .subject = "sniff channel",
+                            },
+                        };
+                    }
                     return error.Channel;
                 },
             };
@@ -321,7 +335,7 @@ fn writeResult(
 }
 
 fn notImplemented(failure: ?*Fail, what: []const u8) SniffCsumError {
-    if (failure) |f| f.setText("{s} not implemented yet", .{what});
+    if (failure) |f| f.* = .{ .not_implemented = what };
     return error.NotImplemented;
 }
 
@@ -444,12 +458,13 @@ test "t011_rawip_rejected" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var factory = sniff_common.FakeChannelFactory{ .frames = &.{} };
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         error.NotImplemented,
         runSniffCsumWith(&t.ctx, &.{"-r"}, &factory, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "rawip") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "rawip") != null);
 }
 
 fn ipv6PseudoHeader(

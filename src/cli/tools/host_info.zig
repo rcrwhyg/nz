@@ -120,7 +120,7 @@ pub fn runHostInfoWith(
     failure: ?*Fail,
 ) HostInfoError![]u8 {
     const schema = tool_schemas.tool3Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return HostInfoError.Parse,
     };
@@ -261,11 +261,11 @@ test "t003_help_parses" {
 test "t003_missing_query_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const wrap = sampleResolver();
     const result = runHostInfoWith(&t.ctx, &.{}, &wrap.r, &failure);
     try std.testing.expectError(HostInfoError.Parse, result);
-    const text = failure.message();
+    const text = try failure.renderAlloc(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, text, "query") != null or
         std.mem.indexOf(u8, text, "required") != null or
         std.mem.indexOf(u8, text, "missing") != null);

@@ -21,7 +21,11 @@
 
 ## Zig 形状
 
-`nz-net` 内 `Error` + `Result`。用枚举表达分区与常见变体（数据结束、参数非法、未实现），`Display` 给人类可读串。派生使用已批准的 `thiserror`。禁止 `netwib_*` 符号。
+`nz-net` 的 `Error` 保持 Zig error set，承担 `try`/`catch` 控制流与
+`ErrorPartition` / `describe` 映射。需要动态字段的诊断使用 `union(enum)` 负载：
+`nz_arg.ParseFailure` 与 CLI `Fail` 各自定义结构化变体，并按负载延迟渲染文案。
+`union(enum)` 不是 error set，不替代 `Error!T`；两层组合分别解决控制流与负载。
+禁止 `netwib_*` 符号与第三方错误框架。
 
 ## 非目标
 
@@ -30,9 +34,11 @@
 
 ## 验收
 
-- [ ] `error_ok_is_success`：成功路径不是错误
-- [ ] `error_kinds_display`：至少覆盖数据结束、参数非法、未实现三类，文本非空
-- [ ] `error_user_range_reserved`：自定义错误可放在「用户」分区语义下，不与库变体冲突
+- [x] `error_ok_is_success`：成功路径不是错误
+- [x] `error_kinds_display`：至少覆盖数据结束、参数非法、未实现三类，文本非空
+- [x] `error_user_range_reserved`：自定义错误可放在「用户」分区语义下，不与库变体冲突
+- [x] `fail_render_structured_variants`：CLI tagged union 按负载渲染无缓冲文案
+- [x] `parseArgs_wraps_structured_parse_failure`：解析错误完整装入 CLI 负载
 
 ## 覆盖率
 

@@ -60,12 +60,21 @@ pub fn runRecordSpoof(
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
             if (options.dlt_kind == .raw) {
-                if (failure) |f| f.setText("raw IP spoof path is not implemented yet", .{});
+                if (failure) |f| {
+                    f.* = .{ .not_implemented = "raw IP spoof path is" };
+                }
                 return RecordSpoofError.NotImplemented;
             }
             if (options.dlt_kind != .ether) {
                 if (failure) |f| {
-                    f.setText("record dlt {s} must match spoof dlt (ether)", .{options.dlt_text});
+                    f.* = .{
+                        .mismatch = .{
+                            .left_label = "record dlt",
+                            .left_value = options.dlt_text,
+                            .right_label = "spoof dlt",
+                            .right_value = "ether",
+                        },
+                    };
                 }
                 return RecordSpoofError.InvalidDlt;
             }
@@ -74,7 +83,14 @@ pub fn runRecordSpoof(
                 break :blk sniff_common.defaultDevice(ctx) catch |e| switch (e) {
                     error.OutOfMemory => return error.OutOfMemory,
                     else => {
-                        if (failure) |f| f.setText("cannot select spoof device", .{});
+                        if (failure) |f| {
+                            f.* = .{
+                                .io_failure = .{
+                                    .operation = .select,
+                                    .subject = "spoof device",
+                                },
+                            };
+                        }
                         return RecordSpoofError.Channel;
                     },
                 };
@@ -82,11 +98,26 @@ pub fn runRecordSpoof(
             var channel = nz_net.net.spoof.LinkSpoof.open(ctx.io, device_name) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    if (failure) |f| f.setText("link spoof is not supported on this platform", .{});
+                    if (failure) |f| {
+                        f.* = .{
+                            .unsupported = .{
+                                .subject = "link spoof is",
+                                .platform = true,
+                            },
+                        };
+                    }
                     return RecordSpoofError.NotImplemented;
                 },
                 else => {
-                    if (failure) |f| f.setText("cannot open spoof channel on {s}", .{device_name});
+                    if (failure) |f| {
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .open,
+                                .subject = "spoof channel",
+                                .path = device_name,
+                            },
+                        };
+                    }
                     return RecordSpoofError.Channel;
                 },
             };
@@ -122,7 +153,7 @@ fn parseOptions(
     failure: ?*Fail,
 ) RecordSpoofError!ParseOutcome {
     const schema = tool_schemas.tool14Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordSpoofError.Parse,
     };
@@ -131,7 +162,11 @@ fn parseOptions(
         .parsed => |*values| {
             const dlt_text = values.getString('t') orelse "ether";
             const dlt_kind = dlt_compat.parse(dlt_text) orelse {
-                if (failure) |f| f.setText("invalid dlt: {s}", .{dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{ .field = "dlt", .value = dlt_text },
+                    };
+                }
                 return RecordSpoofError.Parse;
             };
             const device_raw = values.getString('d') orelse "";
@@ -162,10 +197,14 @@ fn runWithOptions(
     };
     if (channel.dlt() != requested_dlt) {
         if (failure) |f| {
-            f.setText("record dlt {s} must match spoof dlt ({s})", .{
-                options.dlt_text,
-                channel.dlt().asText(),
-            });
+            f.* = .{
+                .mismatch = .{
+                    .left_label = "record dlt",
+                    .left_value = options.dlt_text,
+                    .right_label = "spoof dlt",
+                    .right_value = channel.dlt().asText(),
+                },
+            };
         }
         return RecordSpoofError.InvalidDlt;
     }
@@ -173,7 +212,15 @@ fn runWithOptions(
     var reader = RecordReader.open(ctx.io, ctx.allocator, options.file_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{options.file_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = options.file_path,
+                    },
+                };
+            }
             return RecordSpoofError.Record;
         },
     };
@@ -184,7 +231,15 @@ fn runWithOptions(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read input record: {s}", .{options.file_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "input record",
+                            .path = options.file_path,
+                        },
+                    };
+                }
                 return RecordSpoofError.Record;
             },
         } orelse break;
@@ -194,18 +249,32 @@ fn runWithOptions(
             error.WriteFailed => return RecordSpoofError.Output,
         };
         if (options.keypress) keys.wait() catch {
-            if (failure) |f| f.setText("cannot read keypress", .{});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .read,
+                        .subject = "keypress",
+                    },
+                };
+            }
             return RecordSpoofError.Input;
         };
         channel.send(packet) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot send packet", .{});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .send,
+                            .subject = "packet",
+                        },
+                    };
+                }
                 return RecordSpoofError.Channel;
             },
         };
         packet_number = std.math.add(u32, packet_number, 1) catch {
-            if (failure) |f| f.setText("packet number overflow", .{});
+            if (failure) |f| f.* = .{ .overflow = "packet number" };
             return RecordSpoofError.Record;
         };
     }
@@ -331,12 +400,13 @@ test "t014_dlt_mismatch_fails" {
     defer channel.deinit();
     channel.dlt_type = .raw;
     var keys = FakeKeys{};
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordSpoofError.InvalidDlt,
         runRecordSpoofWith(&t.ctx, &.{ "-f", "unused" }, &channel, &keys, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "must match") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "must match") != null);
 }
 
 // spec `t014_keypress_waits`

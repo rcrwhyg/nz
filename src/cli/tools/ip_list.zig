@@ -22,7 +22,7 @@ pub const IpListError = error{
 /// 默认入口。
 pub fn runIpList(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) IpListError![]u8 {
     const schema = tool_schemas.tool213Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return IpListError.Parse,
     };
@@ -31,7 +31,14 @@ pub fn runIpList(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fa
         .parsed => |*values| {
             const ips_text = values.getString('i').?;
             var address_set = nz_net.net.ip_set.IpAddressSet.parse(ctx.allocator, ips_text) catch {
-                if (failure) |f| f.setText("invalid ips: {s}", .{ips_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "ips",
+                            .value = ips_text,
+                        },
+                    };
+                }
                 return IpListError.Parse;
             };
             defer address_set.deinit(ctx.allocator);
@@ -86,10 +93,11 @@ test "t213_help_parses" {
 test "t213_missing_ips_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runIpList(&t.ctx, &.{}, &failure);
     try std.testing.expectError(IpListError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "ips") != null);
+    const missing_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, missing_message, "ips") != null);
 }
 
 // spec `t213_range_lines`：范围逐行输出
@@ -140,8 +148,9 @@ test "t213_sorted_unique" {
 test "t213_invalid_ips_fails_with_context" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runIpList(&t.ctx, &.{ "-i", "not-an-ip" }, &failure);
     try std.testing.expectError(IpListError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "not-an-ip") != null);
+    const invalid_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, invalid_message, "not-an-ip") != null);
 }

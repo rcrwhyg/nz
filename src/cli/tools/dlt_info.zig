@@ -192,7 +192,7 @@ pub fn runDltInfoWith(
     failure: ?*Fail,
 ) DltInfoError![]u8 {
     const schema = tool_schemas.tool13Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return DltInfoError.Parse,
     };

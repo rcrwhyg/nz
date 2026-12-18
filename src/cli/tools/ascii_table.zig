@@ -21,7 +21,7 @@ pub fn runAsciiTable(
     failure: ?*Fail,
 ) AsciiTableError![]u8 {
     const schema = tool_schemas.tool23Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,

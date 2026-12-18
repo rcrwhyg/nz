@@ -41,7 +41,7 @@ pub fn runRecordConvert(
     failure: ?*Fail,
 ) RecordConvertError![]u8 {
     const schema = tool_schemas.tool16Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return RecordConvertError.Parse,
     };
@@ -53,16 +53,37 @@ pub fn runRecordConvert(
             const input_dlt_text = values.getString('t') orelse "ether";
             const output_dlt_text = values.getString('T') orelse "ether";
             const input_kind = dlt_compat.parse(input_dlt_text) orelse {
-                if (failure) |f| f.setText("invalid input-dlt: {s}", .{input_dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "input-dlt",
+                            .value = input_dlt_text,
+                        },
+                    };
+                }
                 return RecordConvertError.Parse;
             };
             const output_kind = dlt_compat.parse(output_dlt_text) orelse {
-                if (failure) |f| f.setText("invalid output-dlt: {s}", .{output_dlt_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "output-dlt",
+                            .value = output_dlt_text,
+                        },
+                    };
+                }
                 return RecordConvertError.Parse;
             };
             const encoding_text = values.getString('r') orelse "bin";
             const encoding = RecordEncode.parse(encoding_text) catch {
-                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "recordencode",
+                            .value = encoding_text,
+                        },
+                    };
+                }
                 return RecordConvertError.Parse;
             };
 
@@ -74,10 +95,12 @@ pub fn runRecordConvert(
                     conversion = .{ .input = .raw, .output = .ether };
                 } else {
                     if (failure) |f| {
-                        f.setText("dlt conversion not implemented: {s} -> {s}", .{
-                            input_dlt_text,
-                            output_dlt_text,
-                        });
+                        f.* = .{
+                            .conversion_not_implemented = .{
+                                .from = input_dlt_text,
+                                .to = output_dlt_text,
+                            },
+                        };
                     }
                     return RecordConvertError.NotImplemented;
                 }
@@ -100,7 +123,15 @@ fn convertRecord(
     var reader = RecordReader.open(ctx.io, ctx.allocator, source_path, .mixed) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open input record: {s}", .{source_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "input record",
+                        .path = source_path,
+                    },
+                };
+            }
             return RecordConvertError.Record;
         },
     };
@@ -109,7 +140,15 @@ fn convertRecord(
     var writer = RecordWriter.open(ctx.io, ctx.allocator, destination_path, encoding, false) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot open output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .open,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordConvertError.Record;
         },
     };
@@ -119,7 +158,15 @@ fn convertRecord(
         const packet = reader.next() catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                if (failure) |f| f.setText("cannot read input record: {s}", .{source_path});
+                if (failure) |f| {
+                    f.* = .{
+                        .io_failure = .{
+                            .operation = .read,
+                            .subject = "input record",
+                            .path = source_path,
+                        },
+                    };
+                }
                 return RecordConvertError.Record;
             },
         } orelse break;
@@ -129,10 +176,12 @@ fn convertRecord(
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
                     if (failure) |f| {
-                        f.setText("cannot convert packet for dlt {s} -> {s}", .{
-                            @tagName(pair.input),
-                            @tagName(pair.output),
-                        });
+                        f.* = .{
+                            .conversion_failed = .{
+                                .from = @tagName(pair.input),
+                                .to = @tagName(pair.output),
+                            },
+                        };
                     }
                     return RecordConvertError.Convert;
                 },
@@ -154,7 +203,15 @@ fn writePacket(
     writer.write(packet) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            if (failure) |f| f.setText("cannot write output record: {s}", .{destination_path});
+            if (failure) |f| {
+                f.* = .{
+                    .io_failure = .{
+                        .operation = .write,
+                        .subject = "output record",
+                        .path = destination_path,
+                    },
+                };
+            }
             return RecordConvertError.Record;
         },
     };
@@ -309,10 +366,11 @@ test "t016_raw_to_ether_fillblank" {
 test "t016_invalid_dlt_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         RecordConvertError.Parse,
         runRecordConvert(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-T", "bogus" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "bogus") != null);
 }

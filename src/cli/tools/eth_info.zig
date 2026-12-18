@@ -80,7 +80,7 @@ pub fn runEthInfoWith(
     failure: ?*Fail,
 ) EthInfoError![]u8 {
     const schema = tool_schemas.tool4Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return EthInfoError.Parse,
     };
@@ -90,7 +90,14 @@ pub fn runEthInfoWith(
             // required 由 schema 在 parse 内校验；未设不可能走到这里。
             const eth_text = values.getString('e').?;
             const ethernet = nz_net.net.ethernet.parseEthernetAddress(eth_text) catch {
-                if (failure) |f| f.setText("invalid ethernet address: {s}", .{eth_text});
+                if (failure) |f| {
+                    f.* = .{
+                        .invalid_value = .{
+                            .field = "ethernet address",
+                            .value = eth_text,
+                        },
+                    };
+                }
                 return EthInfoError.Parse;
             };
             const flags = DisplayFlags.fromParsed(values).effective();
@@ -192,11 +199,11 @@ test "t004_help_parses" {
 test "t004_missing_eth_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const b = backends();
     const result = runEthInfoWith(&t.ctx, &.{}, &b.eth, &b.host, &failure);
     try std.testing.expectError(EthInfoError.Parse, result);
-    const text = failure.message();
+    const text = try failure.renderAlloc(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, text, "eth") != null or
         std.mem.indexOf(u8, text, "required") != null or
         std.mem.indexOf(u8, text, "missing") != null);

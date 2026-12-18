@@ -25,7 +25,7 @@ pub fn runDirSecure(
     failure: ?*Fail,
 ) DirSecureError![]u8 {
     const schema = tool_schemas.tool25Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -49,13 +49,24 @@ pub fn runDirSecure(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotFound => {
                     if (failure) |f| {
-                        f.setText("directory not found: {s}", .{directory});
+                        f.* = .{
+                            .not_found = .{
+                                .subject = "directory",
+                                .path = directory,
+                            },
+                        };
                     }
                     return DirSecureError.Parse;
                 },
                 error.System => {
                     if (failure) |f| {
-                        f.setText("cannot inspect directory: {s}", .{directory});
+                        f.* = .{
+                            .io_failure = .{
+                                .operation = .inspect,
+                                .subject = "directory",
+                                .path = directory,
+                            },
+                        };
                     }
                     return DirSecureError.Parse;
                 },
@@ -253,10 +264,11 @@ test "t025_missing_dir_fails" {
 
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runDirSecure(&t.ctx, &.{ "-d", path }, &failure);
     try std.testing.expectError(DirSecureError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), path) != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, path) != null);
 }
 
 test "t025_world_writable_ancestor_is_insecure" {

@@ -25,7 +25,7 @@ const radio_keys = [_]u8{ 'r', 'u', 'h', 's', 'n' };
 /// 默认入口。
 pub fn runDatetime(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) DateTimeError![]u8 {
     const schema = tool_schemas.tool187Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return DateTimeError.Parse,
     };
@@ -43,7 +43,7 @@ pub fn runDatetime(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*
                 }
             }
             if (chosen_count > 1) {
-                if (failure) |f| f.setText("radio display options are mutually exclusive", .{});
+                if (failure) |f| f.* = .{ .conflict = "radio display options" };
                 return DateTimeError.Parse;
             }
 
@@ -144,8 +144,9 @@ test "t187_radio_exclusive" {
 test "t187_radio_conflict_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runDatetime(&t.ctx, &.{ "-s", "-n" }, &failure);
     try std.testing.expectError(DateTimeError.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "mutually exclusive") != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "mutually exclusive") != null);
 }

@@ -22,7 +22,7 @@ pub const Tool0Hooks = struct {
     skip_key_wait: bool = false,
 };
 
-/// 工具 0 运行错误（文案见 `failure.message()`）。
+/// 工具 0 运行错误（结构化失败负载写入 `failure`）。
 ///
 /// `Help` / `HelpAdvanced` 是控制流：调用方打印帮助正文后退出 0；
 /// 嵌套 `--run` 场景下沿 Rust 期语义向外层传播。
@@ -114,7 +114,14 @@ pub fn runTool0(
 ) Tool0Error!Tool0Session {
     const hooks = ctx.tool0_hooks;
     const schema = tool_schemas.tool0Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(
+        ctx.allocator,
+        ctx.io,
+        &schema,
+        tool_arguments,
+        .cli,
+        failure,
+    ) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return Tool0Error.Parse,
     };
@@ -145,7 +152,14 @@ fn buildSession(
         const tool_id = values.getU32('u') orelse 0;
         const path = values.getString('b') orelse "";
         if (path.len == 0) {
-            if (failure) |f| f.setText("formupdate requires --buf path", .{});
+            if (failure) |f| {
+                f.* = .{
+                    .missing_command_argument = .{
+                        .command = "formupdate",
+                        .argument = "--buf path",
+                    },
+                };
+            }
             return Tool0Error.CommandFile;
         }
         output.formupdate = try collectFormupdate(ctx, tool_id, path, failure);
@@ -156,7 +170,14 @@ fn buildSession(
     if (want_run or want_run_key) {
         const path = values.getString('b') orelse "";
         if (path.len == 0) {
-            if (failure) |f| f.setText("run requires --buf path", .{});
+            if (failure) |f| {
+                f.* = .{
+                    .missing_command_argument = .{
+                        .command = "run",
+                        .argument = "--buf path",
+                    },
+                };
+            }
             return Tool0Error.CommandFile;
         }
         const executed = try executeRunFile(ctx, path, hooks, failure);
@@ -254,14 +275,9 @@ fn executeRunFile(
     }
 }
 
-/// 把下游工具的失败文案转发进 `failure`（先复制再写，避免自引用）。
-fn forwardFail(failure: ?*Fail, message: []const u8) Tool0Error {
-    if (failure) |f| {
-        var raw: [512]u8 = undefined;
-        const copied_len = @min(message.len, raw.len);
-        @memcpy(raw[0..copied_len], message[0..copied_len]);
-        f.setText("{s}", .{raw[0..copied_len]});
-    }
+/// 把下游工具的结构化失败负载原样转发给上层。
+fn forwardFail(failure: ?*Fail, tool_failure: Fail) Tool0Error {
+    if (failure) |f| f.* = tool_failure;
     return Tool0Error.Dispatch;
 }
 
@@ -280,34 +296,34 @@ fn executeDispatchedTool(
             return .{ .exit_code = session.exit_code, .output = try session.output.render(ctx.allocator) };
         },
         1 => {
-            var tool_failure: Fail = .{};
+            var tool_failure: Fail = .none;
             const text = tools.runNetConf(ctx, tool_arguments, &tool_failure) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return forwardFail(failure, tool_failure.message()),
+                else => return forwardFail(failure, tool_failure),
             };
             return .{ .exit_code = 0, .output = text };
         },
         2 => {
-            var tool_failure: Fail = .{};
+            var tool_failure: Fail = .none;
             const text = tools.runDebugInfo(ctx, tool_arguments, &tool_failure) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return forwardFail(failure, tool_failure.message()),
+                else => return forwardFail(failure, tool_failure),
             };
             return .{ .exit_code = 0, .output = text };
         },
         3 => {
-            var tool_failure: Fail = .{};
+            var tool_failure: Fail = .none;
             const text = tools.runHostInfo(ctx, tool_arguments, &tool_failure) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return forwardFail(failure, tool_failure.message()),
+                else => return forwardFail(failure, tool_failure),
             };
             return .{ .exit_code = 0, .output = text };
         },
         4 => {
-            var tool_failure: Fail = .{};
+            var tool_failure: Fail = .none;
             const text = tools.runEthInfo(ctx, tool_arguments, &tool_failure) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return forwardFail(failure, tool_failure.message()),
+                else => return forwardFail(failure, tool_failure),
             };
             return .{ .exit_code = 0, .output = text };
         },
@@ -331,19 +347,19 @@ fn collectConf(ctx: *RunCtx, failure: ?*Fail) Tool0Error!surface.ConfSurface {
 fn confSurfaceFrom(ctx: *RunCtx, conf: anytype, failure: ?*Fail) Tool0Error!surface.ConfSurface {
     const allocator = ctx.allocator;
     const devices = conf.listDevices(allocator) catch {
-        if (failure) |f| f.setText("list devices failed", .{});
+        if (failure) |f| f.* = .{ .operation_failed = "list devices" };
         return Tool0Error.Conf;
     };
     const ips = conf.listIpAddresses(allocator) catch {
-        if (failure) |f| f.setText("list ip addresses failed", .{});
+        if (failure) |f| f.* = .{ .operation_failed = "list ip addresses" };
         return Tool0Error.Conf;
     };
     const arps = conf.listArpEntries(allocator) catch {
-        if (failure) |f| f.setText("list arp entries failed", .{});
+        if (failure) |f| f.* = .{ .operation_failed = "list arp entries" };
         return Tool0Error.Conf;
     };
     const routes = conf.listRoutes(allocator) catch {
-        if (failure) |f| f.setText("list routes failed", .{});
+        if (failure) |f| f.* = .{ .operation_failed = "list routes" };
         return Tool0Error.Conf;
     };
 
@@ -408,7 +424,7 @@ fn collectToolhelp(
     failure: ?*Fail,
 ) Tool0Error!surface.ToolHelpSurface {
     const entry = registry.lookupById(tool_id) orelse {
-        if (failure) |f| f.setText("unknown tool id {d}", .{tool_id});
+        if (failure) |f| f.* = .{ .unknown_tool_id = tool_id };
         return Tool0Error.UnknownTool;
     };
     const meta = tool_schemas.textMetaForTool(tool_id);
@@ -441,11 +457,11 @@ fn collectFormupdate(
     failure: ?*Fail,
 ) Tool0Error!surface.FormUpdateSurface {
     if (registry.lookupById(tool_id) == null) {
-        if (failure) |f| f.setText("unknown tool id {d}", .{tool_id});
+        if (failure) |f| f.* = .{ .unknown_tool_id = tool_id };
         return Tool0Error.UnknownTool;
     }
     const schema = tool_schemas.schemaForTool(tool_id) orelse {
-        if (failure) |f| f.setText("tool {d} has no argument schema for formupdate", .{tool_id});
+        if (failure) |f| f.* = .{ .missing_schema = tool_id };
         return Tool0Error.MissingSchema;
     };
 
@@ -461,15 +477,19 @@ fn collectFormupdate(
         } else |_| {}
     }
 
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, rest, .form_update, failure) catch |e| switch (e) {
+    var parse_failure: nz_arg.ParseFailure = .out_of_memory;
+    const outcome = nz_arg.parse(
+        ctx.allocator,
+        ctx.io,
+        &schema,
+        rest,
+        .form_update,
+        &parse_failure,
+    ) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            // 解析错误文案已在 failure；补前缀需先复制避免自引用。
             if (failure) |f| {
-                var raw: [512]u8 = undefined;
-                const copied_len = @min(f.message().len, raw.len);
-                @memcpy(raw[0..copied_len], f.message()[0..copied_len]);
-                f.setText("formupdate parse failed: {s}", .{raw[0..copied_len]});
+                f.* = .{ .formupdate_parse = parse_failure };
             }
             return Tool0Error.CommandFile;
         },
@@ -477,7 +497,14 @@ fn collectFormupdate(
     switch (outcome) {
         // form_update 模式抑制 help；此分支按 Rust 期防御性保留。
         .help => {
-            if (failure) |f| f.setText("formupdate must not request help", .{});
+            if (failure) |f| {
+                f.* = .{
+                    .invalid_state = .{
+                        .subject = "formupdate",
+                        .detail = "must not request help",
+                    },
+                };
+            }
             return Tool0Error.CommandFile;
         },
         .parsed => |*values| {
@@ -560,7 +587,9 @@ pub fn invokeTool0(ctx: *RunCtx, tool_arguments: []const []const u8, failure: *F
             return 0;
         },
         else => {
-            try ctx.stderr.print("nz: {s}\n", .{failure.message()});
+            try ctx.stderr.writeAll("nz: ");
+            try failure.write(ctx.stderr);
+            try ctx.stderr.writeByte('\n');
             return 1;
         },
     };
@@ -591,7 +620,7 @@ fn testHooks() Tool0Hooks {
 test "tool0_tools_lists_and_marks" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"--tools"}, &failure);
     const tools_surface = session.output.tools.?;
     try std.testing.expect(containsId(tools_surface.tools, 1));
@@ -645,7 +674,7 @@ fn containsToolId(list: []const u32, id: u32) bool {
 test "tool0_version_triple" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"-v"}, &failure);
     const v = session.output.version.?;
     try std.testing.expectEqual(@as(u32, 0), v.major);
@@ -657,7 +686,7 @@ test "tool0_version_triple" {
 test "tool0_error_text_nonempty" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const ok = try runTool0(&t.ctx, &.{ "-e", "-u", "0" }, &failure);
     try std.testing.expect(ok.output.err.?.text.len > 0);
     const other = try runTool0(&t.ctx, &.{ "--error", "--uint", "2001" }, &failure);
@@ -668,7 +697,7 @@ test "tool0_error_text_nonempty" {
 test "tool0_no_tcl_required" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-t", "-v", "-e", "-u", "0", "-c" }, &failure);
     try std.testing.expect(!try session.output.looksLikeTcl(t.ctx.allocator));
     const rendered = try session.output.render(t.ctx.allocator);
@@ -683,7 +712,7 @@ test "tool0_no_tcl_required" {
 test "tool0_toolhelp_form_has_advanced_split" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-h", "-u", "1" }, &failure);
     const help = session.output.toolhelp.?;
     try std.testing.expect(help.has_schema);
@@ -703,7 +732,7 @@ test "tool0_formupdate_deletes_file_and_skips_toolnum" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const path = try tempCmdFile(t, "1 -d\n");
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-f", "-u", "1", "-b", path }, &failure);
     try std.testing.expect(statcatch(std.Io.Dir.cwd().statFile(t.ctx.io, path, .{})) == null);
     const update = session.output.formupdate.?;
@@ -723,7 +752,7 @@ test "tool0_run_executes_and_deletes" {
     defer t.deinit();
     const path = try tempCmdFile(t, "0 -v\n");
     t.ctx.tool0_hooks = testHooks();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-r", "-b", path }, &failure);
     try std.testing.expect(statcatch(std.Io.Dir.cwd().statFile(t.ctx.io, path, .{})) == null);
     try std.testing.expectEqual(@as(i32, 0), session.exit_code);
@@ -739,7 +768,7 @@ test "tool0_run_key_skips_wait_in_tests" {
     defer t.deinit();
     const path = try tempCmdFile(t, "0 -v\n");
     t.ctx.tool0_hooks = testHooks();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-R", "-b", path }, &failure);
     try std.testing.expect(!session.output.run.?.waited_for_key);
 }
@@ -748,7 +777,7 @@ test "tool0_run_key_skips_wait_in_tests" {
 test "tool0_kill_missing_pid_ok" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-k", "-u", "4294967294", "-b", "0" }, &failure);
     const kill = session.output.kill.?;
     try std.testing.expectEqual(@as(u32, 4294967294), kill.pid);
@@ -761,7 +790,7 @@ test "tool0_kill_missing_pid_ok" {
 test "tool0_conf_exports_fake_tables" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"-c"}, &failure);
     const conf = session.output.conf.?;
     try std.testing.expect(conf.devices.len > 0);
@@ -778,8 +807,9 @@ test "tool0_conf_exports_fake_tables" {
 test "tool0_unknown_toolhelp_errors" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runTool0(&t.ctx, &.{ "-h", "-u", "224" }, &failure);
     try std.testing.expectError(Tool0Error.UnknownTool, result);
-    try std.testing.expectEqualStrings("unknown tool id 224", failure.message());
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expectEqualStrings("unknown tool id 224", message);
 }

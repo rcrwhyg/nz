@@ -160,25 +160,40 @@ pub const ArgSchema = struct {
                 continue;
             }
             if (spec.key == '-') {
-                return fail(failure, .invalid_schema, "option key '-' is invalid", .{});
+                return fail(failure, .{
+                    .invalid_schema = .{ .invalid_key = spec.key },
+                });
             }
             for (specs[0..index]) |previous| {
                 if (previous.class == .more) continue;
                 if (previous.key == spec.key) {
-                    return fail(failure, .invalid_schema, "duplicate short key '-{c}'", .{spec.key});
+                    return fail(failure, .{
+                        .invalid_schema = .{ .duplicate_key = spec.key },
+                    });
                 }
                 if (std.mem.eql(u8, previous.long_name, spec.long_name)) {
-                    return fail(failure, .invalid_schema, "duplicate long name '--{s}'", .{spec.long_name});
+                    return fail(failure, .{
+                        .invalid_schema = .{ .duplicate_long = spec.long_name },
+                    });
                 }
             }
             if (spec.long_name.len == 0) {
-                return fail(failure, .invalid_schema, "option '-{c}' has empty long name", .{spec.key});
+                return fail(failure, .{
+                    .invalid_schema = .{ .empty_long = spec.key },
+                });
             }
             if (std.mem.eql(u8, spec.long_name, "help") or
                 std.mem.eql(u8, spec.long_name, "kbd") or
                 std.mem.eql(u8, spec.long_name, "argfile"))
             {
-                return fail(failure, .invalid_schema, "option '-{c}' has reserved long name '--{s}'", .{ spec.key, spec.long_name });
+                return fail(failure, .{
+                    .invalid_schema = .{
+                        .reserved_long = .{
+                            .key = spec.key,
+                            .name = spec.long_name,
+                        },
+                    },
+                });
             }
         }
 
@@ -239,7 +254,13 @@ pub const ArgSchema = struct {
             }
             if (std.mem.startsWith(u8, spec.long_name, name)) {
                 if (partial) |previous| {
-                    return fail(failure, .ambiguous_prefix, "ambiguous long option prefix '{s}' matches --{s} and --{s}", .{ name, previous.long_name, spec.long_name });
+                    return fail(failure, .{
+                        .ambiguous_prefix = .{
+                            .prefix = name,
+                            .first = previous.long_name,
+                            .second = spec.long_name,
+                        },
+                    });
                 }
                 partial = spec;
             }
@@ -247,7 +268,9 @@ pub const ArgSchema = struct {
         if (exact orelse partial) |spec| {
             return spec;
         }
-        return fail(failure, .unknown_option, "unknown option: --{s}", .{name});
+        return fail(failure, .{
+            .unknown_option = .{ .long_name = name },
+        });
     }
 };
 

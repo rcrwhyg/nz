@@ -22,7 +22,7 @@ pub fn runFileMd5(
     failure: ?*Fail,
 ) FileMd5Error![]u8 {
     const schema = tool_schemas.tool27Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -43,7 +43,13 @@ pub fn runFileMd5(
                     error.OutOfMemory => return error.OutOfMemory,
                     else => {
                         if (failure) |f| {
-                            f.setText("cannot read file: {s}", .{path});
+                            f.* = .{
+                                .io_failure = .{
+                                    .operation = .read,
+                                    .subject = "file",
+                                    .path = path,
+                                },
+                            };
                         }
                         return FileMd5Error.Parse;
                     },
@@ -129,10 +135,11 @@ test "t027_missing_file_fails" {
 
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     const result = runFileMd5(&t.ctx, &.{ "-f", path }, &failure);
     try std.testing.expectError(FileMd5Error.Parse, result);
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), path) != null);
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, path) != null);
 }
 
 test "t027_hello_md5" {

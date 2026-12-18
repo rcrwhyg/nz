@@ -14,7 +14,7 @@ pub fn main(init: std.process.Init) !void {
     var stderr_buffer: [4096]u8 = undefined;
     var stderr_writer = std.Io.File.Writer.init(.stderr(), init.io, &stderr_buffer);
 
-    var failure: cli.Fail = .{};
+    var failure: cli.Fail = .none;
     var ctx = cli.RunCtx{
         .allocator = allocator,
         .io = init.io,
@@ -27,7 +27,9 @@ pub fn main(init: std.process.Init) !void {
     }
 
     const request = cli.registry.dispatch(argv, &failure) catch {
-        try ctx.stderr.print("nz: {s}\n", .{failure.message()});
+        try ctx.stderr.writeAll("nz: ");
+        try failure.write(ctx.stderr);
+        try ctx.stderr.writeByte('\n');
         ctx.stderr.flush() catch {};
         std.process.exit(1);
     };

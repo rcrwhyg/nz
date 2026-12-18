@@ -64,7 +64,7 @@ pub fn runNetConfWith(
     failure: ?*Fail,
 ) NetConfError![]u8 {
     const schema = tool_schemas.tool1Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return NetConfError.Parse,
     };
@@ -104,28 +104,28 @@ fn renderSections(
 
     if (flags.devices) {
         const devices = configuration.listDevices(ctx.allocator) catch {
-            if (failure) |f| f.setText("list devices failed", .{});
+            if (failure) |f| f.* = .{ .operation_failed = "list devices" };
             return NetConfError.Conf;
         };
         try formatDevices(ctx.allocator, &buf, devices);
     }
     if (flags.ip) {
         const ips = configuration.listIpAddresses(ctx.allocator) catch {
-            if (failure) |f| f.setText("list ip addresses failed", .{});
+            if (failure) |f| f.* = .{ .operation_failed = "list ip addresses" };
             return NetConfError.Conf;
         };
         try formatIps(ctx.allocator, &buf, ips);
     }
     if (flags.arpcache) {
         const arps = configuration.listArpEntries(ctx.allocator) catch {
-            if (failure) |f| f.setText("list arp entries failed", .{});
+            if (failure) |f| f.* = .{ .operation_failed = "list arp entries" };
             return NetConfError.Conf;
         };
         try formatArp(ctx.allocator, &buf, arps);
     }
     if (flags.routes) {
         const routes = configuration.listRoutes(ctx.allocator) catch {
-            if (failure) |f| f.setText("list routes failed", .{});
+            if (failure) |f| f.* = .{ .operation_failed = "list routes" };
             return NetConfError.Conf;
         };
         try formatRoutes(ctx.allocator, &buf, routes);

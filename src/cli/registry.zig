@@ -230,7 +230,7 @@ pub fn dispatch(argv: []const []const u8, failure: ?*cli_mod.Fail) DispatchError
 }
 
 fn failUnknown(failure: ?*cli_mod.Fail, selector: []const u8) DispatchError {
-    if (failure) |f| f.setText("unknown tool: {s}", .{selector});
+    if (failure) |f| f.* = .{ .unknown_tool = selector };
     return DispatchError.UnknownTool;
 }
 
@@ -261,7 +261,7 @@ pub fn invokeTool(
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 169, 187, 213 => {
-            var tool_failure: cli_mod.Fail = .{};
+            var tool_failure: cli_mod.Fail = .none;
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
                 2 => @import("tools/tools.zig").runDebugInfo(ctx, tool_arguments, &tool_failure),
@@ -297,7 +297,9 @@ pub fn invokeTool(
             const text = result catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
-                    try ctx.stderr.print("nz: {s}\n", .{tool_failure.message()});
+                    try ctx.stderr.writeAll("nz: ");
+                    try tool_failure.write(ctx.stderr);
+                    try ctx.stderr.writeByte('\n');
                     return 1;
                 },
             };
@@ -340,9 +342,11 @@ test "dispatch_numeric_eq_named" {
 
 // spec `dispatch_unknown_id_fails`
 test "dispatch_unknown_id_fails" {
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"224"}), &failure));
-    try std.testing.expectEqualStrings("unknown tool: 224", failure.message());
+    const id_text = try failure.renderAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(id_text);
+    try std.testing.expectEqualStrings("unknown tool: 224", id_text);
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"no-such-tool"}), &failure));
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"218"}), &failure));
 }
@@ -369,11 +373,15 @@ test "registry_hides_zero_and_218" {
 
 // spec `t218_not_dispatched`：`nz 218` 与未知号同路失败（不提供 CLI 入口）
 test "t218_not_dispatched" {
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"218"}), &failure));
-    try std.testing.expectEqualStrings("unknown tool: 218", failure.message());
+    const first_text = try failure.renderAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(first_text);
+    try std.testing.expectEqualStrings("unknown tool: 218", first_text);
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"internal-validation"}), &failure));
-    try std.testing.expectEqualStrings("unknown tool: internal-validation", failure.message());
+    const second_text = try failure.renderAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(second_text);
+    try std.testing.expectEqualStrings("unknown tool: internal-validation", second_text);
 }
 
 // spec `t218_absent_from_tools_list`：工具 0 `--tools` 不含 218
@@ -478,7 +486,7 @@ test "implemented_tool_ids_do_not_hit_stub" {
     defer t.deinit();
     for (IMPLEMENTED_TOOL_IDS) |id| {
         const entry = lookupById(id) orelse return error.TestUnexpectedResult;
-        var failure: cli_mod.Fail = .{};
+        var failure: cli_mod.Fail = .none;
         // 工具 0/7–11 传 --help（7–11 无参会在真机开通道阻塞）；其余为无参可跑的信息工具。
         const sniff_like = id >= 7 and id <= 11;
         const args: []const []const u8 = if (id == 0 or sniff_like) &.{"--help"} else &.{};

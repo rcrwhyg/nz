@@ -60,7 +60,7 @@ pub fn runConvStr(
     failure: ?*Fail,
 ) ConvStrError![]u8 {
     const schema = tool_schemas.tool22Schema();
-    const outcome = nz_arg.parse(
+    const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -86,7 +86,7 @@ pub fn runConvStr(
             }
             if (selected_inputs > 1) {
                 if (failure) |f| {
-                    f.setText("input encoding options are mutually exclusive", .{});
+                    f.* = .{ .conflict = "input encoding options" };
                 }
                 return ConvStrError.Parse;
             }
@@ -105,7 +105,12 @@ pub fn runConvStr(
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
                     if (failure) |f| {
-                        f.setText("invalid {s} input", .{input_format.name()});
+                        f.* = .{
+                            .invalid_value = .{
+                                .field = "input",
+                                .value = input_format.name(),
+                            },
+                        };
                     }
                     return ConvStrError.Parse;
                 },
@@ -352,7 +357,7 @@ test "t022_title_with_hash_only" {
 test "t022_radio_conflict_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         ConvStrError.Parse,
         runConvStr(
@@ -361,16 +366,18 @@ test "t022_radio_conflict_fails" {
             &failure,
         ),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "mutually exclusive") != null);
+    const conflict_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, conflict_message, "mutually exclusive") != null);
 }
 
 test "t022_invalid_hex_fails" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .{};
+    var failure: cli_mod.Fail = .none;
     try std.testing.expectError(
         ConvStrError.Parse,
         runConvStr(&t.ctx, &.{ "--hexa", "0" }, &failure),
     );
-    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "hexa") != null);
+    const invalid_message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, invalid_message, "hexa") != null);
 }

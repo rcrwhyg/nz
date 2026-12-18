@@ -30,8 +30,8 @@ nz-gui          # Form 消费同一描述/解析结果（第 6 闸）
 `nz-arg` ↛ `nz-net`。地址等：`nz` 取出字符串后再调 `nz-net`。
 
 ```
-nz-arg → thiserror（可选）
-nz-net → thiserror
+nz-arg          # 零第三方依赖
+nz-net          # 零第三方依赖
 nz     → nz-net, nz-arg
 ```
 
@@ -97,17 +97,21 @@ Help { include_advanced: bool }
 
 ## 5. API 草图
 
-```rust
+```zig
 pub fn parse(
-    schema: &ArgSchema,
-    args: &[impl AsRef<str>], // 不含程序名
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    schema: *const ArgSchema,
+    args: []const []const u8, // 不含程序名
     mode: ParseMode,
-) -> Result<ParseOutcome, ParseError>;
+    failure: ?*ParseFailure,
+) ParseError!ParseOutcome;
 ```
 
 ## 6. 错误 / 质量 / 许可
 
-- `ParseError` + `thiserror`
+- `ParseError` error set 负责 `try`/`catch`；`ParseFailure` 是带字段的
+  `union(enum)` 诊断负载，`write`/`renderAlloc` 延迟渲染，不使用固定缓冲
 - 行覆盖 ≥ 95%（CI 强制 `nz-arg`）
 - `GPL-3.0-only`
 
@@ -121,3 +125,5 @@ pub fn parse(
 ## 8. 决策记录
 
 - 2026-08-21：方案 A；crate 名 `nz-arg`；MVP 含长名缩写 / argfile / MORE；文档后立即实现。
+- 错误模型：保留 Zig error set 作为控制流标签，`ParseFailure` 改为 `union(enum)`
+  负载；CLI `Fail` 独立形成 tagged union，不再复用解析器结构作通用文案缓冲。

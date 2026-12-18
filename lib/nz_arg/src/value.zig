@@ -72,7 +72,7 @@ pub const ParsedArgs = struct {
         failure: ?*ParseFailure,
     ) ParseError!void {
         const spec = schema.findByKey(key) orelse {
-            return fail(failure, .unknown_option, "unknown option: -{c}", .{key});
+            return fail(failure, .{ .unknown_option = .{ .short = key } });
         };
         const value = try parseRaw(spec.value_kind, spec.key, spec.long_name, raw, failure);
         self.slots[key] = .{ .occupied = true, .set_by_user = true, .value = value };
@@ -80,7 +80,7 @@ pub const ParsedArgs = struct {
 
     pub fn setBoolean(self: *ParsedArgs, key: u8, on: bool, failure: ?*ParseFailure) ParseError!void {
         if (!self.slots[key].occupied) {
-            return fail(failure, .unknown_option, "unknown option: -{c}", .{key});
+            return fail(failure, .{ .unknown_option = .{ .short = key } });
         }
         self.slots[key] = .{ .occupied = true, .set_by_user = true, .value = .{ .boolean = on } };
     }
@@ -104,7 +104,12 @@ pub const ParsedArgs = struct {
             const slot = self.slots[spec.key];
             // 必选键在 initFromSchema 时必然已占位。
             if (!slot.set_by_user and spec.default == null and spec.default_u32 == null) {
-                return fail(failure, .missing_required, "required option '-{c}|--{s}' is missing", .{ spec.key, spec.long_name });
+                return fail(failure, .{
+                    .missing_required = .{
+                        .key = spec.key,
+                        .long_name = spec.long_name,
+                    },
+                });
             }
         }
     }
@@ -169,12 +174,22 @@ fn parseRaw(
             {
                 return .{ .boolean = false };
             }
-            return fail(failure, .invalid_value, "option '-{c}|--{s}' could not parse value '{s}'", .{ key, long_name, raw });
+            return fail(failure, .{
+                .invalid_value = .{
+                    .option = .{ .key = key, .long_name = long_name },
+                    .raw = raw,
+                },
+            });
         },
         .string => return .{ .string = raw },
         .uint32 => {
             const value = std.fmt.parseInt(u32, raw, 10) catch {
-                return fail(failure, .invalid_value, "option '-{c}|--{s}' could not parse value '{s}'", .{ key, long_name, raw });
+                return fail(failure, .{
+                    .invalid_value = .{
+                        .option = .{ .key = key, .long_name = long_name },
+                        .raw = raw,
+                    },
+                });
             };
             return .{ .uint32 = value };
         },

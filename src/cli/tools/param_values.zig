@@ -83,7 +83,7 @@ const values_text =
 /// 默认入口。
 pub fn runParamValues(ctx: *RunCtx, tool_arguments: []const []const u8, failure: ?*Fail) ParamValuesError![]u8 {
     const schema = tool_schemas.tool12Schema();
-    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+    const outcome = cli_mod.parseArgs(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return ParamValuesError.Parse,
     };
