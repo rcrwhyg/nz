@@ -60,6 +60,9 @@ pub const RecordReasmError = record_reasm.RecordReasmError;
 pub const record_grep = @import("record_grep.zig");
 pub const runRecordGrep = record_grep.runRecordGrep;
 pub const RecordGrepError = record_grep.RecordGrepError;
+pub const conv_num = @import("conv_num.zig");
+pub const runConvNum = conv_num.runConvNum;
+pub const ConvNumError = conv_num.ConvNumError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -113,6 +116,7 @@ test {
     _ = @import("record_csum.zig");
     _ = @import("record_reasm.zig");
     _ = @import("record_grep.zig");
+    _ = @import("conv_num.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");
     _ = @import("datetime.zig");

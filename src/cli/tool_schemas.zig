@@ -278,6 +278,26 @@ pub fn tool20Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool20_specs, null) catch unreachable;
 }
 
+/// 工具 21 参数表（对照 `000021.c` / `spec/netwox/files/021.md`）。
+const tool21_specs = [_]ArgSpec{
+    ArgSpec.requiredString('n', "number", "number to convert"),
+    ArgSpec.optionalBool('d', "decimal", "number is decimal"),
+    ArgSpec.optionalBool('b', "binary", "number is binary"),
+    ArgSpec.optionalBool('o', "octal", "number is octal"),
+    ArgSpec.optionalBool('x', "hexadecimal", "number is hexadecimal"),
+    ArgSpec.optionalBool('c', "char", "number is a character"),
+    ArgSpec.optionalBool('t', "title", "display titles"),
+    ArgSpec.optionalBool('D', "disp-decimal", "display decimal"),
+    ArgSpec.optionalBool('B', "disp-binary", "display binary"),
+    ArgSpec.optionalBool('O', "disp-octal", "display octal"),
+    ArgSpec.optionalBool('X', "disp-hexadecimal", "display hexadecimal"),
+    ArgSpec.optionalBool('C', "disp-char", "display character"),
+};
+
+pub fn tool21Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool21_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -350,6 +370,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         18 => tool18Schema(),
         19 => tool19Schema(),
         20 => tool20Schema(),
+        21 => tool21Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -464,6 +485,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Search for strings or regexps in packets from a record.",
             .example = "nz 20 -f in.pcap -F out.pcap -p HTTP",
             .usage = "nz 20|-|record-grep -f file -F file [-r recordencode] -p data [-c|+c] [-S|+S] [-M|+M] [-R|+R]",
+        },
+        21 => .{
+            .help = "Convert a number between decimal, binary, octal, hexadecimal and char.",
+            .example = "nz 21 --hexa 3D4B --disp-decimal",
+            .usage = "nz 21|-|conv-num -n data [-d|+d] [-b|+b] [-o|+o] [-x|+x] [-c|+c] [-t|+t] [-D|+D] [-B|+B] [-O|+O] [-X|+X] [-C|+C]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
