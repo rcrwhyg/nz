@@ -24,12 +24,12 @@
 4. **2026-12-07，回归 Zig 拍板**：以 2% 工具进度为最便宜切换点，把闸 4 成果按既有 spec 全量移植回 Zig，删除 Rust 期文件；doc/spec/skills 复用。迁移随 PR #6 合入 main。
 5. **2026-12-08 起，syscall-first 与测试基建**：Linux 用 netlink 和 AF_PACKET 裸 syscall；macOS 因 ABI 现实保留 libc；建立能力对账、性能基线骨架和 pcap 语料约定。
 6. **2026-12-09，sniff 族推进**：record/pcap reader，工具 7–11，IPv6 header codec，macOS BPF capture backend，BPF 子集 filter compiler，官方向量回放。当前 capability ledger 为 17/186 已实现。
-7. **2026-12-16，record 族起步**：工具 19 `record-slice` 与工具 15 `record-show` 复用现有 record/pkt/dat 能力，本日补齐显示与切片工具；capability ledger 更新为 19/186。
+7. **2026-12-16，record 族起步**：工具 19 `record-slice`、15 `record-show` 与 16 `record-convert` 复用 record/pkt/dat 能力，本日补齐显示、切片和转换工具；capability ledger 更新为 20/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–13、15、19、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–13、15–16、19、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

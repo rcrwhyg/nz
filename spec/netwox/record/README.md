@@ -14,5 +14,5 @@
 
 库：[record.md](../../netwib/record.md)、[pkt.md](../../netwib/pkt.md)、[dat.md](../../netwib/dat.md)。
 
-状态：工具 15 `record-show`、19 `record-slice` 已实现；工具 14、16–18、20
-仍为 `draft`。
+状态：工具 15 `record-show`、16 `record-convert`、19 `record-slice` 已实现；
+工具 14、17–18、20 仍为 `draft`。

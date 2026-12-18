@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv/ipfrag 待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw 首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、ipfrag 待续）
 
 ## 能力
 
@@ -71,9 +71,17 @@ TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 - [ ] `tcp_syn_flags`：只置 SYN 时**编码**标志位正确（编码待续）
 - [ ] `arp_rarp_op_fields`：RARP 操作码与四方地址（现仅 request/reply）
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
-- [ ] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
+- [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
+- [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
 - [ ] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
 - [ ] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
+
+## conv 首期（2026-12-16）
+
+- 新增 `pkt/conv.zig`；当前只支持 `ether <-> raw`，采用 `fillblank` 语义：
+  从 IP 版本推断 EtherType，无法获得的 Ethernet 地址字段填零。
+- 相同 DLT 返回原包拷贝；ARP/非 IP 载荷和未实现的 DLT 组合显式失败。
+- 该库切片供工具 16 `record-convert` 使用，后续可在此扩展其它 DLT。
 
 ## 覆盖率
 

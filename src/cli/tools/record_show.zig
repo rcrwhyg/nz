@@ -10,6 +10,7 @@ const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
+const dlt_compat = @import("dlt_compat.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -26,7 +27,7 @@ pub const RecordShowError = error{
     Output,
 } || error{OutOfMemory};
 
-const DltKind = enum { ether, raw, opaque_link };
+const DltKind = dlt_compat.DltKind;
 
 const Options = struct {
     dlt_text: []const u8,
@@ -34,15 +35,6 @@ const Options = struct {
     header_encode: EncodeFormat,
     data_encode: EncodeFormat,
     extended: bool,
-};
-
-const opaque_dlt_names = [_][]const u8{
-    "null",      "em3mb",      "ax25",         "pronet",
-    "chaos",     "ieee802",    "arcnet",       "slip",
-    "ppp",       "fddi",       "atm-rfc1483",  "slip-bsdos",
-    "ppp-bsdos", "atm-clip",   "ppp-serial",   "ppp-ether",
-    "c-hdlc",    "ieee802-11", "loop",         "linux-sll",
-    "ltalk",     "econet",     "prism-header", "aironet-header",
 };
 
 const Transport = union(enum) {
@@ -69,7 +61,7 @@ pub fn runRecordShow(
         .parsed => |*values| {
             const file_path = values.getString('f').?;
             const dlt_text = values.getString('t') orelse "ether";
-            const dlt_kind = parseDlt(dlt_text) orelse {
+            const dlt_kind = dlt_compat.parse(dlt_text) orelse {
                 if (failure) |f| f.setText("invalid dlt: {s}", .{dlt_text});
                 return RecordShowError.Parse;
             };
@@ -94,15 +86,6 @@ pub fn runRecordShow(
             return ctx.allocator.alloc(u8, 0);
         },
     }
-}
-
-fn parseDlt(text: []const u8) ?DltKind {
-    if (std.mem.eql(u8, text, "ether")) return .ether;
-    if (std.mem.eql(u8, text, "raw")) return .raw;
-    for (opaque_dlt_names) |name| {
-        if (std.mem.eql(u8, text, name)) return .opaque_link;
-    }
-    return null;
 }
 
 fn showRecord(

@@ -1,0 +1,318 @@
+//! 工具 16：转换 record 格式并可转换 DLT（record-convert）。
+//!
+//! 对照 `spec/netwox/record/016.md` 与 `tools/000016.c`：输入 record 按内容
+//! 嗅探，输出编码由 `--recordencode` 选择；相同 DLT 原样拷贝，不同 DLT
+//! 走 `nz_net.pkt.conv`。当前库层转换首期覆盖 `ether <-> raw`。
+
+const std = @import("std");
+const nz_arg = @import("nz_arg");
+const nz_net = @import("nz_net");
+const dlt_compat = @import("dlt_compat.zig");
+const cli_mod = @import("../../cli.zig");
+const tool_schemas = @import("../tool_schemas.zig");
+
+const Fail = cli_mod.Fail;
+const RunCtx = cli_mod.RunCtx;
+const RecordEncode = nz_net.sys.RecordEncode;
+const RecordReader = nz_net.sys.RecordReader;
+const RecordWriter = nz_net.sys.RecordWriter;
+
+/// 工具 16 失败。
+pub const RecordConvertError = error{
+    /// 参数解析失败。
+    Parse,
+    /// record 文件读写失败。
+    Record,
+    /// 单包 DLT 转换失败。
+    Convert,
+    /// DLT 组合尚未实现。
+    NotImplemented,
+} || error{OutOfMemory};
+
+const Conversion = struct {
+    input: nz_net.pkt.conv.Dlt,
+    output: nz_net.pkt.conv.Dlt,
+};
+
+/// 默认入口。
+pub fn runRecordConvert(
+    ctx: *RunCtx,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) RecordConvertError![]u8 {
+    const schema = tool_schemas.tool16Schema();
+    const outcome = nz_arg.parse(ctx.allocator, ctx.io, &schema, tool_arguments, .cli, failure) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return RecordConvertError.Parse,
+    };
+    switch (outcome) {
+        .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
+        .parsed => |*values| {
+            const source_path = values.getString('f').?;
+            const destination_path = values.getString('F').?;
+            const input_dlt_text = values.getString('t') orelse "ether";
+            const output_dlt_text = values.getString('T') orelse "ether";
+            const input_kind = dlt_compat.parse(input_dlt_text) orelse {
+                if (failure) |f| f.setText("invalid input-dlt: {s}", .{input_dlt_text});
+                return RecordConvertError.Parse;
+            };
+            const output_kind = dlt_compat.parse(output_dlt_text) orelse {
+                if (failure) |f| f.setText("invalid output-dlt: {s}", .{output_dlt_text});
+                return RecordConvertError.Parse;
+            };
+            const encoding_text = values.getString('r') orelse "bin";
+            const encoding = RecordEncode.parse(encoding_text) catch {
+                if (failure) |f| f.setText("invalid recordencode: {s}", .{encoding_text});
+                return RecordConvertError.Parse;
+            };
+
+            var conversion: ?Conversion = null;
+            if (!std.mem.eql(u8, input_dlt_text, output_dlt_text)) {
+                if (input_kind == .ether and output_kind == .raw) {
+                    conversion = .{ .input = .ether, .output = .raw };
+                } else if (input_kind == .raw and output_kind == .ether) {
+                    conversion = .{ .input = .raw, .output = .ether };
+                } else {
+                    if (failure) |f| {
+                        f.setText("dlt conversion not implemented: {s} -> {s}", .{
+                            input_dlt_text,
+                            output_dlt_text,
+                        });
+                    }
+                    return RecordConvertError.NotImplemented;
+                }
+            }
+
+            try convertRecord(ctx, source_path, destination_path, encoding, conversion, failure);
+            return ctx.allocator.alloc(u8, 0);
+        },
+    }
+}
+
+fn convertRecord(
+    ctx: *RunCtx,
+    source_path: []const u8,
+    destination_path: []const u8,
+    encoding: RecordEncode,
+    conversion: ?Conversion,
+    failure: ?*Fail,
+) RecordConvertError!void {
+    var reader = RecordReader.open(ctx.io, ctx.allocator, source_path, .mixed) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            if (failure) |f| f.setText("cannot open input record: {s}", .{source_path});
+            return RecordConvertError.Record;
+        },
+    };
+    defer reader.close();
+
+    var writer = RecordWriter.open(ctx.io, ctx.allocator, destination_path, encoding, false) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            if (failure) |f| f.setText("cannot open output record: {s}", .{destination_path});
+            return RecordConvertError.Record;
+        },
+    };
+    defer writer.close();
+
+    while (true) {
+        const packet = reader.next() catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                if (failure) |f| f.setText("cannot read input record: {s}", .{source_path});
+                return RecordConvertError.Record;
+            },
+        } orelse break;
+
+        if (conversion) |pair| {
+            const converted = nz_net.pkt.conv.convert(ctx.allocator, pair.input, pair.output, packet) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    if (failure) |f| {
+                        f.setText("cannot convert packet for dlt {s} -> {s}", .{
+                            @tagName(pair.input),
+                            @tagName(pair.output),
+                        });
+                    }
+                    return RecordConvertError.Convert;
+                },
+            };
+            defer ctx.allocator.free(converted);
+            try writePacket(&writer, converted, destination_path, failure);
+        } else {
+            try writePacket(&writer, packet, destination_path, failure);
+        }
+    }
+}
+
+fn writePacket(
+    writer: *RecordWriter,
+    packet: []const u8,
+    destination_path: []const u8,
+    failure: ?*Fail,
+) RecordConvertError!void {
+    writer.write(packet) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            if (failure) |f| f.setText("cannot write output record: {s}", .{destination_path});
+            return RecordConvertError.Record;
+        },
+    };
+}
+
+fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
+    const meta = tool_schemas.textMetaForTool(16).?;
+    var buf = memfmt.Buf.init(allocator);
+    defer buf.deinit();
+    try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
+    try buf.writeAll("\n  -f|--src-file      input record file (required)");
+    try buf.writeAll("\n  -t|--input-dlt     dlt type of input record (default: ether)");
+    try buf.writeAll("\n  -F|--dst-file      output record file (required)");
+    try buf.writeAll("\n  -T|--output-dlt    dlt type of output record (default: ether)");
+    try buf.writeAll("\n  -r|--recordencode  encoding type for output record (default: bin)");
+    if (include_advanced) {
+        try buf.writeAll("\n(no advanced options)");
+    }
+    try buf.print("\nExample: {s}", .{meta.example});
+    return buf.toOwned();
+}
+
+const harness = @import("../test_harness.zig");
+const memfmt = @import("../memfmt.zig");
+
+var unique_counter = std.atomic.Value(u64).init(0);
+
+fn tempPath(allocator: std.mem.Allocator, tag: []const u8) ![]const u8 {
+    const unique = unique_counter.fetchAdd(1, .monotonic);
+    return std.fmt.allocPrint(allocator, "/tmp/nz-record-convert-{s}-{d}.tmp", .{ tag, unique });
+}
+
+fn deleteQuietly(io: std.Io, path: []const u8) void {
+    std.Io.Dir.cwd().deleteFile(io, path) catch {};
+}
+
+fn writePcapRecord(ctx: *RunCtx, path: []const u8, packets: []const []const u8) !void {
+    var writer = try RecordWriter.open(ctx.io, ctx.allocator, path, .pcap, false);
+    defer writer.close();
+    for (packets) |packet| try writer.write(packet);
+}
+
+fn samplePacket(ctx: *RunCtx) ![]u8 {
+    const packet = nz_net.pkt.sampleEthernetIpv4Udp();
+    return packet.encode(ctx.allocator);
+}
+
+// spec `t016_help_parses`
+test "t016_help_parses" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const output = try runRecordConvert(&t.ctx, &.{"--help"}, null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "record-convert") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "input-dlt") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "output-dlt") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "recordencode") != null);
+}
+
+// spec `t016_pcap_to_bin_roundtrip_bytes`
+test "t016_pcap_to_bin_roundtrip_bytes" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const source_path = try tempPath(t.ctx.allocator, "source");
+    const destination_path = try tempPath(t.ctx.allocator, "destination");
+    defer deleteQuietly(t.ctx.io, source_path);
+    defer deleteQuietly(t.ctx.io, destination_path);
+    const packets = [_][]const u8{ "first packet", "second" };
+    try writePcapRecord(&t.ctx, source_path, &packets);
+
+    _ = try runRecordConvert(&t.ctx, &.{ "-f", source_path, "-F", destination_path }, null);
+    var reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, destination_path, null);
+    defer reader.close();
+    try std.testing.expectEqual(nz_net.sys.RecordFormat.bin, reader.format);
+    for (packets) |expected| {
+        try std.testing.expectEqualStrings(expected, (try reader.next()).?);
+    }
+    try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+}
+
+// spec `t016_ether_to_raw_strips_l2`
+test "t016_ether_to_raw_strips_l2" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const source_path = try tempPath(t.ctx.allocator, "source");
+    const destination_path = try tempPath(t.ctx.allocator, "destination");
+    defer deleteQuietly(t.ctx.io, source_path);
+    defer deleteQuietly(t.ctx.io, destination_path);
+    const packet = try samplePacket(&t.ctx);
+    try writePcapRecord(&t.ctx, source_path, &.{packet});
+
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", source_path, "-t", "ether", "-F", destination_path, "-T", "raw" },
+        null,
+    );
+    var reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, destination_path, null);
+    defer reader.close();
+    const converted = (try reader.next()).?;
+    try std.testing.expectEqualSlices(u8, packet[14..], converted);
+}
+
+// spec `t016_mixedh_wrap_accepted`
+test "t016_mixedh_wrap_accepted" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const source_path = try tempPath(t.ctx.allocator, "source");
+    const destination_path = try tempPath(t.ctx.allocator, "destination");
+    defer deleteQuietly(t.ctx.io, source_path);
+    defer deleteQuietly(t.ctx.io, destination_path);
+    const packet = try samplePacket(&t.ctx);
+    try writePcapRecord(&t.ctx, source_path, &.{packet});
+
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", source_path, "-F", destination_path, "-r", "mixedh_wrap" },
+        null,
+    );
+    var reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, destination_path, .mixed);
+    defer reader.close();
+    try std.testing.expectEqual(nz_net.sys.RecordFormat.text, reader.format);
+    try std.testing.expectEqualSlices(u8, packet, (try reader.next()).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+}
+
+test "t016_raw_to_ether_fillblank" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const source_path = try tempPath(t.ctx.allocator, "source");
+    const destination_path = try tempPath(t.ctx.allocator, "destination");
+    defer deleteQuietly(t.ctx.io, source_path);
+    defer deleteQuietly(t.ctx.io, destination_path);
+    const packet = try samplePacket(&t.ctx);
+    var writer = try RecordWriter.open(t.ctx.io, t.ctx.allocator, source_path, .bin, false);
+    defer writer.close();
+    try writer.write(packet[14..]);
+
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", source_path, "-t", "raw", "-F", destination_path, "-T", "ether" },
+        null,
+    );
+    var reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, destination_path, null);
+    defer reader.close();
+    const converted = (try reader.next()).?;
+    try std.testing.expectEqual(@as(usize, packet.len), converted.len);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, converted[0..6]);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, converted[6..12]);
+    try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, converted[12..14]);
+    try std.testing.expectEqualSlices(u8, packet[14..], converted[14..]);
+}
+
+test "t016_invalid_dlt_fails" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: cli_mod.Fail = .{};
+    try std.testing.expectError(
+        RecordConvertError.Parse,
+        runRecordConvert(&t.ctx, &.{ "-f", "unused", "-F", "unused", "-T", "bogus" }, &failure),
+    );
+    try std.testing.expect(std.mem.indexOf(u8, failure.message(), "bogus") != null);
+}

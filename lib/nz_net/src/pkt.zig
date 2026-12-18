@@ -14,12 +14,14 @@ pub const stack_udp = @import("pkt/udp.zig");
 pub const stack_arp = @import("pkt/arp.zig");
 pub const stack_tcp = @import("pkt/tcp.zig");
 pub const stack_ipv6 = @import("pkt/ipv6.zig");
+pub const conv = @import("pkt/conv.zig");
 
 comptime {
     // 锚定：ARP/TCP/IPv6 编解码测试全平台收集（见 05-zig 规则「测试收集陷阱」）。
     _ = stack_arp;
     _ = stack_tcp;
     _ = stack_ipv6;
+    _ = conv;
 }
 
 pub const EthernetFrame = stack_eth.EthernetFrame;
