@@ -10,6 +10,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
+const sniff = @import("sniff.zig");
 
 /// 真链路发送通道（Linux；其他平台后端待交付）。
 pub const LinkSpoof = struct {
@@ -36,6 +37,12 @@ pub const LinkSpoof = struct {
         try af_packet.sendFrame(self.fd, self.ifindex, frame);
     }
 
+    /// 链路通道的 DLT（当前仅以太网）。
+    pub fn dlt(self: *const LinkSpoof) sniff.Dlt {
+        _ = self;
+        return .ether;
+    }
+
     /// 关闭通道。
     pub fn close(self: *LinkSpoof) void {
         af_packet.closeSocket(self.fd);
@@ -46,6 +53,7 @@ pub const LinkSpoof = struct {
 pub const FakeSpoof = struct {
     allocator: std.mem.Allocator,
     sent: std.ArrayList([]u8) = .empty,
+    dlt_type: sniff.Dlt = .ether,
 
     /// 由分配器构造。
     pub fn init(allocator: std.mem.Allocator) FakeSpoof {
@@ -65,6 +73,11 @@ pub const FakeSpoof = struct {
             self.allocator.free(copy);
             return err.Error.OutOfMemory;
         };
+    }
+
+    /// 假通道的 DLT；测试可改字段模拟不匹配。
+    pub fn dlt(self: *const FakeSpoof) sniff.Dlt {
+        return self.dlt_type;
     }
 };
 

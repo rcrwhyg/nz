@@ -24,6 +24,7 @@
 - `LinkSpoof.open(io, device)`：Linux 走 AF_PACKET 裸 syscall（零 libc，
   `socket(AF_PACKET, SOCK_RAW)/ioctl(SIOCGIFINDEX)/sendto`，见
   `doc/syscall-surface.md`）；其他平台返回 `NotImplemented`（macOS BPF 待交付）。
+- `LinkSpoof.dlt()` / `FakeSpoof.dlt()`：报告通道 DLT；链路通道当前为 `ether`。
 - `send(frame)`：帧须含完整以太网头（≥ 14 字节）；目标 MAC 与 ethertype
   取自帧本身（`sockaddr_ll` 的 `sll_halen/address/protocol`）。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。

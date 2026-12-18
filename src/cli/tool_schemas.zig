@@ -197,6 +197,20 @@ pub fn tool13Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool13_specs, null) catch unreachable;
 }
 
+/// 工具 14 参数表（对照 `000014.c` / `spec/netwox/record/014.md`）。
+const tool14_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "file", "read from record file"),
+    ArgSpec.optionalString('t', "dlt", "dlt type of data stored in record", "ether"),
+    adv(ArgSpec.optionalString('d', "device", "device for spoof if dlt!=raw", null)),
+    adv(ArgSpec.optionalString('i', "spoofip", "ip spoof type if dlt==raw", "best")),
+    ArgSpec.optionalBool('s', "screen", "display packets before sending them"),
+    ArgSpec.optionalBool('k', "keypress", "press a key for each packet"),
+};
+
+pub fn tool14Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool14_specs, null) catch unreachable;
+}
+
 /// 工具 15 参数表（对照 `000015.c` / `spec/netwox/record/015.md`）。
 const tool15_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "file", "read from record file"),
@@ -300,6 +314,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         11 => tool11Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
+        14 => tool14Schema(),
         15 => tool15Schema(),
         16 => tool16Schema(),
         17 => tool17Schema(),
@@ -383,6 +398,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain DLT type for sniff and spoof for each device.",
             .example = "nz 13",
             .usage = "nz 13|-|dlt-info",
+        },
+        14 => .{
+            .help = "Spoof a record.",
+            .example = "nz 14 -f capture.pcap",
+            .usage = "nz 14|-|record-spoof -f file [-t dlt] [-s|+s] [-k|+k] [-d device] [-i spoofip]",
         },
         15 => .{
             .help = "Display content of a record.",

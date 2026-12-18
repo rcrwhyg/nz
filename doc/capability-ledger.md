@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 21 |
-| 已登记未实现 | 184 |
+| 已实现 | 22 |
+| 已登记未实现 | 183 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **21 / 186（11.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **22 / 186（11.8%）** |
 
 ## 按族
 
@@ -30,7 +30,7 @@
 | spoof-eth | 10 | 0 | 10 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
-| record | 7 | 4 | 3 | 0 |
+| record | 7 | 5 | 2 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
@@ -84,6 +84,7 @@
 | 11 | `sniff-csum` | Sniff and verify checksums |
 | 12 | `param-values` | Display which values to use for netwox parameters |
 | 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
+| 14 | `record-spoof` | Spoof a record |
 | 15 | `record-show` | Display content of a record |
 | 16 | `record-convert` | Convert a record |
 | 17 | `record-csum` | Recompute checksums of packets in a record |

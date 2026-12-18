@@ -36,25 +36,26 @@ pub const SystemChannelFactory = struct {
         device: ?[]const u8,
         filter: ?[]const u8,
     ) nz_net.err.Error!nz_net.net.sniff.Sniff {
-        const name = device orelse try self.pickDefaultDevice();
+        const name = device orelse try defaultDevice(self.ctx);
         return nz_net.net.sniff.Sniff.open(self.ctx.io, self.ctx.allocator, name, filter);
     }
-
-    fn pickDefaultDevice(self: *SystemChannelFactory) nz_net.err.Error![]const u8 {
-        const snapshot = nz_net.net.system_inventory.SystemLocalConfiguration.query(self.ctx.allocator, self.ctx.io) catch
-            return nz_net.err.Error.System;
-        defer {
-            snapshot.deinit();
-            self.ctx.allocator.destroy(snapshot);
-        }
-        for (snapshot.devices) |dev| {
-            if (dev.hardware_type == .ethernet) {
-                return self.ctx.allocator.dupe(u8, dev.real_name) catch nz_net.err.Error.OutOfMemory;
-            }
-        }
-        return nz_net.err.Error.NotAvailable;
-    }
 };
+
+/// 选择第一块以太网卡（sniff/spoof 缺省设备）。
+pub fn defaultDevice(ctx: *cli_mod.RunCtx) nz_net.err.Error![]const u8 {
+    const snapshot = nz_net.net.system_inventory.SystemLocalConfiguration.query(ctx.allocator, ctx.io) catch
+        return nz_net.err.Error.System;
+    defer {
+        snapshot.deinit();
+        ctx.allocator.destroy(snapshot);
+    }
+    for (snapshot.devices) |dev| {
+        if (dev.hardware_type == .ethernet) {
+            return ctx.allocator.dupe(u8, dev.real_name) catch nz_net.err.Error.OutOfMemory;
+        }
+    }
+    return nz_net.err.Error.NotAvailable;
+}
 
 test "sniff_common_fake_channel_yields_frames" {
     var factory = FakeChannelFactory{ .frames = &.{&[_]u8{ 1, 2, 3 }} };
