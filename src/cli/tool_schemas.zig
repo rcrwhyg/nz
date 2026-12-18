@@ -298,6 +298,34 @@ pub fn tool21Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool21_specs, null) catch unreachable;
 }
 
+/// 工具 22 参数表（对照 `000022.c` / `spec/netwox/files/022.md`）。
+const tool22_specs = [_]ArgSpec{
+    ArgSpec.requiredString('d', "data", "data to convert"),
+    ArgSpec.optionalBool('s', "string", "data is string"),
+    ArgSpec.optionalBool('h', "hexa", "data is hexa"),
+    ArgSpec.optionalBool('m', "mixed", "data is mixed"),
+    ArgSpec.optionalBool('b', "base64", "data is base64"),
+    ArgSpec.optionalBool('t', "title", "display titles"),
+    ArgSpec.optionalBool('S', "disp-string", "display string"),
+    ArgSpec.optionalBool('H', "disp-hexa", "display hexa"),
+    ArgSpec.optionalBool('M', "disp-mixed", "display mixed"),
+    ArgSpec.optionalBool('B', "disp-base64", "display base64"),
+    ArgSpec.optionalBool('2', "disp-md2", "display md2"),
+    ArgSpec.optionalBool('4', "disp-md4", "display md4"),
+    ArgSpec.optionalBool('5', "disp-md5", "display md5"),
+    ArgSpec.optionalBool('C', "disp-ripemd128", "display ripemd128"),
+    ArgSpec.optionalBool('D', "disp-ripemd160", "display ripemd160"),
+    ArgSpec.optionalBool('E', "disp-sha1", "display sha1"),
+    ArgSpec.optionalBool('F', "disp-sha224", "display sha224"),
+    ArgSpec.optionalBool('G', "disp-sha256", "display sha256"),
+    ArgSpec.optionalBool('J', "disp-sha384", "display sha384"),
+    ArgSpec.optionalBool('K', "disp-sha512", "display sha512"),
+};
+
+pub fn tool22Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool22_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -371,6 +399,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         19 => tool19Schema(),
         20 => tool20Schema(),
         21 => tool21Schema(),
+        22 => tool22Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -490,6 +519,13 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert a number between decimal, binary, octal, hexadecimal and char.",
             .example = "nz 21 --hexa 3D4B --disp-decimal",
             .usage = "nz 21|-|conv-num -n data [-d|+d] [-b|+b] [-o|+o] [-x|+x] [-c|+c] [-t|+t] [-D|+D] [-B|+B] [-O|+O] [-X|+X] [-C|+C]",
+        },
+        22 => .{
+            .help = "Convert a string between string, hexa, mixed, base64 and hashes.",
+            .example = "nz 22 --hexa 4142 --disp-mixed",
+            .usage = "nz 22|-|conv-str -d data [-s|+s] [-h|+h] [-m|+m] [-b|+b] " ++
+                "[-t|+t] [-S|+S] [-H|+H] [-M|+M] [-B|+B] [-2|+2] [-4|+4] " ++
+                "[-5|+5] [-C|+C] [-D|+D] [-E|+E] [-F|+F] [-G|+G] [-J|+J] [-K|+K]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

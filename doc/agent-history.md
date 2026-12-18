@@ -26,11 +26,12 @@
 6. **2026-12-09，sniff 族推进**：record/pcap reader，工具 7–11，IPv6 header codec，macOS BPF capture backend，BPF 子集 filter compiler，官方向量回放。当前 capability ledger 为 17/186 已实现。
 7. **2026-12-16，record 族完成**：工具 14–20 复用 record/pkt/dat 能力，补齐显示、切片、转换、校验和、逐包发送、重组重排与整包搜索；capability ledger 更新为 24/186。
 8. **2026-12-16，非网络/文件族起步**：工具 21 `conv-num` 完成数字进制转换，并修正原摘录中的十六进制示例算术错误；capability ledger 更新为 25/186。
+9. **哈希库与工具 22 落地**：`dat.hash` 补齐 MD2/MD4/RIPEMD 并统一 MD5/SHA-1/SHA-2 流式接口；工具 22 `conv-str` 完成四种编码输入输出与十种摘要显示；capability ledger 更新为 26/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–21、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–22、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

@@ -1,6 +1,6 @@
 # 库能力 spec
 
-- 模块：dat 子集（buf、编解码、checksum、time）
+- 模块：dat 子集（buf、编解码、checksum、time、hash）
 - 对照：`netwib-doc_html/netwib/dat.html` + `dat/{buf,bufenc,bufdec,checksum,time}.h`
 - 状态：implemented
 
@@ -14,6 +14,8 @@
 4. **TCP/IP checksum**：Internet 一补码，结果为**主机序** `u16`（对照 `checksum.h`）。支持整块计算与分段 update/close，供 IP/TCP/UDP 伪头使用。空缓冲对照实现为 `0xFFFF`。
 5. **日历时间**（对照 `time.h` 最小切片，2026-12-08）：Unix 秒 → UTC 日历分解与三种展示格式（RFC 822 / date(1) / human，工具 187 用）。v1 仅 UTC（zone 恒 `+0000`），本地时区待 TZif 解析。
 6. **字节级正则**（2026-12-16）：Thompson NFA 子集，支持字面量、`.`、`^`/`$`、`[...]`/`[^...]`、`*`/`+`/`?`、`|`、分组和转义；默认按 ASCII 大小写匹配，供工具 20 `record-grep` 使用。
+7. **密码学哈希**：MD2、MD4、MD5、RIPEMD-128、RIPEMD-160、SHA-1 与 SHA-2
+   统一流式入口，供工具 22 及后续工具 27/219 共用；细则见 [hash.md](hash.md)。
 
 ## Zig 形状
 
@@ -25,7 +27,7 @@
 - 完整 POSIX/Unicode 正则语法（前视/反向引用/locale 字符类等）；当前只做零依赖字节级子集
 - TLV：后续 dat spec
 - quoted 编解码（C 主要用于参数解析，归 CLI）
-- 不在本 spec 实现文件哈希算法（见 [hash.md](hash.md)）
+- 文件哈希算法细则单列于 [hash.md](hash.md)
 
 ## 验收
 
