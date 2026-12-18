@@ -75,6 +75,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 
 - `doc/` 对照摘录与缺口（含 `doc/nz-arg/` 解析器设计）
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
+- `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）
 - `README.md` 仓库首页（英文默认）；`README.zh.md` 中文。两份改动必须同步
