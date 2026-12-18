@@ -14,4 +14,4 @@
 
 库：[record.md](../../netwib/record.md)、[pkt.md](../../netwib/pkt.md)、[dat.md](../../netwib/dat.md)。
 
-状态：工具 14–19 已实现；工具 20 `record-grep` 仍为 `draft`。
+状态：工具 14–20 已实现。

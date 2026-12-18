@@ -262,6 +262,22 @@ pub fn tool18Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool18_specs, null) catch unreachable;
 }
 
+/// 工具 20 参数表（对照 `000020.c` / `spec/netwox/record/020.md`）。
+const tool20_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "src-file", "input record file"),
+    ArgSpec.requiredString('F', "dst-file", "output record file"),
+    ArgSpec.optionalString('r', "recordencode", "encoding type for output record", "bin"),
+    ArgSpec.requiredString('p', "pattern", "searched pattern"),
+    ArgSpec.optionalBool('c', "case", "case sensitive"),
+    ArgSpec.optionalBool('S', "string", "search string"),
+    ArgSpec.optionalBool('M', "mixed", "search mixed string"),
+    ArgSpec.optionalBool('R', "regexp", "search regular expression"),
+};
+
+pub fn tool20Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool20_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -333,6 +349,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         17 => tool17Schema(),
         18 => tool18Schema(),
         19 => tool19Schema(),
+        20 => tool20Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -442,6 +459,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Extract a range of packets from a record.",
             .example = "nz 19 -f in.pcap -F out.pcap --start 2 --end 5",
             .usage = "nz 19|-|record-slice -f file -F file [-r recordencode] [-s uint32] [-e uint32]",
+        },
+        20 => .{
+            .help = "Search for strings or regexps in packets from a record.",
+            .example = "nz 20 -f in.pcap -F out.pcap -p HTTP",
+            .usage = "nz 20|-|record-grep -f file -F file [-r recordencode] -p data [-c|+c] [-S|+S] [-M|+M] [-R|+R]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

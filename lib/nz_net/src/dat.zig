@@ -9,6 +9,7 @@ pub const buffer = @import("dat/buffer.zig");
 pub const checksum = @import("dat/checksum.zig");
 pub const decode = @import("dat/decode.zig");
 pub const encode = @import("dat/encode.zig");
+pub const regexp = @import("dat/regexp.zig");
 pub const time = @import("dat/time.zig");
 
 pub const ByteBuffer = buffer.ByteBuffer;
@@ -20,6 +21,7 @@ pub const EncodeFormat = encode.EncodeFormat;
 pub const encodeBytes = encode.encodeBytes;
 pub const DateTime = time.DateTime;
 pub const fromUnixSeconds = time.fromUnixSeconds;
+pub const Regex = regexp.Regex;
 
 test {
     std.testing.refAllDecls(@This());
@@ -27,5 +29,6 @@ test {
     _ = @import("dat/checksum.zig");
     _ = @import("dat/decode.zig");
     _ = @import("dat/encode.zig");
+    _ = @import("dat/regexp.zig");
     _ = @import("dat/time.zig");
 }

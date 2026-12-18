@@ -22,7 +22,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 2. 写 `.cursor/skills/` 正文
 3. 按模板写 spec（先库，再工具族）
 4. 包 + CLI 注册表 + 工具 0 — **已完成**（Rust 期实现；2026-12 迁移 Zig 时按既有 spec 移植回 Zig）
-5. 按族实现工具 — **当前**（一次一工具；已实现：工具 0–19、169、187、213，以 capability ledger 为进度源）
+5. 按族实现工具 — **当前**（一次一工具；已实现：工具 0–20、169、187、213，以 capability ledger 为进度源）
 6. native GUI
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。

@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 23 |
-| 已登记未实现 | 182 |
+| 已实现 | 24 |
+| 已登记未实现 | 181 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **23 / 186（12.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **24 / 186（12.9%）** |
 
 ## 按族
 
@@ -30,7 +30,7 @@
 | spoof-eth | 10 | 0 | 10 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
-| record | 7 | 6 | 1 | 0 |
+| record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
@@ -90,6 +90,7 @@
 | 17 | `record-csum` | Recompute checksums of packets in a record |
 | 18 | `record-reasm` | Reassemble IP packets of a record, and reorder TCP flow |
 | 19 | `record-slice` | Extract a range of packets from a record |
+| 20 | `record-grep` | Search for strings in packets from a record |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
 | 213 | `ip-list` | Display a list of IP addresses |

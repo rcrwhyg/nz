@@ -13,6 +13,7 @@
 3. **解码读入**：`data`、`hexa`、`mixed`、`base64`。mixed：十六进制无 `0x` 前缀；文本用单引号；`''` 表示一个 `'`。例：`'hello' 09 'bob'`、`'a''b'` → `a'b`。非法 hex/mixed/base64 归参数错误（见 err）。
 4. **TCP/IP checksum**：Internet 一补码，结果为**主机序** `u16`（对照 `checksum.h`）。支持整块计算与分段 update/close，供 IP/TCP/UDP 伪头使用。空缓冲对照实现为 `0xFFFF`。
 5. **日历时间**（对照 `time.h` 最小切片，2026-12-08）：Unix 秒 → UTC 日历分解与三种展示格式（RFC 822 / date(1) / human，工具 187 用）。v1 仅 UTC（zone 恒 `+0000`），本地时区待 TZif 解析。
+6. **字节级正则**（2026-12-16）：Thompson NFA 子集，支持字面量、`.`、`^`/`$`、`[...]`/`[^...]`、`*`/`+`/`?`、`|`、分组和转义；默认按 ASCII 大小写匹配，供工具 20 `record-grep` 使用。
 
 ## Zig 形状
 
@@ -21,7 +22,8 @@
 
 - C 字符串、裸指针、bufpool、fmt/sprintf、uint64 仿真
 - ring/hash/array 独立类型（用标准库）
-- regexp、TLV：后续 dat spec
+- 完整 POSIX/Unicode 正则语法（前视/反向引用/locale 字符类等）；当前只做零依赖字节级子集
+- TLV：后续 dat spec
 - quoted 编解码（C 主要用于参数解析，归 CLI）
 - 不在本 spec 实现文件哈希算法（见 [hash.md](hash.md)）
 
@@ -36,6 +38,16 @@
 - [x] `checksum_netwib_vectors`：官方 netwibtest 5 条向量（`""→65535` 等，2026-12-08 搬运）
 - [x] `time_epoch_formats`：纪元三种格式逐字对齐（补充项）
 - [x] `time_day_rollover_and_leap`：跨天/非闰年月末/闰年后星期（补充项）
+
+### regexp 首期（2026-12-16）
+
+- [x] `regexp_empty_and_literal`：空模式与字面量搜索
+- [x] `regexp_case_insensitive`：默认 ASCII 不区分大小写
+- [x] `regexp_class_quantifiers_and_anchors`：字符类、量词与锚点
+- [x] `regexp_alternation_dot_and_escapes`：择一、`.` 与转义
+- [x] `regexp_rejects_invalid_syntax`：非法表达式显式失败
+
+当前用 Thompson NFA，不回溯；支持范围见能力第 6 条。完整 POSIX/Unicode 语义仍是后续缺口，错误自动机不保证与 libc `regexec` 完全一致。
 
 ## 覆盖率
 
