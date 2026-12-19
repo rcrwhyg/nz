@@ -54,11 +54,13 @@
     测试假时钟不进行真实等待；capability ledger 更新为 39/186。
 24. **工具 190 落地**：`coffee` 复用假时钟 sleeper，按杯输出进度与 ASCII 咖啡；
     capability ledger 更新为 40/186。
+25. **工具 191 落地**：`gen-password` 内嵌英/法/西固定词表，复刻图像拼接、可发音
+    状态机与字符绑定 variation；测试注入确定性 RNG；capability ledger 更新为 41/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–31、127–129、169、186–187、190、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–31、127–129、169、186–187、190–191、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

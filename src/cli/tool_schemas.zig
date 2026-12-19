@@ -499,6 +499,27 @@ pub fn tool190Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool190_specs, null) catch unreachable;
 }
 
+/// 工具 191 参数表（对照 `000191.c` / `spec/netwox/files/191.md`）。
+const tool191_specs = [_]ArgSpec{
+    ArgSpec.optionalU32('n', "numpassword", "number of passwords to generate", 1),
+    ArgSpec.optionalU32('i', "numimages", "number of images in passwords", 5),
+    ArgSpec.optionalBool('E', "lang-english", "use English words"),
+    ArgSpec.optionalBool('F', "lang-french", "use French words"),
+    ArgSpec.optionalBool('S', "lang-spanish", "use Spanish words"),
+    ArgSpec.optionalBool('p', "pronounceable", "generate pronounceable passwords"),
+    ArgSpec.optionalU32('m', "maxsyllables", "max syllables in pronounceable passwords", 0),
+    ArgSpec.optionalString(
+        'a',
+        "allowedcharvar",
+        "allowed characters for variations",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@|!()[]{}/$+&^*",
+    ),
+};
+
+pub fn tool191Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool191_specs, null) catch unreachable;
+}
+
 /// 工具 213 参数表（对照 `000213.c` / `spec/netwox/info/213.md`）。
 const tool213_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list of addresses to display"),
@@ -555,6 +576,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         186 => tool186Schema(),
         187 => tool187Schema(),
         190 => tool190Schema(),
+        191 => tool191Schema(),
         213 => tool213Schema(),
         else => null,
     };
@@ -749,6 +771,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Make the requested number of ASCII coffee cups (a joke tool).",
             .example = "nz 190 -n 2",
             .usage = "nz 190|-|coffee [-n uint32]",
+        },
+        191 => .{
+            .help = "Generate memorable passwords from English, French or Spanish images.",
+            .example = "nz 191 --numimages 5 --lang-english",
+            .usage = "nz 191|-|gen-password [-n uint32] [-i uint32] [-E|+E] [-F|+F] [-S|+S] [-p|+p] [-m uint32] [-a data]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
