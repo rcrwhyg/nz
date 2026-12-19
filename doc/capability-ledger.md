@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 39 |
-| 已登记未实现 | 166 |
+| 已实现 | 40 |
+| 已登记未实现 | 165 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **39 / 186（21.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **40 / 186（21.5%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
-| notnet | 15 | 8 | 7 | 0 |
+| notnet | 15 | 9 | 6 | 0 |
 | notnet-file | 12 | 9 | 3 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
@@ -108,6 +108,7 @@
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
+| 190 | `coffee` | Make coffee |
 | 213 | `ip-list` | Display a list of IP addresses |
 
 ## 后续推进

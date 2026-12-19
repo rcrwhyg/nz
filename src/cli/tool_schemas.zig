@@ -490,6 +490,15 @@ pub fn tool186Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool186_specs, null) catch unreachable;
 }
 
+/// 工具 190 参数表（对照 `000190.c` / `spec/netwox/files/190.md`）。
+const tool190_specs = [_]ArgSpec{
+    ArgSpec.optionalU32('n', "numcups", "number of cups", 1),
+};
+
+pub fn tool190Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool190_specs, null) catch unreachable;
+}
+
 /// 工具 213 参数表（对照 `000213.c` / `spec/netwox/info/213.md`）。
 const tool213_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list of addresses to display"),
@@ -545,6 +554,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
+        190 => tool190Schema(),
         213 => tool213Schema(),
         else => null,
     };
@@ -734,6 +744,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sleep for a requested number of milliseconds.",
             .example = "nz 186 -m 1000",
             .usage = "nz 186|-|sleep-ms -m uint32",
+        },
+        190 => .{
+            .help = "Make the requested number of ASCII coffee cups (a joke tool).",
+            .example = "nz 190 -n 2",
+            .usage = "nz 190|-|coffee [-n uint32]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
