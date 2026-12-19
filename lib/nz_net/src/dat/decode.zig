@@ -142,23 +142,48 @@ fn hexNibble(byte: u8) err.Error!u8 {
 }
 
 fn decodeBase64(allocator: std.mem.Allocator, input: []const u8) err.Error![]u8 {
+    if (input.len % 4 != 0) return err.Error.InvalidParameter;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
-    var buffer: u32 = 0;
-    var bits: u5 = 0;
 
-    for (input) |byte| {
-        if (isWhitespace(byte)) continue;
-        if (byte == '=') break;
-        const value = base64Value(byte) orelse return err.Error.InvalidParameter;
-        // bits 恒 < 8，buffer 累积不超过 12 位。
-        buffer = (buffer << 6) | value;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            try out.append(allocator, @truncate(buffer >> bits));
-            buffer &= (@as(u32, 1) << bits) - 1;
+    var index: usize = 0;
+    while (index < input.len) : (index += 4) {
+        const quartet = input[index..][0..4];
+        const value0 = base64Value(quartet[0]) orelse
+            return err.Error.InvalidParameter;
+        const value1 = base64Value(quartet[1]) orelse
+            return err.Error.InvalidParameter;
+
+        if (quartet[2] == '=') {
+            if (quartet[3] != '=' or index + 4 != input.len) {
+                return err.Error.InvalidParameter;
+            }
+            if ((value1 & 0x0F) != 0) return err.Error.InvalidParameter;
+            try out.append(allocator, @truncate((value0 << 2) | (value1 >> 4)));
+            continue;
         }
+
+        const value2 = base64Value(quartet[2]) orelse
+            return err.Error.InvalidParameter;
+        if (quartet[3] == '=') {
+            if (index + 4 != input.len) return err.Error.InvalidParameter;
+            if ((value2 & 0x03) != 0) return err.Error.InvalidParameter;
+            try out.append(allocator, @truncate((value0 << 2) | (value1 >> 4)));
+            try out.append(
+                allocator,
+                @truncate(((value1 & 0x0F) << 4) | (value2 >> 2)),
+            );
+            continue;
+        }
+
+        const value3 = base64Value(quartet[3]) orelse
+            return err.Error.InvalidParameter;
+        try out.append(allocator, @truncate((value0 << 2) | (value1 >> 4)));
+        try out.append(
+            allocator,
+            @truncate(((value1 & 0x0F) << 4) | (value2 >> 2)),
+        );
+        try out.append(allocator, @truncate((value2 << 6) | value3));
     }
     return out.toOwnedSlice(allocator);
 }
@@ -246,4 +271,23 @@ test "decode_mixed_empty_hex_run_is_error" {
     allocator.free(empty_quotes);
     try std.testing.expectError(err.Error.InvalidParameter, decodeInput(allocator, "xy", .mixed));
     try std.testing.expectError(err.Error.InvalidParameter, decodeInput(allocator, "010", .mixed));
+}
+
+test "decode_base64_requires_canonical_length_and_padding" {
+    const allocator = std.testing.allocator;
+    const one = try decodeInput(allocator, "QQ==", .base64);
+    defer allocator.free(one);
+    try std.testing.expectEqualSlices(u8, "A", one);
+
+    const two = try decodeInput(allocator, "QUI=", .base64);
+    defer allocator.free(two);
+    try std.testing.expectEqualSlices(u8, "AB", two);
+
+    const invalid = [_][]const u8{ "A", "QUI", "Q=JD", "AB==", "QUJ=", "QUJD=" };
+    for (invalid) |input| {
+        try std.testing.expectError(
+            err.Error.InvalidParameter,
+            decodeInput(allocator, input, .base64),
+        );
+    }
 }

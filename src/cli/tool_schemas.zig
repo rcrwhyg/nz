@@ -569,6 +569,16 @@ pub fn tool220Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool220_specs, null) catch unreachable;
 }
 
+/// 工具 221 参数表（对照 `000221.c` / `spec/netwox/files/221.md`）。
+const tool221_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "source Base64 file"),
+    ArgSpec.requiredString('o', "dst-file", "destination binary file"),
+};
+
+pub fn tool221Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool221_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -620,6 +630,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         216 => tool216Schema(),
         219 => tool219Schema(),
         220 => tool220Schema(),
+        221 => tool221Schema(),
         else => null,
     };
 }
@@ -833,6 +844,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Encode a binary file as wrapped Base64 text.",
             .example = "nz 220 -i a.bin -o a.b64",
             .usage = "nz 220|-|file-b64-enc -i file -o file",
+        },
+        221 => .{
+            .help = "Decode a Base64 text file back to binary.",
+            .example = "nz 221 -i a.b64 -o a.bin",
+            .usage = "nz 221|-|file-b64-dec -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

@@ -133,6 +133,9 @@ pub const FileHashError = file_hash.FileHashError;
 pub const file_b64_enc = @import("file_b64_enc.zig");
 pub const runFileB64Enc = file_b64_enc.runFileB64Enc;
 pub const FileB64EncError = file_b64_enc.FileB64EncError;
+pub const file_b64_dec = @import("file_b64_dec.zig");
+pub const runFileB64Dec = file_b64_dec.runFileB64Dec;
+pub const FileB64DecError = file_b64_dec.FileB64DecError;
 pub const datetime = @import("datetime.zig");
 pub const runDatetime = datetime.runDatetime;
 pub const DateTimeError = datetime.DateTimeError;
@@ -207,6 +210,7 @@ test {
     _ = @import("beep.zig");
     _ = @import("file_hash.zig");
     _ = @import("file_b64_enc.zig");
+    _ = @import("file_b64_dec.zig");
     _ = @import("datetime.zig");
     _ = @import("ip_list.zig");
     _ = @import("sniff.zig");

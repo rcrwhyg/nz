@@ -35,6 +35,7 @@
 - [x] `encode_hexa1_spaces`：`[0x01,0x02]` → `01 02` 一类
 - [x] `decode_mixed_quoted_and_hex`：`'AB' 00` → `b"AB\x00"`；`'a''b'` → `b"a'b"`
 - [x] `decode_bad_hex_is_param_error`：奇数长度或非法字符失败
+- [x] `decode_base64_requires_canonical_length_and_padding`：长度、填充位置与尾位非规范时失败
 - [x] `encode_base64_wrap_54_byte_blocks`：按 54 字节输入块插入换行
 - [x] `checksum_empty_is_ffff`：空缓冲结果为 `0xFFFF`
 - [x] `checksum_incremental_matches_oneshot`：分段 update 与一次计算相同

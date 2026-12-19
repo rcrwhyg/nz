@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 44 |
-| 已登记未实现 | 161 |
+| 已实现 | 45 |
+| 已登记未实现 | 160 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **44 / 186（23.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **45 / 186（24.2%）** |
 
 ## 按族
 
@@ -23,7 +23,7 @@
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
 | notnet | 15 | 11 | 4 | 0 |
-| notnet-file | 12 | 11 | 1 | 0 |
+| notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
@@ -114,6 +114,7 @@
 | 216 | `beep` | Beep |
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
+| 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |
 
 ## 后续推进
 
