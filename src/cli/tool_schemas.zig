@@ -397,6 +397,16 @@ pub fn tool29Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool29_specs, null) catch unreachable;
 }
 
+/// 工具 30 参数表（对照 `000030.c` / `spec/netwox/files/030.md`）。
+const tool30_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "source filename"),
+    ArgSpec.requiredString('o', "dst-file", "destination filename"),
+};
+
+pub fn tool30Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool30_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -478,6 +488,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         27 => tool27Schema(),
         28 => tool28Schema(),
         29 => tool29Schema(),
+        30 => tool30Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -639,6 +650,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert a readable and editable text file back to binary.",
             .example = "nz 29 -i a.txt -o a.bin",
             .usage = "nz 29|-|mixed-to-bin -i file -o file",
+        },
+        30 => .{
+            .help = "Convert a text file from Unix (LF) to DOS (CRLF) line endings.",
+            .example = "nz 30 -i unix.txt -o dos.txt",
+            .usage = "nz 30|-|unix2dos -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

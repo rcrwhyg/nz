@@ -41,3 +41,18 @@ pub fn writeAll(io: std.Io, path: []const u8, data: []const u8) WriteError!void 
     defer file.close(io);
     file.writeStreamingAll(io, data) catch return error.System;
 }
+
+/// 先写目标目录临时文件，完整写入后再原子替换目标。
+///
+/// 对齐 netwox 文本转换工具“写临时文件再改名”的行为：写入或替换失败时，
+/// 既有目标文件保持不变，临时文件由 `File.Atomic.deinit` 清理。
+pub fn writeAllAtomic(io: std.Io, path: []const u8, data: []const u8) WriteError!void {
+    var atomic_file = std.Io.Dir.cwd().createFileAtomic(io, path, .{
+        .permissions = .default_file,
+        .make_path = true,
+        .replace = true,
+    }) catch return error.System;
+    defer atomic_file.deinit(io);
+    atomic_file.file.writeStreamingAll(io, data) catch return error.System;
+    atomic_file.replace(io) catch return error.System;
+}

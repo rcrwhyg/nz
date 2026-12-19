@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 33 |
-| 已登记未实现 | 172 |
+| 已实现 | 34 |
+| 已登记未实现 | 171 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **33 / 186（17.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **34 / 186（18.3%）** |
 
 ## 按族
 
@@ -23,7 +23,7 @@
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
 | notnet | 15 | 7 | 8 | 0 |
-| notnet-file | 12 | 4 | 8 | 0 |
+| notnet-file | 12 | 5 | 7 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
@@ -100,6 +100,7 @@
 | 27 | `file-md5` | Compute MD5 of a file |
 | 28 | `bin-to-mixed` | Convert a binary file to readable and editable file |
 | 29 | `mixed-to-bin` | Convert a readable and editable file to a binary file |
+| 30 | `unix2dos` | Convert a file from unix to dos |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
 | 213 | `ip-list` | Display a list of IP addresses |

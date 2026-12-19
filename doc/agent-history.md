@@ -40,11 +40,13 @@
 17. **工具 29 落地**：`mixed-to-bin` 复用 `RecordReader(.mixed)` 顺序还原工具 28 的 dump
     文本并写出二进制；对齐 C dump 注释列与 record 行内 `#`/引号解码；capability ledger
     更新为 33/186。
+18. **工具 30 落地**：`unix2dos` 按 C line IO 语义识别 LF/CRLF/CR 并统一输出 CRLF；
+    文件工具辅助补齐同目录临时文件原子替换；capability ledger 更新为 34/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–29、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–30、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
