@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 41 |
-| 已登记未实现 | 164 |
+| 已实现 | 42 |
+| 已登记未实现 | 163 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **41 / 186（22.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **42 / 186（22.6%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
-| notnet | 15 | 10 | 5 | 0 |
+| notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 9 | 3 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
@@ -111,6 +111,7 @@
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 213 | `ip-list` | Display a list of IP addresses |
+| 216 | `beep` | Beep |
 
 ## 后续推进
 
