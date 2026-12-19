@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 42 |
-| 已登记未实现 | 163 |
+| 已实现 | 43 |
+| 已登记未实现 | 162 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **42 / 186（22.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **43 / 186（23.1%）** |
 
 ## 按族
 
@@ -23,7 +23,7 @@
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
 | notnet | 15 | 11 | 4 | 0 |
-| notnet-file | 12 | 9 | 3 | 0 |
+| notnet-file | 12 | 10 | 2 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
@@ -112,6 +112,7 @@
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 213 | `ip-list` | Display a list of IP addresses |
 | 216 | `beep` | Beep |
+| 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 
 ## 后续推进
 

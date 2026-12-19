@@ -539,6 +539,26 @@ pub fn tool216Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool216_specs, null) catch unreachable;
 }
 
+/// 工具 219 参数表（对照 `000219.c` / `spec/netwox/files/219.md`）。
+const tool219_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "src-file", "source filename"),
+    ArgSpec.optionalBool('t', "title", "display titles"),
+    ArgSpec.optionalBool('2', "disp-md2", "display md2"),
+    ArgSpec.optionalBool('4', "disp-md4", "display md4"),
+    ArgSpec.optionalBool('5', "disp-md5", "display md5"),
+    ArgSpec.optionalBool('C', "disp-ripemd128", "display ripemd128"),
+    ArgSpec.optionalBool('D', "disp-ripemd160", "display ripemd160"),
+    ArgSpec.optionalBool('E', "disp-sha1", "display sha1"),
+    ArgSpec.optionalBool('F', "disp-sha224", "display sha224"),
+    ArgSpec.optionalBool('G', "disp-sha256", "display sha256"),
+    ArgSpec.optionalBool('J', "disp-sha384", "display sha384"),
+    ArgSpec.optionalBool('K', "disp-sha512", "display sha512"),
+};
+
+pub fn tool219Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool219_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -588,6 +608,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         191 => tool191Schema(),
         213 => tool213Schema(),
         216 => tool216Schema(),
+        219 => tool219Schema(),
         else => null,
     };
 }
@@ -791,6 +812,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Beep once, or use an alarm sequence of five beeps.",
             .example = "nz 216 -a",
             .usage = "nz 216|-|beep [-a|+a]",
+        },
+        219 => .{
+            .help = "Compute MD2, MD4, MD5, RIPEMD and SHA hashes of a file.",
+            .example = "nz 219 -f empty",
+            .usage = "nz 219|-|file-hash -f file [-t|+t] [-2|+2] [-4|+4] [-5|+5] [-C|+C] [-D|+D] [-E|+E] [-F|+F] [-G|+G] [-J|+J] [-K|+K]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
