@@ -428,6 +428,16 @@ pub fn tool127Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool127_specs, null) catch unreachable;
 }
 
+/// 工具 128 参数表（对照 `000128.c` / `spec/netwox/files/128.md`）。
+const tool128_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "file", "source filename"),
+    ArgSpec.optionalU32('s', "chunk-size", "max chunk size in bytes", 1_400_000),
+};
+
+pub fn tool128Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool128_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -512,6 +522,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         30 => tool30Schema(),
         31 => tool31Schema(),
         127 => tool127Schema(),
+        128 => tool128Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -688,6 +699,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
             .example = "nz 127 -p secret -i a.bin -o a.xor",
             .usage = "nz 127|-|file-xor -p password -i file -o file",
+        },
+        128 => .{
+            .help = "Split a file into numbered chunks (.1, .2, ...).",
+            .example = "nz 128 -f big.bin -s 10",
+            .usage = "nz 128|-|file-split -f file [-s uint32]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

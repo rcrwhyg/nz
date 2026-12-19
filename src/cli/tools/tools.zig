@@ -97,6 +97,9 @@ pub const DosToUnixError = dos_to_unix.DosToUnixError;
 pub const file_xor = @import("file_xor.zig");
 pub const runFileXor = file_xor.runFileXor;
 pub const FileXorError = file_xor.FileXorError;
+pub const file_split = @import("file_split.zig");
+pub const runFileSplit = file_split.runFileSplit;
+pub const FileSplitError = file_split.FileSplitError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -163,6 +166,7 @@ test {
     _ = @import("dos_to_unix.zig");
     _ = @import("line_endings.zig");
     _ = @import("file_xor.zig");
+    _ = @import("file_split.zig");
     _ = @import("file_io.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");

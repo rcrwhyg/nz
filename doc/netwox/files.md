@@ -68,8 +68,8 @@ Usage：`nz 127 -p password -i file -o file`
 ## 128 / 129 — 切片 / 拼回
 
 建议名：`file-split` / `file-join`
-`nz 128 -f file [-s uint32]` → `file.0`、`file.1`…（默认块大小约 1.4MB）。
-`nz 129 -f file` 使用**不含** `.0/.1` 的原名拼回。
+`nz 128 -f file [-s uint32]` → `file.1`、`file.2`…（默认块大小约 1.4MB）。
+`nz 129 -f file` 使用**不含** `.1/.2` 的原名拼回。
 
 ## 186 — Millisecond sleep
 

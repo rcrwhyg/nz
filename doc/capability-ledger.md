@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 36 |
-| 已登记未实现 | 169 |
+| 已实现 | 37 |
+| 已登记未实现 | 168 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **36 / 186（19.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **37 / 186（19.9%）** |
 
 ## 按族
 
@@ -23,7 +23,7 @@
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 0 | 16 | 0 |
 | notnet | 15 | 7 | 8 | 0 |
-| notnet-file | 12 | 7 | 5 | 0 |
+| notnet-file | 12 | 8 | 4 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
@@ -103,6 +103,7 @@
 | 30 | `unix2dos` | Convert a file from unix to dos |
 | 31 | `dos2unix` | Convert a file from dos to unix |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
+| 128 | `file-split` | Split a file in smaller chunks |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 187 | `datetime` | Display date and time |
 | 213 | `ip-list` | Display a list of IP addresses |
