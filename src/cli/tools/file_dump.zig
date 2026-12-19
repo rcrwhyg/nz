@@ -8,14 +8,13 @@ const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
+const file_io = @import("file_io.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 
 /// 工具 26 失败。
 pub const FileDumpError = error{Parse} || error{OutOfMemory};
-
-const FileReadError = error{ OutOfMemory, System };
 
 /// 默认入口。
 pub fn runFileDump(
@@ -52,7 +51,7 @@ pub fn runFileDump(
                 }
                 return FileDumpError.Parse;
             };
-            const contents = readFileStreaming(ctx.allocator, ctx.io, path) catch |read_error|
+            const contents = file_io.readAllStreaming(ctx.allocator, ctx.io, path) catch |read_error|
                 switch (read_error) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.System => {
@@ -72,31 +71,6 @@ pub fn runFileDump(
             return nz_net.dat.encodeBytes(ctx.allocator, contents, encoding);
         },
     }
-}
-
-fn readFileStreaming(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    path: []const u8,
-) FileReadError![]u8 {
-    const file = std.Io.Dir.cwd().openFile(io, path, .{}) catch
-        return error.System;
-    defer file.close(io);
-
-    var contents: std.ArrayList(u8) = .empty;
-    errdefer contents.deinit(allocator);
-    var buffer: [4096]u8 = undefined;
-    while (true) {
-        const read_len = file.readStreaming(io, &.{&buffer}) catch |read_error|
-            switch (read_error) {
-                error.EndOfStream => break,
-                else => return error.System,
-            };
-        if (read_len == 0) break;
-        contents.appendSlice(allocator, buffer[0..read_len]) catch
-            return error.OutOfMemory;
-    }
-    return contents.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {

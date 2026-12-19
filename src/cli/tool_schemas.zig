@@ -377,6 +377,16 @@ pub fn tool27Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool27_specs, null) catch unreachable;
 }
 
+/// 工具 28 参数表（对照 `000028.c` / `spec/netwox/files/028.md`）。
+const tool28_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "source binary file"),
+    ArgSpec.requiredString('o', "dst-file", "destination dump file"),
+};
+
+pub fn tool28Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool28_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -456,6 +466,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         25 => tool25Schema(),
         26 => tool26Schema(),
         27 => tool27Schema(),
+        28 => tool28Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -607,6 +618,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Compute the MD5 checksum of a file.",
             .example = "nz 27 -f empty",
             .usage = "nz 27|-|file-md5 -f file",
+        },
+        28 => .{
+            .help = "Convert a binary file to a readable and editable dump file.",
+            .example = "nz 28 -i a.bin -o a.txt",
+            .usage = "nz 28|-|bin-to-mixed -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
