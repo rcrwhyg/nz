@@ -387,6 +387,16 @@ pub fn tool28Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool28_specs, null) catch unreachable;
 }
 
+/// 工具 29 参数表（对照 `000029.c` / `spec/netwox/files/029.md`）。
+const tool29_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "source text file"),
+    ArgSpec.requiredString('o', "dst-file", "destination binary file"),
+};
+
+pub fn tool29Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool29_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -467,6 +477,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         26 => tool26Schema(),
         27 => tool27Schema(),
         28 => tool28Schema(),
+        29 => tool29Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -623,6 +634,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert a binary file to a readable and editable dump file.",
             .example = "nz 28 -i a.bin -o a.txt",
             .usage = "nz 28|-|bin-to-mixed -i file -o file",
+        },
+        29 => .{
+            .help = "Convert a readable and editable text file back to binary.",
+            .example = "nz 29 -i a.txt -o a.bin",
+            .usage = "nz 29|-|mixed-to-bin -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

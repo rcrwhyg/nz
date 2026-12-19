@@ -28,6 +28,8 @@
 
 库：[hash.md](../../netwib/hash.md)、[dat.md](../../netwib/dat.md)、[net-addr.md](../../netwib/net-addr.md)。
 
-对照注意（以 C 为准）：工具 28 写出 `dump` 不是 mixed；工具 128/129 块号从 `.1` 起（HTML 描述曾写 `.0`）。
+对照注意（以 C 为准）：工具 28 写出 `dump` 不是 mixed；工具 29 使用 record mixed
+读法，可解析 dump 的行内 `#` 注释；工具 128/129 块号从 `.1` 起（HTML 描述曾写 `.0`）。
 
-状态：工具 21–28（`conv-num`、`conv-str`、`ascii-table`、`ip-calc`、`dir-secure`、`file-dump`、`file-md5`、`bin-to-mixed`）已实现；其余工具仍为 `draft`。
+状态：工具 21–29（`conv-num`、`conv-str`、`ascii-table`、`ip-calc`、`dir-secure`、
+`file-dump`、`file-md5`、`bin-to-mixed`、`mixed-to-bin`）已实现；其余工具仍为 `draft`。

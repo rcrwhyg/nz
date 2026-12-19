@@ -187,21 +187,25 @@ fn encodeDump(allocator: std.mem.Allocator, out: *std.ArrayList(u8), data: []con
     var offset: usize = 0;
     while (offset < data.len) : (offset += 16) {
         if (offset > 0) try out.append(allocator, '\n');
-        var tmp: [8]u8 = undefined;
-        const offset_text = std.fmt.bufPrint(&tmp, "{x:0>8}", .{offset}) catch unreachable;
-        try out.appendSlice(allocator, offset_text);
-        try out.appendSlice(allocator, "  ");
         const chunk = data[offset..@min(offset + 16, data.len)];
+        var line_len: usize = 0;
         for (chunk, 0..) |byte, i| {
-            if (i > 0) try out.append(allocator, ' ');
+            if (i > 0) {
+                try out.append(allocator, ' ');
+                line_len += 1;
+            }
             try appendByteHex(out, allocator, byte, .lower);
+            line_len += 2;
+            if ((i + 1) % 4 == 0 and i + 1 < chunk.len) {
+                try out.append(allocator, ' ');
+                line_len += 1;
+            }
         }
-        // 右填充到 47 列（16 字节全宽时 16*3-1 = 47）。
-        const hex_width = chunk.len * 3 - 1;
-        for (hex_width..47) |_| try out.append(allocator, ' ');
-        try out.appendSlice(allocator, "  ");
+        // 对齐 C：十六进制列固定到第 52 列，随后是 `# ` 与 ASCII 注释列。
+        while (line_len < 52) : (line_len += 1) try out.append(allocator, ' ');
+        try out.appendSlice(allocator, "# ");
         for (chunk) |byte| {
-            try out.append(allocator, if (byte >= 0x21 and byte <= 0x7E) byte else '.');
+            try out.append(allocator, if (isPrintable(byte)) byte else '.');
         }
     }
 }
@@ -404,11 +408,20 @@ test "encode_data_text_synth_and_dump_are_non_empty" {
 
     const dump = try encodeBytes(allocator, bytes, .dump);
     defer allocator.free(dump);
-    try std.testing.expect(std.mem.indexOf(u8, dump, "00000000") != null);
+    try std.testing.expect(std.mem.indexOf(u8, dump, "48 69 21 00") != null);
+    try std.testing.expect(std.mem.indexOf(u8, dump, "# Hi!.") != null);
 
     const empty_synth = try encodeBytes(allocator, "", .synth);
     defer allocator.free(empty_synth);
     try std.testing.expectEqualStrings("<empty>", empty_synth);
+}
+
+test "encode_dump_aligns_ascii_comment_column" {
+    const dump = try encodeBytes(std.testing.allocator, "AB\x00", .dump);
+    defer std.testing.allocator.free(dump);
+    try std.testing.expectEqual(@as(usize, 57), dump.len);
+    try std.testing.expectEqual(@as(u8, '#'), dump[52]);
+    try std.testing.expectEqualStrings("# AB.", dump[52..]);
 }
 
 test "encode_mixed_wrap_can_wrap" {

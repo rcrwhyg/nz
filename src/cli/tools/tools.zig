@@ -85,6 +85,9 @@ pub const FileMd5Error = file_md5.FileMd5Error;
 pub const bin_to_mixed = @import("bin_to_mixed.zig");
 pub const runBinToMixed = bin_to_mixed.runBinToMixed;
 pub const BinToMixedError = bin_to_mixed.BinToMixedError;
+pub const mixed_to_bin = @import("mixed_to_bin.zig");
+pub const runMixedToBin = mixed_to_bin.runMixedToBin;
+pub const MixedToBinError = mixed_to_bin.MixedToBinError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -146,6 +149,7 @@ test {
     _ = @import("file_dump.zig");
     _ = @import("file_md5.zig");
     _ = @import("bin_to_mixed.zig");
+    _ = @import("mixed_to_bin.zig");
     _ = @import("file_io.zig");
     _ = @import("dlt_compat.zig");
     _ = @import("net_conf_simple.zig");

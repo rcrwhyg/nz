@@ -54,6 +54,8 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 - [x] `record_pcap_append_fails`：对 pcap 追加失败
 - [x] `record_dump_readable_as_text`：dump 写出的文件能当文本 record 读回（工具 28/29）
 - [x] `record_text_skips_comments`：文本 `#` 注释行跳过（补充项）
+- [x] `record_dump_decodes_with_mixed_reader`：dump 文本经 `.mixed` 解码恢复原字节（工具 28/29 链路）
+- [x] `record_mixed_skips_inline_comments_and_decodes_quotes`：行内 `#` 注释、引号与 `''` 转义（补充项）
 
 ## 落地记录（2026-12-08）
 
@@ -67,6 +69,8 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 - 追加：文本/bin 允许（在文件末尾定位写）；`pcap` 追加返回参数错误
   （对照 C 未实现）。pcap 小端（魔数对调）读取已支持。
 - 待续：nano 变体时间戳精度、文本注释头逐字对齐、pcap 时间戳严格化。
+- 工具 28/29 往返补齐（2026-12-10）：`.mixed` 解码按 C 逐行语义处理行内 `#` 注释、
+  单引号文本与 `''` 转义；dump 行写出格式与 C 注释列对齐。
 - 该切片是工具 7（落盘）与工具 14–20（record 族）的地基。
 
 ## 覆盖率

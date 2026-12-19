@@ -2,8 +2,9 @@
 //!
 //! 首期切片：`bin` / `pcap` / 文本（dump、hexa、mixed 及 wrap 变体）写出，
 //! 按文件内容嗅探读取（bin / pcap / 文本）。文本读取可选解码格式（缺省
-//! 按原样返回块文本，供 dump 等不可解码格式回读）。
-//! 待续：pcap 追加（对照 C 失败）、nano 变体魔数、文本注释头对齐。
+//! 按原样返回块文本，供 dump 等不可解码格式回读；`.mixed` 按 C record
+//! 逐行语义处理引号和行内 `#` 注释）。
+//! 待续：pcap nano 时间戳精度、文本注释头逐字对齐。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -292,8 +293,11 @@ pub const RecordReader = struct {
         }
         if (!have_line) return null;
         if (self.text_decode) |format| {
-            const decoded = dat.decodeInput(self.allocator, self.scratch.items, format) catch
-                return err.Error.InvalidParameter;
+            const decoded = switch (format) {
+                .mixed => try decodeRecordTextMixed(self.allocator, self.scratch.items),
+                else => dat.decodeInput(self.allocator, self.scratch.items, format) catch
+                    return err.Error.InvalidParameter,
+            };
             defer self.allocator.free(decoded);
             self.scratch.clearRetainingCapacity();
             self.scratch.appendSlice(self.allocator, decoded) catch
@@ -302,6 +306,77 @@ pub const RecordReader = struct {
         return self.scratch.items;
     }
 };
+
+/// 按 netwib record mixed 规则逐行解码文本。
+///
+/// 每行独立解析以对齐 C 的 `netwib_priv_io_record_read_mixed2`：hex 模式下
+/// `#` 截断该行注释，单引号进入文本模式，`''` 表示字面量 `'`。跨行 hex
+/// nibble 或未闭合引号均视为非法参数。
+fn decodeRecordTextMixed(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        try decodeRecordTextMixedLine(allocator, &out, line);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn decodeRecordTextMixedLine(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    line: []const u8,
+) err.Error!void {
+    var hex_mode = true;
+    var high_nibble: ?u8 = null;
+    var index: usize = 0;
+    while (index < line.len) {
+        const byte = line[index];
+        index += 1;
+        if (hex_mode) {
+            if (byte == '#') break;
+            if (byte == ' ' or byte == '\t') continue;
+            if (byte == '\'') {
+                if (high_nibble != null) return err.Error.InvalidParameter;
+                hex_mode = false;
+                continue;
+            }
+            const nibble = decodeRecordTextHexNibble(byte) orelse
+                return err.Error.InvalidParameter;
+            if (high_nibble) |high| {
+                try out.append(allocator, (high << 4) | nibble);
+                high_nibble = null;
+            } else {
+                high_nibble = nibble;
+            }
+        } else {
+            if (byte == '\'') {
+                if (index < line.len and line[index] == '\'') {
+                    index += 1;
+                    try out.append(allocator, '\'');
+                } else {
+                    hex_mode = true;
+                }
+            } else {
+                try out.append(allocator, byte);
+            }
+        }
+    }
+    if (!hex_mode) return err.Error.InvalidParameter;
+    if (high_nibble != null) return err.Error.InvalidParameter;
+}
+
+fn decodeRecordTextHexNibble(byte: u8) ?u8 {
+    return switch (byte) {
+        '0'...'9' => byte - '0',
+        'a'...'f' => byte - 'a' + 10,
+        'A'...'F' => byte - 'A' + 10,
+        else => null,
+    };
+}
 
 const PcapByteOrder = enum { big, little };
 
@@ -473,5 +548,42 @@ test "record_text_skips_comments" {
     defer reader.close();
     try std.testing.expectEqualStrings("AB", (try reader.next()).?);
     try std.testing.expectEqualStrings("CD", (try reader.next()).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+}
+
+test "record_dump_decodes_with_mixed_reader" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const path = try tempPath(allocator, "dumpdecode");
+    defer allocator.free(path);
+    defer deleteQuietly(io, path);
+
+    const payload = "AB\x00CD\xffAB\x00CD\xffAB\x00CD\xff";
+    var writer = try RecordWriter.open(io, allocator, path, .dump, false);
+    try writer.write(payload);
+    writer.close();
+
+    var reader = try RecordReader.open(io, allocator, path, .mixed);
+    defer reader.close();
+    try std.testing.expectEqualStrings(payload, (try reader.next()).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+}
+
+test "record_mixed_skips_inline_comments_and_decodes_quotes" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const path = try tempPath(allocator, "mixedinline");
+    defer allocator.free(path);
+    defer deleteQuietly(io, path);
+
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = path,
+        .data = "41 42 # trailing comment\n4d 49 58\n\n" ++
+            "'a''b' 23 43 # comment\n",
+    });
+    var reader = try RecordReader.open(io, allocator, path, .mixed);
+    defer reader.close();
+    try std.testing.expectEqualStrings("ABMIX", (try reader.next()).?);
+    try std.testing.expectEqualStrings("a'b#C", (try reader.next()).?);
     try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
 }

@@ -56,6 +56,9 @@
 
 库代码目标 ≥ 95%。CI `-p nz-net --fail-under-lines 95` 强制；wrap 折行为基础实现（列宽 76），与 netwib 像素级差异若有则在工具 12 验收时再对齐。
 
+`dump` 输出已对齐 C 的 16 字节行、四字节分组与索引 52 的 `# ` ASCII 注释列
+（`encode_dump_aligns_ascii_comment_column`），供工具 28/29 往返使用。
+
 ## 依赖
 
 [err.md](err.md)
