@@ -8,6 +8,7 @@ const std = @import("std");
 const nz_arg = @import("nz_arg");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
+const chunk_files = @import("chunk_files.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -81,7 +82,7 @@ fn splitFile(
     defer source_file.close(ctx.io);
 
     var chunk_number: u64 = 1;
-    var chunk_path = try buildChunkPath(ctx.allocator, source_path, chunk_number);
+    var chunk_path = try chunk_files.numberedPath(ctx.allocator, source_path, chunk_number);
     var chunk_file = try createChunkFile(ctx.io, chunk_path, failure);
     var chunk_open = true;
     defer if (chunk_open) chunk_file.close(ctx.io);
@@ -108,7 +109,11 @@ fn splitFile(
 
         if (!chunk_open) {
             chunk_number += 1;
-            chunk_path = try buildChunkPath(ctx.allocator, source_path, chunk_number);
+            chunk_path = try chunk_files.numberedPath(
+                ctx.allocator,
+                source_path,
+                chunk_number,
+            );
             chunk_file = try createChunkFile(ctx.io, chunk_path, failure);
             chunk_open = true;
             remaining = chunk_size;
@@ -131,14 +136,6 @@ fn splitFile(
             chunk_open = false;
         }
     }
-}
-
-fn buildChunkPath(
-    allocator: std.mem.Allocator,
-    source_path: []const u8,
-    chunk_number: u64,
-) error{OutOfMemory}![]u8 {
-    return allocator.print("{s}.{d}", .{ source_path, chunk_number });
 }
 
 fn createChunkFile(

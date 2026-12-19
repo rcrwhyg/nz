@@ -438,6 +438,15 @@ pub fn tool128Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool128_specs, null) catch unreachable;
 }
 
+/// 工具 129 参数表（对照 `000129.c` / `spec/netwox/files/129.md`）。
+const tool129_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "file", "filename without .1/.2 extension"),
+};
+
+pub fn tool129Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool129_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -523,6 +532,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         31 => tool31Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
+        129 => tool129Schema(),
         169 => tool169Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
@@ -704,6 +714,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Split a file into numbered chunks (.1, .2, ...).",
             .example = "nz 128 -f big.bin -s 10",
             .usage = "nz 128|-|file-split -f file [-s uint32]",
+        },
+        129 => .{
+            .help = "Reassemble numbered chunks (.1, .2, ...) into the original file.",
+            .example = "nz 129 -f big.bin",
+            .usage = "nz 129|-|file-join -f file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
