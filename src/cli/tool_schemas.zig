@@ -559,6 +559,16 @@ pub fn tool219Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool219_specs, null) catch unreachable;
 }
 
+/// 工具 220 参数表（对照 `000220.c` / `spec/netwox/files/220.md`）。
+const tool220_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "source binary file"),
+    ArgSpec.requiredString('o', "dst-file", "destination Base64 file"),
+};
+
+pub fn tool220Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool220_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -609,6 +619,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         213 => tool213Schema(),
         216 => tool216Schema(),
         219 => tool219Schema(),
+        220 => tool220Schema(),
         else => null,
     };
 }
@@ -817,6 +828,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Compute MD2, MD4, MD5, RIPEMD and SHA hashes of a file.",
             .example = "nz 219 -f empty",
             .usage = "nz 219|-|file-hash -f file [-t|+t] [-2|+2] [-4|+4] [-5|+5] [-C|+C] [-D|+D] [-E|+E] [-F|+F] [-G|+G] [-J|+J] [-K|+K]",
+        },
+        220 => .{
+            .help = "Encode a binary file as wrapped Base64 text.",
+            .example = "nz 220 -i a.bin -o a.b64",
+            .usage = "nz 220|-|file-b64-enc -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
