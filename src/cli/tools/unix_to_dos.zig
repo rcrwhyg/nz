@@ -9,6 +9,7 @@ const nz_arg = @import("nz_arg");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const file_io = @import("file_io.zig");
+const line_endings = @import("line_endings.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -61,7 +62,7 @@ pub fn runUnixToDos(
             };
             defer ctx.allocator.free(contents);
 
-            const converted = try convertUnixToDos(ctx.allocator, contents);
+            const converted = try line_endings.convert(ctx.allocator, contents, .dos);
             defer ctx.allocator.free(converted);
             file_io.writeAllAtomic(
                 ctx.io,
@@ -82,44 +83,6 @@ pub fn runUnixToDos(
             return ctx.allocator.alloc(u8, 0);
         },
     }
-}
-
-fn convertUnixToDos(
-    allocator: std.mem.Allocator,
-    input: []const u8,
-) error{OutOfMemory}![]u8 {
-    var output: std.ArrayList(u8) = .empty;
-    errdefer output.deinit(allocator);
-
-    var line_start: usize = 0;
-    var index: usize = 0;
-    while (index < input.len) {
-        const byte = input[index];
-        if (byte == '\n') {
-            try output.appendSlice(allocator, input[line_start..index]);
-            try output.appendSlice(allocator, "\r\n");
-            index += 1;
-            line_start = index;
-            continue;
-        }
-        if (byte == '\r') {
-            try output.appendSlice(allocator, input[line_start..index]);
-            try output.appendSlice(allocator, "\r\n");
-            index += 1;
-            // C 的 line IO 把连续 CR 及其后的单个 LF 当作一个行尾。
-            while (index < input.len and input[index] == '\r') : (index += 1) {}
-            if (index < input.len and input[index] == '\n') index += 1;
-            line_start = index;
-            continue;
-        }
-        index += 1;
-    }
-
-    if (line_start < input.len) {
-        try output.appendSlice(allocator, input[line_start..]);
-        try output.appendSlice(allocator, "\r\n");
-    }
-    return output.toOwnedSlice(allocator);
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
