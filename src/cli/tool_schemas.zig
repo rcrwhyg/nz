@@ -481,6 +481,15 @@ pub fn tool187Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool187_specs, null) catch unreachable;
 }
 
+/// 工具 186 参数表（对照 `000186.c` / `spec/netwox/files/186.md`）。
+const tool186_specs = [_]ArgSpec{
+    ArgSpec.requiredU32('m', "millisecond", "number of milliseconds"),
+};
+
+pub fn tool186Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool186_specs, null) catch unreachable;
+}
+
 /// 工具 213 参数表（对照 `000213.c` / `spec/netwox/info/213.md`）。
 const tool213_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list of addresses to display"),
@@ -534,6 +543,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         128 => tool128Schema(),
         129 => tool129Schema(),
         169 => tool169Schema(),
+        186 => tool186Schema(),
         187 => tool187Schema(),
         213 => tool213Schema(),
         else => null,
@@ -719,6 +729,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Reassemble numbered chunks (.1, .2, ...) into the original file.",
             .example = "nz 129 -f big.bin",
             .usage = "nz 129|-|file-join -f file",
+        },
+        186 => .{
+            .help = "Sleep for a requested number of milliseconds.",
+            .example = "nz 186 -m 1000",
+            .usage = "nz 186|-|sleep-ms -m uint32",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

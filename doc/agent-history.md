@@ -50,11 +50,13 @@
     空输入 `.1` 与整除不多建空块语义；capability ledger 更新为 37/186。
 22. **工具 129 落地**：`file-join` 顺序流式拼回编号块并在首个缺号处停止，补齐
     128↔129 多位数块号往返；capability ledger 更新为 38/186。
+23. **工具 186 落地**：`sleep-ms` 通过 `std.Io.sleep` 等待并提供注入 sleeper；
+    测试假时钟不进行真实等待；capability ledger 更新为 39/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–31、127–129、169、187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–31、127–129、169、186–187、213；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
