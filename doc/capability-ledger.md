@@ -12,16 +12,16 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 68 |
-| 已登记未实现 | 137 |
+| 已实现 | 69 |
+| 已登记未实现 | 136 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **68 / 186（36.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **69 / 186（37.1%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
-| spoof-ip | 16 | 13 | 3 | 0 |
+| spoof-ip | 16 | 14 | 2 | 0 |
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
@@ -128,6 +128,7 @@
 | 143 | `spoof-eth-ip6-icmp6` | Spoof EthernetIp6Icmp6 packet |
 | 144 | `spoof-ip6` | Spoof Ip6 packet |
 | 145 | `spoof-ip6-udp` | Spoof Ip6Udp packet |
+| 146 | `spoof-ip6-tcp` | Spoof Ip6Tcp packet |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |

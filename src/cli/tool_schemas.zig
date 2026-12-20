@@ -915,6 +915,45 @@ pub fn tool145Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool145_specs, null) catch unreachable;
 }
 
+/// 工具 146 参数表（对照 `000146.c` / `spec/netwox/spoof/146.md`）。
+const tool146_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
+    ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
+    ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
+    adv(ArgSpec.optionalU32('J', "tcp-doff", "TCP data offset", null)),
+    ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
+    ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
+    ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
+    ArgSpec.optionalBool('v', "tcp-reserved4", "TCP reserved4"),
+    ArgSpec.optionalBool('w', "tcp-cwr", "TCP cwr"),
+    ArgSpec.optionalBool('x', "tcp-ece", "TCP ece"),
+    ArgSpec.optionalBool('y', "tcp-urg", "TCP urg"),
+    ArgSpec.optionalBool('z', "tcp-ack", "TCP ack"),
+    ArgSpec.optionalBool('A', "tcp-psh", "TCP psh"),
+    ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
+    ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
+    ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
+    adv(ArgSpec.optionalU32('K', "tcp-checksum", "TCP checksum", null)),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
+    ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
+};
+
+pub fn tool146Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool146_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -1139,6 +1178,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         143 => tool143Schema(),
         144 => tool144Schema(),
         145 => tool145Schema(),
+        146 => tool146Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1435,6 +1475,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an IPv6/UDP packet through a raw or link-layer spoof channel.",
             .example = "nz 145 --ip6-dst 2001:db8::1 --udp-dst 53",
             .usage = "nz 145|-|spoof-ip6-udp [-c uint32] [-l uint32] [-f uint32] [-g uint32] [-h ip] [-i ip] [-j ip6exts] [-o port] [-p port] [-q mixed_data] [-a spoofip] [-e uint32] [-s uint32] [-t uint32]",
+        },
+        146 => .{
+            .help = "Send an IPv6/TCP packet through a raw or link-layer spoof channel.",
+            .example = "nz 146 --ip6-dst 2001:db8::1 --tcp-syn",
+            .usage = "nz 146|-|spoof-ip6-tcp [-c uint32] [-l uint32] [-f uint32] [-g uint32] [-h ip] [-i ip] [-j ip6exts] [-o port] [-p port] [-q uint32] [-r uint32] [-s|+s] [-t|+t] [-u|+u] [-v|+v] [-w|+w] [-x|+x] [-y|+y] [-z|+z] [-A|+A] [-B|+B] [-C|+C] [-D|+D] [-E uint32] [-F uint32] [-G tcpopts] [-H mixed_data] [-a spoofip] [-e uint32] [-J uint32] [-K uint32]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

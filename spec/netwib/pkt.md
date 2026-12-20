@@ -72,7 +72,7 @@ IPv6 扩展链首期（工具 141/145 用）已覆盖：
 - [x] `udp_encode_ipv6_pseudo_checksum`：IPv6 伪头、UDP 段长度与自动
   校验和
 
-TCP 头编解码（工具 8 / 36 / 142 用）已覆盖：
+TCP 头编解码（工具 8 / 36 / 142 / 146 用）已覆盖：
 
 - [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位（含 CWR/ECE）
 - [x] `tcp_netwib_vector`：官方 netwibtest_pkt_tcphdr 向量（2026-12-09 搬运）
