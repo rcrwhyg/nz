@@ -214,11 +214,14 @@
 76. **工具 69 落地**：`scan-udp` 复用 IP×端口迭代与共享 UDP 组包/端口
     不可达解码，完成 UDP closed/timeout 扫描与 useful 输出规则；
     capability ledger 更新为 92/186。
+77. **工具 70 落地**：`scan-udp-eth` 复用邻居解析、ARP/NS 应答与共享 UDP
+    组包/端口不可达解码，完成 Ethernet UDP 扫描与 useful/timeout 规则；
+    capability ledger 更新为 93/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–69、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–70、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
