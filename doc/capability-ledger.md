@@ -12,16 +12,16 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 51 |
-| 已登记未实现 | 154 |
+| 已实现 | 52 |
+| 已登记未实现 | 153 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **51 / 186（27.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **52 / 186（28.0%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
-| spoof-ip | 16 | 0 | 16 | 0 |
+| spoof-ip | 16 | 1 | 15 | 0 |
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
@@ -108,6 +108,7 @@
 | 35 | `spoof-eth-ip4-udp` | Spoof EthernetIp4Udp packet |
 | 36 | `spoof-eth-ip4-tcp` | Spoof EthernetIp4Tcp packet |
 | 37 | `spoof-eth-ip4-icmp4` | Spoof EthernetIp4Icmp4 packet |
+| 38 | `spoof-ip4` | Spoof Ip4 packet |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

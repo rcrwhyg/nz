@@ -34,5 +34,5 @@
 | [192.md](192.md) | 192 | `spoof-sample-ssrr` |
 
 状态：工具 32 `spoof-eth`、33 `spoof-eth-arp`、34 `spoof-eth-ip4`、
-35 `spoof-eth-ip4-udp`、36 `spoof-eth-ip4-tcp`、37 `spoof-eth-ip4-icmp4`
-已实现；其余 spoof 工具仍为 `draft`。
+35 `spoof-eth-ip4-udp`、36 `spoof-eth-ip4-tcp`、37 `spoof-eth-ip4-icmp4`、
+38 `spoof-ip4` 已实现；其余 spoof 工具仍为 `draft`。

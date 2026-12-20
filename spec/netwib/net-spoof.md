@@ -2,7 +2,7 @@
 
 - 模块：net / spoof
 - 对照：`netwib-doc_html/` sniff/spoof 段 + `net/spoof*.h`
-- 状态：partial（首期切片：假后端 + Linux AF_PACKET 链路发送；IP 路径/macOS BPF 待续）
+- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + IP 策略与 Linux raw IP/link 回退；macOS raw/BPF、Windows 与 link 路径分片待续）
 
 ## 能力
 
@@ -30,11 +30,24 @@
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。
 
+### IP 路径首期
+
+- `IpSpoofStrategy.parse` 覆盖全部名称与别名：`raw`、`linkf`、`linkb`、
+  `linkfb`、`rawlinkf/b/fb`、`linkf/b/fbraw`、`link`、`rawlink`、`linkraw`、
+  `best`；`best` 等计划按 link/raw 顺序与源 MAC 模式表示。
+- `IpSpoof.open` 惰性选择后端；`RawIpSpoof` 在 Linux 走
+  `AF_INET/SOCK_RAW/IPPROTO_RAW` + `IP_HDRINCL` 裸 syscall，其他平台返回
+  `NotImplemented`。
+- link 路径按目的 IPv4 查询本机路由与 ARP，构造 Ethernet 头后复用
+  `LinkSpoof`；主路径失败按策略回退。
+- 已知缺口：link 路径尚未按 IPv4 最小 MTU 分片；macOS raw/link、Windows
+  后端仍待交付。
+
 ### 待续
 
-- IP 路径 `openSpoofIp` 与 `--spoofip` 策略（`best`/`linkraw`/raw 源 MAC 填充）
+- `IpSpoof` link 路径 IPv4 分片（依赖 `pkt/ipfrag`）
 - `spoof_link_rejects_non_ether`（DLT 校验在 conv/packet 层接入后）
-- macOS BPF 后端（net-spoof 1b）
+- macOS raw/BPF 后端与 Windows 后端
 
 ## 非目标
 
@@ -47,11 +60,12 @@
 首期切片已覆盖：
 
 - [x] `spoof_link_fake_records_frame`：假链路通道记下完整以太网帧
+- [x] `spoof_ip_strategy_parses_all_names`：全部 14 个 spoofip 名称/别名解析
+- [x] `spoof_ip_best_is_link_then_raw`：`best` 首选 link、回退 raw
 
 后续分期：
 
 - [ ] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败
-- [ ] `spoof_ip_best_alias`：`best` 与 `linkraw` 同一策略
 - [ ] `spoof_real_ignored_in_ci`：真发送路径 feature/忽略
 
 CI 全走假后端；Linux 真路径只做编译期检查，不发真帧。

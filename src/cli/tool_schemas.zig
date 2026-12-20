@@ -582,6 +582,30 @@ pub fn tool37Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool37_specs, null) catch unreachable;
 }
 
+/// 工具 38 参数表（对照 `000038.c` / `spec/netwox/spoof/038.md`）。
+const tool38_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
+    adv(ArgSpec.optionalU32('p', "ip4-ihl", "IP4 ihl", 5)),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
+    adv(ArgSpec.optionalU32('q', "ip4-totlen", "IP4 totlen", null)),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
+    ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
+    ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    adv(ArgSpec.optionalU32('r', "ip4-checksum", "IP4 checksum", null)),
+    ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
+    ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
+    ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
+    ArgSpec.optionalString('o', "ip4-data", "mixed data", null),
+};
+
+pub fn tool38Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool38_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -789,6 +813,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         35 => tool35Schema(),
         36 => tool36Schema(),
         37 => tool37Schema(),
+        38 => tool38Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1000,6 +1025,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an Ethernet/IPv4/ICMPv4 packet through a link-layer spoof channel.",
             .example = "nz 37 --ip4-dst 192.0.2.1 --icmp-type 8",
             .usage = "nz 37|-|spoof-eth-ip4-icmp4 [-d device] [-a eth] [-b eth] [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o uint32] [-p uint32] [-q uint32] [-r uint32] [-s uint32] [-t uint32] [-u uint32]",
+        },
+        38 => .{
+            .help = "Send an IPv4 packet through a raw or link-layer spoof channel.",
+            .example = "nz 38 --ip4-dst 192.0.2.1",
+            .usage = "nz 38|-|spoof-ip4 [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o mixed_data] [-a spoofip] [-p uint32] [-q uint32] [-r uint32]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
