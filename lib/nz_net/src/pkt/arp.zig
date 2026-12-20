@@ -24,6 +24,8 @@ const protocol_len: u8 = 4;
 pub const ArpOperation = enum(u16) {
     request = 1,
     reply = 2,
+    rarp_request = 3,
+    rarp_reply = 4,
 };
 
 /// 一条 ARP 报文。
@@ -71,6 +73,8 @@ pub const ArpPacket = struct {
         const operation: ArpOperation = switch (std.mem.readInt(u16, bytes[6..8], .big)) {
             1 => .request,
             2 => .reply,
+            3 => .rarp_request,
+            4 => .rarp_reply,
             else => return err.Error.InvalidParameter,
         };
         return .{
@@ -161,4 +165,26 @@ test "arp_netwib_vector" {
     const decoded = try ArpPacket.decode(bytes);
     try std.testing.expect(decoded.sender_protocol.eql(packet.sender_protocol));
     try std.testing.expect(decoded.target_protocol.eql(packet.target_protocol));
+}
+
+test "arp_rarp_op_fields" {
+    const allocator = std.testing.allocator;
+    const operations = [_]ArpOperation{ .rarp_request, .rarp_reply };
+    for (operations) |operation| {
+        const packet = ArpPacket{
+            .operation = operation,
+            .sender_hardware = EthernetAddress.fromBytes(.{ 0, 1, 2, 3, 4, 5 }),
+            .sender_protocol = Ipv4Address.fromBytes(.{ 10, 0, 0, 2 }),
+            .target_hardware = EthernetAddress.fromBytes(.{ 6, 7, 8, 9, 10, 11 }),
+            .target_protocol = Ipv4Address.fromBytes(.{ 10, 0, 0, 1 }),
+        };
+        const bytes = try packet.encode(allocator);
+        defer allocator.free(bytes);
+        const decoded = try ArpPacket.decode(bytes);
+        try std.testing.expectEqual(operation, decoded.operation);
+        try std.testing.expect(decoded.sender_hardware.eql(packet.sender_hardware));
+        try std.testing.expect(decoded.sender_protocol.eql(packet.sender_protocol));
+        try std.testing.expect(decoded.target_hardware.eql(packet.target_hardware));
+        try std.testing.expect(decoded.target_protocol.eql(packet.target_protocol));
+    }
 }

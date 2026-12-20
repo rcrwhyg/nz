@@ -10,15 +10,13 @@ const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const sniff_common = @import("sniff_common.zig");
+const spoof_common = @import("spoof_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const EthernetFrame = nz_net.pkt.stack_eth.EthernetFrame;
 const EthernetType = nz_net.pkt.stack_eth.EthernetType;
-
-const default_eth_src = EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
-const default_eth_dst = EthernetAddress.fromBytes(.{ 0x00, 0x08, 0x09, 0x0a, 0x0b, 0x0c });
 
 /// 工具 32 失败。
 pub const SpoofEthError = error{
@@ -156,14 +154,14 @@ fn parseOptions(
                 values,
                 'a',
                 "eth-src",
-                default_eth_src,
+                spoof_common.default_eth_src,
                 failure,
             );
             const eth_dst = try parseAddressOption(
                 values,
                 'b',
                 "eth-dst",
-                default_eth_dst,
+                spoof_common.default_eth_dst,
                 failure,
             );
             const eth_type: u16 = @truncate(values.getU32('c') orelse 0);
@@ -276,28 +274,15 @@ fn displayPacket(
     options: Options,
     failure: ?*Fail,
 ) SpoofEthError!void {
-    const source_text = try options.eth_src.textAlloc(ctx.allocator);
-    defer ctx.allocator.free(source_text);
-    const destination_text = try options.eth_dst.textAlloc(ctx.allocator);
-    defer ctx.allocator.free(destination_text);
-
-    var detail = memfmt.Buf.init(ctx.allocator);
-    defer detail.deinit();
-    try detail.print(
-        " {s}->{s} type:0x{x:0>4}",
-        .{ source_text, destination_text, options.eth_type },
-    );
-
     var display = memfmt.Buf.init(ctx.allocator);
     defer display.deinit();
-    try display.writeAll("Ethernet");
-    var title_width: usize = "Ethernet".len;
-    while (title_width < 64) : (title_width += 1) try display.writeByte('_');
-    try display.writeAll(".\n|");
-    try display.writeAll(detail.slice());
-    var detail_width: usize = detail.slice().len;
-    while (detail_width < 63) : (detail_width += 1) try display.writeByte(' ');
-    try display.writeAll("|\n|_______________________________________________________________|\n");
+    try spoof_common.writeEthernetArray(
+        ctx.allocator,
+        &display,
+        options.eth_src,
+        options.eth_dst,
+        options.eth_type,
+    );
 
     if (options.eth_data.len != 0) {
         const dump = try nz_net.dat.encodeBytes(

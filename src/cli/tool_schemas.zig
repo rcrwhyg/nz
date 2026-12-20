@@ -430,6 +430,23 @@ pub fn tool32Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool32_specs, null) catch unreachable;
 }
 
+/// 工具 33 参数表（对照 `000033.c` / `spec/netwox/spoof/033.md`）。
+const tool33_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalU32('c', "eth-type", "Ethernet type", 2054),
+    ArgSpec.optionalU32('e', "arp-op", "ARP op: 1=ARPREQ, 2=ARPREP, 3=RARPREQ, 4=RARPREP", 1),
+    ArgSpec.optionalString('f', "arp-ethsrc", "ARP ethsrc", null),
+    ArgSpec.optionalString('g', "arp-ipsrc", "ARP ipsrc", "0.0.0.0"),
+    ArgSpec.optionalString('h', "arp-ethdst", "ARP ethdst", "0:0:0:0:0:0"),
+    ArgSpec.optionalString('i', "arp-ipdst", "ARP ipdst", "0.0.0.0"),
+};
+
+pub fn tool33Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool33_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -632,6 +649,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         30 => tool30Schema(),
         31 => tool31Schema(),
         32 => tool32Schema(),
+        33 => tool33Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -818,6 +836,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send a raw Ethernet frame through a link-layer spoof channel.",
             .example = "nz 32 --eth-dst 0:8:9:a:b:c --eth-data 'hello'",
             .usage = "nz 32|-|spoof-eth [-d device] [-a eth] [-b eth] [-c uint32] [-e mixed_data]",
+        },
+        33 => .{
+            .help = "Send an Ethernet ARP or RARP packet through a link-layer spoof channel.",
+            .example = "nz 33 --arp-op 1 --arp-ipdst 192.0.2.1",
+            .usage = "nz 33|-|spoof-eth-arp [-d device] [-a eth] [-b eth] [-c uint32] [-e uint32] [-f eth] [-g ip] [-h eth] [-i ip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

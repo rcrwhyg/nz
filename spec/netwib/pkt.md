@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -44,12 +44,13 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 - [x] `eth_ip4_udp_roundtrip`：最小 Ethernet+IPv4+UDP 编解码字节一致（自动 checksum）
 - [x] `ipv4_literal_checksum_not_recomputed`：用户给定 checksum 则输出中保持该值
 
-ARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
+ARP/RARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
 
 - [x] `arp_roundtrip`：request 编解码往返一致
 - [x] `arp_known_vector_request`：28 字节线格式与已知向量逐字节一致
 - [x] `arp_netwib_vector`：官方 netwibtest_pkt_arphdr 向量（2026-12-08 搬运）
 - [x] `arp_decode_rejects_truncated_and_foreign`：截断或非 Ethernet/IPv4 形态拒绝
+- [x] `arp_rarp_op_fields`：RARP 操作码 3/4 与四方地址编解码往返一致
 - [x] `ipv4_netwib_literal_vector`：官方 netwibtest_pkt_iphdr 字面头向量（2026-12-08 搬运）
 - [x] `udp_netwib_vector`：官方 netwibtest_pkt_udphdr 字面头向量（2026-12-08 搬运）
 
@@ -69,7 +70,6 @@ TCP 头解码（2026-12-09，工具 8 用）已覆盖：
 后续分期：
 
 - [ ] `tcp_syn_flags`：只置 SYN 时**编码**标志位正确（编码待续）
-- [ ] `arp_rarp_op_fields`：RARP 操作码与四方地址（现仅 request/reply）
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零

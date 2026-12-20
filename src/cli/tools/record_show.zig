@@ -346,6 +346,8 @@ fn renderArp(
     const operation = switch (arp.operation) {
         .request => "request",
         .reply => "reply",
+        .rarp_request => "rarp_request",
+        .rarp_reply => "rarp_reply",
     };
     try ctx.stdout.print(
         "  ARP: op={s} sender_mac={s} sender_ip={s} target_mac={s} target_ip={s}\n",
