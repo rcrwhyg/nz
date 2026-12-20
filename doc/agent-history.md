@@ -65,11 +65,14 @@
     空输入保持空文件；capability ledger 更新为 44/186。
 29. **工具 221 落地**：`file-b64-dec` 逐行 strip 后解码，并收紧 `dat` Base64
     解码的长度/填充/尾位校验；补齐 220↔221 往返；capability ledger 更新为 45/186。
+30. **工具 32 落地**：非网络/文件族完成，进入 spoof 族；`spoof-eth` 使用库层
+    Ethernet 组帧、mixed 载荷、array+dump 显示和假通道测试；capability ledger
+    更新为 46/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–31、127–129、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–32、127–129、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

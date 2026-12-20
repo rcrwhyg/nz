@@ -417,6 +417,19 @@ pub fn tool31Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool31_specs, null) catch unreachable;
 }
 
+/// 工具 32 参数表（对照 `000032.c` / `spec/netwox/spoof/032.md`）。
+const tool32_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalU32('c', "eth-type", "Ethernet type", 0),
+    ArgSpec.optionalString('e', "eth-data", "Ethernet data in mixed syntax", null),
+};
+
+pub fn tool32Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool32_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -618,6 +631,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         29 => tool29Schema(),
         30 => tool30Schema(),
         31 => tool31Schema(),
+        32 => tool32Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -799,6 +813,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert a text file from DOS (CRLF) to Unix (LF) line endings.",
             .example = "nz 31 -i dos.txt -o unix.txt",
             .usage = "nz 31|-|dos2unix -i file -o file",
+        },
+        32 => .{
+            .help = "Send a raw Ethernet frame through a link-layer spoof channel.",
+            .example = "nz 32 --eth-dst 0:8:9:a:b:c --eth-data 'hello'",
+            .usage = "nz 32|-|spoof-eth [-d device] [-a eth] [-b eth] [-c uint32] [-e mixed_data]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
