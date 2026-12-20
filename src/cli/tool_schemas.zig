@@ -1094,6 +1094,21 @@ pub fn tool68Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool68_specs, null) catch unreachable;
 }
 
+/// 工具 69 参数表（对照 `000069.c` / `spec/netwox/diagnose/069.md`）。
+const tool69_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list/range of IPs"),
+    ArgSpec.requiredString('p', "ports", "list/range of ports"),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
+    adv(ArgSpec.optionalU32('m', "min-ms", "min delay between packets", 0)),
+    adv(ArgSpec.optionalU32('M', "max-ms", "max millisecond wait for answers", 5000)),
+    adv(ArgSpec.optionalBool('u', "disp-useful", "only display useful info")),
+    adv(ArgSpec.optionalU32('n', "numtargets", "number of simultaneous targets", 20)),
+};
+
+pub fn tool69Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool69_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1542,6 +1557,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         66 => tool66Schema(),
         67 => tool67Schema(),
         68 => tool68Schema(),
+        69 => tool69Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1917,6 +1933,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan TCP ports using explicit Ethernet/IP fields.",
             .example = "nz 68 --ips 192.0.2.1 --ports 80 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 192.0.2.8",
             .usage = "nz 68|-|scan-tcp-eth -i ips -p ports [-d device] [-E eth] [-I ip] [-m uint32] [-M uint32] [-u|+u] [-n uint32]",
+        },
+        69 => .{
+            .help = "Scan UDP ports on several hosts.",
+            .example = "nz 69 --ips 192.0.2.1 --ports 53",
+            .usage = "nz 69|-|scan-udp -i ips -p ports [-s spoofip] [-m uint32] [-M uint32] [-u|+u] [-n uint32]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",

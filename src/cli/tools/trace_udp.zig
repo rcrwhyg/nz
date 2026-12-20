@@ -237,7 +237,8 @@ fn nextEphemeralPort(random: anytype) u16 {
     return @intCast(1024 + (random.nextU32() % span));
 }
 
-fn buildUdpRequest(
+/// 构造一次空载荷 UDP 请求（指定 TTL / hop limit）。
+pub fn buildUdpRequest(
     allocator: std.mem.Allocator,
     source: IpAddress,
     destination: IpAddress,
@@ -336,101 +337,101 @@ fn inspectPortUnreachableIp(
     destination_port: u16,
     ip_bytes: []const u8,
 ) ?trace_icmp.TraceMatch {
-    return switch (destination) {
-        .v4 => |dst| inspectPortUnreachableV4(
-            source,
-            dst,
-            source_port,
-            destination_port,
-            ip_bytes,
-        ),
-        .v6 => |dst| inspectPortUnreachableV6(
-            source,
-            dst,
-            source_port,
-            destination_port,
-            ip_bytes,
-        ),
-    };
-}
-
-fn inspectPortUnreachableV4(
-    source: IpAddress,
-    destination: Ipv4Address,
-    source_port: u16,
-    destination_port: u16,
-    ip_bytes: []const u8,
-) ?trace_icmp.TraceMatch {
-    const src = switch (source) {
-        .v4 => |address| address,
-        .v6 => return null,
-    };
-    const outer = Ipv4Packet.decode(ip_bytes) catch return null;
-    if (!outer.packet.destination.eql(src)) return null;
-    if (!outer.packet.resolvedProtocol().eql(.icmp)) return null;
-    const icmp = Icmp4Packet.decode(outer.payload) catch return null;
-    if (icmp.kind != .destination_unreachable or icmp.code != 3) return null;
-    const bad_ip = switch (icmp.message) {
-        .destination_unreachable => |message| message.bad_ip_packet,
-        else => return null,
-    };
-    const inner = Ipv4Packet.decode(bad_ip) catch return null;
-    if (!inner.packet.resolvedProtocol().eql(.udp)) return null;
-    if (!inner.packet.source.eql(src)) return null;
-    if (!inner.packet.destination.eql(destination)) return null;
-    const ports = parseUdpPorts(inner.payload) orelse return null;
-    if (ports.source != source_port or ports.destination != destination_port) {
+    const port_unreachable = decodePortUnreachableIp(source, ip_bytes) orelse return null;
+    if (!port_unreachable.destination.eql(destination)) return null;
+    if (port_unreachable.source_port != source_port or
+        port_unreachable.destination_port != destination_port)
+    {
         return null;
     }
     return .{
-        .hop = .{ .v4 = destination },
+        .hop = destination,
         .destination_reached = true,
     };
 }
 
-fn inspectPortUnreachableV6(
-    source: IpAddress,
-    destination: Ipv6Address,
+/// 解码后的 ICMP/ICMPv6 UDP 端口不可达内嵌信息。
+pub const UdpPortUnreachable = struct {
+    /// 内嵌原始 UDP 报文的目的 IP。
+    destination: IpAddress,
+    /// 内嵌原始 UDP 源端口。
     source_port: u16,
+    /// 内嵌原始 UDP 目的端口。
     destination_port: u16,
+};
+
+/// 从 ICMP 端口不可达报文中解码内嵌 IP/UDP 地址与端口。
+pub fn decodePortUnreachableIp(
+    source: IpAddress,
     ip_bytes: []const u8,
-) ?trace_icmp.TraceMatch {
-    const src = switch (source) {
-        .v4 => return null,
-        .v6 => |address| address,
-    };
-    const outer = Ipv6Packet.decode(ip_bytes) catch return null;
-    if (!outer.packet.destination.eql(src)) return null;
-    const icmp_upper = nz_net.pkt.locateIpv6UpperLayer(
-        outer.packet.next_header,
-        outer.payload,
-    ) catch return null;
-    if (icmp_upper.next_protocol != 58) return null;
-    const icmp = Icmp6Packet.decode(
-        outer.payload[icmp_upper.payload_offset..],
-    ) catch return null;
-    if (icmp.kind != .destination_unreachable or icmp.code != 4) return null;
-    const bad_ip = switch (icmp.message) {
-        .destination_unreachable => |message| message.bad_ip_packet,
-        else => return null,
-    };
-    const inner = Ipv6Packet.decode(bad_ip) catch return null;
-    if (!inner.packet.source.eql(src)) return null;
-    if (!inner.packet.destination.eql(destination)) return null;
-    const udp_upper = nz_net.pkt.locateIpv6UpperLayer(
-        inner.packet.next_header,
-        inner.payload,
-    ) catch return null;
-    if (udp_upper.next_protocol != 17) return null;
-    const ports = parseUdpPorts(
-        inner.payload[udp_upper.payload_offset..],
-    ) orelse return null;
-    if (ports.source != source_port or ports.destination != destination_port) {
-        return null;
-    }
-    return .{
-        .hop = .{ .v6 = destination },
-        .destination_reached = true,
+) ?UdpPortUnreachable {
+    if (ip_bytes.len == 0) return null;
+    return switch (ip_bytes[0] >> 4) {
+        4 => blk: {
+            const src = switch (source) {
+                .v4 => |address| address,
+                .v6 => break :blk null,
+            };
+            const outer = Ipv4Packet.decode(ip_bytes) catch break :blk null;
+            if (!outer.packet.destination.eql(src)) break :blk null;
+            if (!outer.packet.resolvedProtocol().eql(.icmp)) break :blk null;
+            const icmp = Icmp4Packet.decode(outer.payload) catch break :blk null;
+            if (icmp.kind != .destination_unreachable or icmp.code != 3) {
+                break :blk null;
+            }
+            const bad_ip = switch (icmp.message) {
+                .destination_unreachable => |message| message.bad_ip_packet,
+                else => break :blk null,
+            };
+            const inner = Ipv4Packet.decode(bad_ip) catch break :blk null;
+            if (!inner.packet.resolvedProtocol().eql(.udp)) break :blk null;
+            if (!inner.packet.source.eql(src)) break :blk null;
+            const ports = parseUdpPorts(inner.payload) orelse break :blk null;
+            break :blk .{
+                .destination = .{ .v4 = inner.packet.destination },
+                .source_port = ports.source,
+                .destination_port = ports.destination,
+            };
+        },
+        6 => blk: {
+            const src = switch (source) {
+                .v4 => break :blk null,
+                .v6 => |address| address,
+            };
+            const outer = Ipv6Packet.decode(ip_bytes) catch break :blk null;
+            if (!outer.packet.destination.eql(src)) break :blk null;
+            const icmp_upper = nz_net.pkt.locateIpv6UpperLayer(
+                outer.packet.next_header,
+                outer.payload,
+            ) catch break :blk null;
+            if (icmp_upper.next_protocol != 58) break :blk null;
+            const icmp = Icmp6Packet.decode(
+                outer.payload[icmp_upper.payload_offset..],
+            ) catch break :blk null;
+            if (icmp.kind != .destination_unreachable or icmp.code != 4) {
+                break :blk null;
+            }
+            const bad_ip = switch (icmp.message) {
+                .destination_unreachable => |message| message.bad_ip_packet,
+                else => break :blk null,
+            };
+            const inner = Ipv6Packet.decode(bad_ip) catch break :blk null;
+            if (!inner.packet.source.eql(src)) break :blk null;
+            const udp_upper = nz_net.pkt.locateIpv6UpperLayer(
+                inner.packet.next_header,
+                inner.payload,
+            ) catch break :blk null;
+            if (udp_upper.next_protocol != 17) break :blk null;
+            const ports = parseUdpPorts(
+                inner.payload[udp_upper.payload_offset..],
+            ) orelse break :blk null;
+            break :blk .{
+                .destination = .{ .v6 = inner.packet.destination },
+                .source_port = ports.source,
+                .destination_port = ports.destination,
+            };
+        },
+        else => null,
     };
 }
 
