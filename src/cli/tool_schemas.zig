@@ -979,6 +979,24 @@ pub fn tool61Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool61_specs, null) catch unreachable;
 }
 
+/// 工具 62 参数表（对照 `000062.c` / `spec/netwox/diagnose/062.md`）。
+const tool62_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
+    ArgSpec.optionalU32('p', "dst-port", "UDP destination port", 80),
+    adv(ArgSpec.optionalU32('T', "min-ttl", "min ttl", 1)),
+    adv(ArgSpec.optionalU32('t', "max-ttl", "max ttl", 30)),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('r', "resolve", "resolve hostname")),
+};
+
+pub fn tool62Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool62_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1420,6 +1438,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         59 => tool59Schema(),
         60 => tool60Schema(),
         61 => tool61Schema(),
+        62 => tool62Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1760,6 +1779,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List routers on the path to a UDP port.",
             .example = "nz 61 --dst-ip 192.0.2.1",
             .usage = "nz 61|-|trace-udp -i ip [-p port] [-s spoofip] [-T uint32] [-t uint32] [-m uint32] [-r|+r]",
+        },
+        62 => .{
+            .help = "List routers on the path to a UDP port using explicit Ethernet/IP fields.",
+            .example = "nz 62 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
+            .usage = "nz 62|-|trace-udp-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-p port] [-T uint32] [-t uint32] [-m uint32] [-r|+r]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
