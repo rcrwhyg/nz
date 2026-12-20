@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -72,7 +72,7 @@ IPv6 扩展链首期（工具 141 用）已覆盖：
 - [x] `udp_encode_ipv6_pseudo_checksum`：IPv6 伪头、UDP 段长度与自动
   校验和
 
-TCP 头编解码（工具 8 / 36 用）已覆盖：
+TCP 头编解码（工具 8 / 36 / 142 用）已覆盖：
 
 - [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位（含 CWR/ECE）
 - [x] `tcp_netwib_vector`：官方 netwibtest_pkt_tcphdr 向量（2026-12-09 搬运）
@@ -80,6 +80,8 @@ TCP 头编解码（工具 8 / 36 用）已覆盖：
 - [x] `tcp_syn_flags`：只置 SYN 时编码标志位正确
 - [x] `tcp_encode_options_checksum_and_literal_fields`：options、伪头校验和与
   字面 doff/checksum 生效
+- [x] `tcp_encode_ipv6_pseudo_checksum`：IPv6 伪头、TCP 段长自动 checksum
+  与字面 doff/checksum
 - [x] `tcp_encode_rejects_bad_options_and_offset`：未对齐 options 与 doff > 15 拒绝
 - [x] `ethernet_netwib_vector`：官方 netwibtest_pkt_linkhdr 向量（2026-12-09 搬运）
 

@@ -1,7 +1,7 @@
 //! TCP 头编解码（RFC 793）。
 //!
 //! 对照 netwib `pkt/tcphdr.h` 与 `spec/netwib/pkt.md`。编码支持 options、
-//! IPv4 伪头校验和，以及高级字段的字面 doff/checksum。
+//! IPv4/IPv6 伪头校验和，以及高级字段的字面 doff/checksum。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -11,6 +11,7 @@ const ipv4 = @import("ipv4.zig");
 
 const Ipv4Address = ip.Ipv4Address;
 const Ipv4Protocol = ipv4.Ipv4Protocol;
+const Ipv6Address = ip.Ipv6Address;
 
 /// 线上最小头长。
 pub const wire_len: usize = 20;
@@ -72,6 +73,46 @@ pub const TcpHeader = struct {
         protocol: Ipv4Protocol,
         payload: []const u8,
     ) err.Error![]u8 {
+        return self.encodeWithPseudo(
+            allocator,
+            .{ .ipv4 = .{
+                .source = source,
+                .destination = destination,
+                .protocol = protocol,
+            } },
+            payload,
+        );
+    }
+
+    /// 编码 TCP 段（头 + options + 载荷），使用 IPv6 伪头计算校验和。
+    ///
+    /// `data_offset` / `checksum` 非 null 时按字面写入；options 未对齐、
+    /// 超过 40 字节、doff 超过 15 或段长超过 65535 时返回参数错误。
+    pub fn encodeWithIpv6Pseudo(
+        self: *const TcpHeader,
+        allocator: std.mem.Allocator,
+        source: Ipv6Address,
+        destination: Ipv6Address,
+        protocol: u8,
+        payload: []const u8,
+    ) err.Error![]u8 {
+        return self.encodeWithPseudo(
+            allocator,
+            .{ .ipv6 = .{
+                .source = source,
+                .destination = destination,
+                .protocol = protocol,
+            } },
+            payload,
+        );
+    }
+
+    fn encodeWithPseudo(
+        self: *const TcpHeader,
+        allocator: std.mem.Allocator,
+        pseudo: PseudoHeader,
+        payload: []const u8,
+    ) err.Error![]u8 {
         if (self.options.len % 4 != 0 or self.options.len > 40) {
             return err.Error.InvalidParameter;
         }
@@ -117,8 +158,20 @@ pub const TcpHeader = struct {
         }
         @memcpy(bytes[header_length..], payload);
 
-        const checksum_value = self.checksum orelse
-            ipv4TcpChecksum(source, destination, protocol, bytes);
+        const checksum_value = self.checksum orelse switch (pseudo) {
+            .ipv4 => |value| ipv4TcpChecksum(
+                value.source,
+                value.destination,
+                value.protocol,
+                bytes,
+            ),
+            .ipv6 => |value| ipv6TcpChecksum(
+                value.source,
+                value.destination,
+                value.protocol,
+                bytes,
+            ),
+        };
         std.mem.writeInt(u16, bytes[16..18], checksum_value, .big);
         return bytes;
     }
@@ -160,6 +213,19 @@ pub const TcpHeader = struct {
     }
 };
 
+const PseudoHeader = union(enum) {
+    ipv4: struct {
+        source: Ipv4Address,
+        destination: Ipv4Address,
+        protocol: Ipv4Protocol,
+    },
+    ipv6: struct {
+        source: Ipv6Address,
+        destination: Ipv6Address,
+        protocol: u8,
+    },
+};
+
 fn ipv4TcpChecksum(
     source: Ipv4Address,
     destination: Ipv4Address,
@@ -173,6 +239,23 @@ fn ipv4TcpChecksum(
     var length_bytes: [2]u8 = undefined;
     std.mem.writeInt(u16, &length_bytes, @intCast(segment.len), .big);
     hasher.update(&length_bytes);
+    hasher.update(segment);
+    return hasher.finish();
+}
+
+fn ipv6TcpChecksum(
+    source: Ipv6Address,
+    destination: Ipv6Address,
+    protocol: u8,
+    segment: []const u8,
+) u16 {
+    var hasher = dat.InternetChecksum.init();
+    hasher.update(&source.octets);
+    hasher.update(&destination.octets);
+    var length_bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &length_bytes, @intCast(segment.len), .big);
+    hasher.update(&length_bytes);
+    hasher.update(&[_]u8{ 0, 0, 0, protocol });
     hasher.update(segment);
     return hasher.finish();
 }
@@ -361,5 +444,74 @@ test "tcp_encode_rejects_bad_options_and_offset" {
     try std.testing.expectError(
         err.Error.InvalidParameter,
         header.encodeWithIpv4Pseudo(allocator, source, destination, .tcp, ""),
+    );
+}
+
+test "tcp_encode_ipv6_pseudo_checksum" {
+    const allocator = std.testing.allocator;
+    const source = Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 });
+    const destination = Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 });
+    const header = TcpHeader{
+        .source_port = 12345,
+        .destination_port = 443,
+        .sequence_number = 0x11223344,
+        .acknowledgement_number = 0x55667788,
+        .data_offset = null,
+        .cwr = false,
+        .ece = false,
+        .fin = false,
+        .syn = true,
+        .rst = false,
+        .psh = false,
+        .ack = false,
+        .urg = false,
+        .window = 1500,
+        .checksum = null,
+        .urgent_pointer = 0,
+        .options = &[_]u8{ 2, 4, 0x05, 0xb4 },
+    };
+    const bytes = try header.encodeWithIpv6Pseudo(
+        allocator,
+        source,
+        destination,
+        6,
+        "hello",
+    );
+    defer allocator.free(bytes);
+
+    const decoded = try TcpHeader.decode(bytes);
+    try std.testing.expect(decoded.syn);
+    try std.testing.expectEqual(@as(?u8, 6), decoded.data_offset);
+    try std.testing.expectEqualSlices(u8, header.options, decoded.options);
+
+    const zeroed = try allocator.dupe(u8, bytes);
+    defer allocator.free(zeroed);
+    zeroed[16] = 0;
+    zeroed[17] = 0;
+    var hasher = dat.InternetChecksum.init();
+    hasher.update(&source.octets);
+    hasher.update(&destination.octets);
+    var length_bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &length_bytes, @intCast(bytes.len), .big);
+    hasher.update(&length_bytes);
+    hasher.update(&[_]u8{ 0, 0, 0, 6 });
+    hasher.update(zeroed);
+    try std.testing.expectEqual(hasher.finish(), decoded.checksum.?);
+
+    var literal = header;
+    literal.data_offset = 4;
+    literal.checksum = 0x1234;
+    const literal_bytes = try literal.encodeWithIpv6Pseudo(
+        allocator,
+        source,
+        destination,
+        6,
+        "hi",
+    );
+    defer allocator.free(literal_bytes);
+    try std.testing.expectEqual(@as(u8, 4), literal_bytes[12] >> 4);
+    try std.testing.expectEqual(
+        @as(u16, 0x1234),
+        std.mem.readInt(u16, literal_bytes[16..18], .big),
     );
 }
