@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6 邻居发现选项细分、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -91,9 +91,19 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
 - [x] `icmp4_timestamp_and_literal_checksum`：Timestamp 20 字节体与字面 checksum
 - [x] `icmp4_rejects_unsupported_type_and_truncated`：未实现类型与截断拒绝
 
+ICMPv6（工具 143 用）已覆盖：
+
+- [x] `icmp6_echo_defaults_and_checksum`：Echo Request 随机 id/seq 与
+  IPv6 伪头 checksum
+- [x] `icmp6_all_supported_defaults`：netwib 11 种类型的默认 code、
+  默认体长度与 checksum
+- [x] `icmp6_neighbor_solicit_decode`：识别邻居请求并解出 target
+- [x] `icmp6_message_bodies_roundtrip`：错误包、Echo、RS/RA、NS/NA、
+  Redirect 的全部消息体字段与原始 options 往返
+- [x] `icmp6_rejects_unsupported_and_truncated`：未支持类型与截断拒绝
+
 后续分期：
 
-- [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
 - [x] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
@@ -138,8 +148,9 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位与协议改写，
-尚未提供逐扩展结构化展示或完整选项解析；ICMPv6、IPv6 分片未实现，
-不计入本分期；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
+尚未提供逐扩展结构化展示或完整选项解析；ICMPv6 已覆盖 netwib 的 11
+种报文，但邻居发现 options 仍按原始字节保留，未做 option 级细分校验；
+IPv6 分片未实现；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
 稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖

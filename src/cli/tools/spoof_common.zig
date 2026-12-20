@@ -14,6 +14,7 @@ const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const Ipv6Packet = nz_net.pkt.Ipv6Packet;
 const TcpHeader = nz_net.pkt.TcpHeader;
 const Icmp4Packet = nz_net.pkt.Icmp4Packet;
+const Icmp6Packet = nz_net.pkt.Icmp6Packet;
 
 /// 对照 toolarg 在无本机网卡时的源 MAC 回退值。
 pub const default_eth_src = EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
@@ -540,6 +541,187 @@ pub fn writeIcmp4Array(
         },
     }
     try writeArrayTail(output);
+}
+
+/// 写入 ICMPv6 报文的 array 显示。
+pub fn writeIcmp6Array(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    packet: Icmp6Packet,
+) error{OutOfMemory}!void {
+    try writeArrayHead(output, "ICMP6");
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " type:{d} code:{d} checksum:0x{x:0>4}",
+        .{ @backingInt(packet.kind), packet.code, packet.checksum orelse 0 },
+    );
+    switch (packet.message) {
+        .echo => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " echo id:{d} seq:{d}",
+                .{ message.id, message.sequence_number },
+            );
+            try writeHexChunks(allocator, output, " data:", message.data);
+        },
+        .destination_unreachable => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " reserved:0x{x:0>8}",
+                .{message.reserved},
+            );
+            try writeIcmp6BadIp(allocator, output, message.bad_ip_packet);
+        },
+        .packet_too_big => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " mtu:{d}",
+                .{message.mtu},
+            );
+            try writeIcmp6BadIp(allocator, output, message.bad_ip_packet);
+        },
+        .time_exceeded => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " reserved:0x{x:0>8}",
+                .{message.reserved},
+            );
+            try writeIcmp6BadIp(allocator, output, message.bad_ip_packet);
+        },
+        .parameter_problem => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " pointer:{d}",
+                .{message.pointer},
+            );
+            try writeIcmp6BadIp(allocator, output, message.bad_ip_packet);
+        },
+        .router_solicitation => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " reserved:0x{x:0>8}",
+                .{message.reserved},
+            );
+            try writeIcmp6Options(allocator, output, message.options);
+        },
+        .router_advertisement => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " hoplimit:{d} M:{d} O:{d} reserved:0x{x:0>2}",
+                .{
+                    message.current_hop_limit,
+                    @intFromBool(message.managed_address),
+                    @intFromBool(message.other_stateful),
+                    message.reserved,
+                },
+            );
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " lifetime:{d} reachable:{d} retrans:{d}",
+                .{
+                    message.router_lifetime,
+                    message.reachable_time,
+                    message.retransmission_timer,
+                },
+            );
+            try writeIcmp6Options(allocator, output, message.options);
+        },
+        .neighbor_solicitation => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " reserved:0x{x:0>8}",
+                .{message.reserved},
+            );
+            const target_text = try message.target.textAlloc(allocator);
+            defer allocator.free(target_text);
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " target:{s}",
+                .{target_text},
+            );
+            try writeIcmp6Options(allocator, output, message.options);
+        },
+        .neighbor_advertisement => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " R:{d} S:{d} O:{d} reserved:0x{x:0>8}",
+                .{
+                    @intFromBool(message.router),
+                    @intFromBool(message.solicited),
+                    @intFromBool(message.override),
+                    message.reserved,
+                },
+            );
+            const target_text = try message.target.textAlloc(allocator);
+            defer allocator.free(target_text);
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " target:{s}",
+                .{target_text},
+            );
+            try writeIcmp6Options(allocator, output, message.options);
+        },
+        .redirect => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " reserved:0x{x:0>8}",
+                .{message.reserved},
+            );
+            const target_text = try message.target.textAlloc(allocator);
+            defer allocator.free(target_text);
+            const destination_text = try message.destination.textAlloc(allocator);
+            defer allocator.free(destination_text);
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " target:{s}",
+                .{target_text},
+            );
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " destination:{s}",
+                .{destination_text},
+            );
+            try writeIcmp6Options(allocator, output, message.options);
+        },
+    }
+    try writeArrayTail(output);
+}
+
+fn writeIcmp6BadIp(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    bad_ip_packet: []const u8,
+) error{OutOfMemory}!void {
+    if (bad_ip_packet.len == 0) {
+        try writeArrayLine(output, " bad IP packet: empty");
+    } else {
+        try writeHexChunks(allocator, output, " bad IP:", bad_ip_packet);
+    }
+}
+
+fn writeIcmp6Options(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    options: []const u8,
+) error{OutOfMemory}!void {
+    if (options.len == 0) return;
+    try writeHexChunks(allocator, output, " options:", options);
 }
 
 fn writeBadIpLines(
