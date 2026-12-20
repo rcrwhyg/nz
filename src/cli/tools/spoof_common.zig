@@ -10,6 +10,7 @@ const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Device = nz_net.net.Device;
 const IpOnDevice = nz_net.net.IpOnDevice;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
+const TcpHeader = nz_net.pkt.TcpHeader;
 
 /// 对照 toolarg 在无本机网卡时的源 MAC 回退值。
 pub const default_eth_src = EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
@@ -57,15 +58,27 @@ pub const SystemRandom = struct {
         self.io.random(&bytes);
         return std.mem.readInt(u16, &bytes, .big);
     }
+
+    /// 返回一个随机 `u32`。
+    pub fn nextU32(self: *SystemRandom) u32 {
+        var bytes: [4]u8 = undefined;
+        self.io.random(&bytes);
+        return std.mem.readInt(u32, &bytes, .big);
+    }
 };
 
 /// 测试随机源：固定返回给定值，避免依赖真实熵。
 pub const FixedRandom = struct {
     /// 返回值。
-    value: u16 = 0,
+    value: u32 = 0,
+
+    /// 返回固定值的低 16 位。
+    pub fn nextU16(self: *FixedRandom) u16 {
+        return @truncate(self.value);
+    }
 
     /// 返回固定值。
-    pub fn nextU16(self: *FixedRandom) u16 {
+    pub fn nextU32(self: *FixedRandom) u32 {
         return self.value;
     }
 };
@@ -277,6 +290,67 @@ pub fn writeUdpArray(
         " length:{d} checksum:0x{x:0>4}",
         .{ header.length, header.checksum },
     );
+    try writeArrayTail(output);
+}
+
+/// 写入 TCP 头的 array 显示。
+pub fn writeTcpArray(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    header: TcpHeader,
+) error{OutOfMemory}!void {
+    try writeArrayHead(output, "TCP");
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " source port:{d} destination port:{d}",
+        .{ header.source_port, header.destination_port },
+    );
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " seqnum:0x{x:0>8} acknum:0x{x:0>8}",
+        .{ header.sequence_number, header.acknowledgement_number },
+    );
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " doff:{d} r:{d}{d}{d}{d} C:{d} E:{d} U:{d} A:{d} P:{d} R:{d} S:{d} F:{d}",
+        .{
+            header.data_offset orelse 5,
+            @intFromBool(header.reserved1),
+            @intFromBool(header.reserved2),
+            @intFromBool(header.reserved3),
+            @intFromBool(header.reserved4),
+            @intFromBool(header.cwr),
+            @intFromBool(header.ece),
+            @intFromBool(header.urg),
+            @intFromBool(header.ack),
+            @intFromBool(header.psh),
+            @intFromBool(header.rst),
+            @intFromBool(header.syn),
+            @intFromBool(header.fin),
+        },
+    );
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " window:0x{x:0>4} checksum:0x{x:0>4} urgptr:0x{x:0>4}",
+        .{
+            header.window,
+            header.checksum orelse 0,
+            header.urgent_pointer,
+        },
+    );
+    var offset: usize = 0;
+    while (offset < header.options.len) : (offset += 16) {
+        {
+            const chunk = header.options[offset..@min(offset + 16, header.options.len)];
+            const hex = try nz_net.dat.encodeBytes(allocator, chunk, .hexa);
+            defer allocator.free(hex);
+            try writeFormattedArrayLine(output, allocator, " options: {s}", .{hex});
+        }
+    }
     try writeArrayTail(output);
 }
 

@@ -438,7 +438,7 @@ fn renderTcp(
             .{
                 tcp.sequence_number,
                 tcp.acknowledgement_number,
-                tcp.data_offset,
+                tcp.data_offset orelse 5,
                 boolDigit(tcp.syn),
                 boolDigit(tcp.ack),
                 boolDigit(tcp.fin),
@@ -448,11 +448,11 @@ fn renderTcp(
                 boolDigit(tcp.cwr),
                 boolDigit(tcp.ece),
                 tcp.window,
-                tcp.checksum,
+                tcp.checksum orelse 0,
             },
         );
     }
-    const tcp_header_len = @as(usize, tcp.data_offset) * 4;
+    const tcp_header_len = @as(usize, tcp.data_offset orelse 5) * 4;
     try renderEncodedParts(
         ctx,
         packet[0 .. network_header_end + tcp_header_len],

@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头解码 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；TCP 编码/options、IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -63,16 +63,19 @@ IPv6 固定头（2026-12-09，sniff 族用）已覆盖：
 - [x] `ipv6_netwib_vector`：官方 netwibtest_pkt_iphdr IPv6 向量逐字节一致
 - [x] `ipv6_decode_rejects_truncated_and_bad_version`：截断/版本非 6/声明超长拒绝
 
-TCP 头解码（2026-12-09，工具 8 用）已覆盖：
+TCP 头编解码（工具 8 / 36 用）已覆盖：
 
 - [x] `tcp_decode_ports_and_flags`：端口与 SYN/ACK 等标志位（含 CWR/ECE）
 - [x] `tcp_netwib_vector`：官方 netwibtest_pkt_tcphdr 向量（2026-12-09 搬运）
 - [x] `tcp_decode_rejects_truncated_and_bad_offset`：截断/非法数据偏移拒绝
+- [x] `tcp_syn_flags`：只置 SYN 时编码标志位正确
+- [x] `tcp_encode_options_checksum_and_literal_fields`：options、伪头校验和与
+  字面 doff/checksum 生效
+- [x] `tcp_encode_rejects_bad_options_and_offset`：未对齐 options 与 doff > 15 拒绝
 - [x] `ethernet_netwib_vector`：官方 netwibtest_pkt_linkhdr 向量（2026-12-09 搬运）
 
 后续分期：
 
-- [ ] `tcp_syn_flags`：只置 SYN 时**编码**标志位正确（编码待续）
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零

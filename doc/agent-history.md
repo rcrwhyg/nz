@@ -77,11 +77,14 @@
 33. **工具 35 落地**：`spoof-eth-ip4-udp` 使用分层 Eth+IPv4+UDP 组包，
     补齐 UDP 字面长度保留完整载荷语义、UDP array 显示与共享 RNG；
     capability ledger 更新为 49/186。
+34. **工具 36 落地**：`spoof-eth-ip4-tcp` 补齐 `TcpHeader` 编码、options
+    与伪头校验和，支持全部标志/保留位和字面 doff/checksum；capability
+    ledger 更新为 50/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–35、127–129、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–36、127–129、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
