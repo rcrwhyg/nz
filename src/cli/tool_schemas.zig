@@ -1013,6 +1013,25 @@ pub fn tool63Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool63_specs, null) catch unreachable;
 }
 
+/// 工具 64 参数表（对照 `000064.c` / `spec/netwox/diagnose/064.md`）。
+const tool64_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
+    ArgSpec.optionalU32('p', "protocol", "IP protocol number", 1),
+    ArgSpec.optionalString('D', "ip4-data", "IP payload in mixed syntax", null),
+    adv(ArgSpec.optionalU32('T', "min-ttl", "min ttl", 1)),
+    adv(ArgSpec.optionalU32('t', "max-ttl", "max ttl", 30)),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('r', "resolve", "resolve hostname")),
+};
+
+pub fn tool64Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool64_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1456,6 +1475,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         61 => tool61Schema(),
         62 => tool62Schema(),
         63 => tool63Schema(),
+        64 => tool64Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1806,6 +1826,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List routers on the path on a specified IP protocol.",
             .example = "nz 63 --dst-ip 192.0.2.1 --protocol 1",
             .usage = "nz 63|-|trace-ipproto -i ip [-p uint32] [-D mixed_data] [-s spoofip] [-T uint32] [-t uint32] [-m uint32] [-r|+r]",
+        },
+        64 => .{
+            .help = "List routers on a specified IP protocol using explicit Ethernet/IP fields.",
+            .example = "nz 64 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
+            .usage = "nz 64|-|trace-ipproto-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-p uint32] [-D mixed_data] [-T uint32] [-t uint32] [-m uint32] [-r|+r]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
