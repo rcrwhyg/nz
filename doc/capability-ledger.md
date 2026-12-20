@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 87 |
-| 已登记未实现 | 118 |
+| 已实现 | 88 |
+| 已登记未实现 | 117 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **87 / 186（46.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **88 / 186（47.3%）** |
 
 ## 按族
 
@@ -25,7 +25,7 @@
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
-| scan | 11 | 1 | 10 | 0 |
+| scan | 11 | 2 | 9 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 8 | 2 | 0 |
@@ -135,6 +135,7 @@
 | 62 | `trace-udp-eth` | Traceroute UDP (EthIp spoof) |
 | 63 | `trace-ipproto` | Traceroute on a specified IP protocol |
 | 64 | `trace-ipproto-eth` | Traceroute on a specified IP protocol (EthIp spoof) |
+| 65 | `scan-icmp` | Scan ICMP |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
