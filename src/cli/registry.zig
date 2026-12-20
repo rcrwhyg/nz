@@ -249,7 +249,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 127, 128, 129, 140, 141, 142, 143, 144, 145, 146, 147, 169, 186, 187, 190, 191, 192, 213, 216, 219, 220, 221 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 127, 128, 129, 140, 141, 142, 143, 144, 145, 146, 147, 169, 186, 187, 190, 191, 192, 213, 216, 219, 220, 221 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -260,7 +260,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 127, 128, 129, 140, 141, 142, 143, 144, 145, 146, 147, 169, 186, 187, 190, 191, 192, 213, 216, 219, 220, 221 => {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 127, 128, 129, 140, 141, 142, 143, 144, 145, 146, 147, 169, 186, 187, 190, 191, 192, 213, 216, 219, 220, 221 => {
             var tool_failure: cli_mod.Fail = .none;
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -318,6 +318,7 @@ pub fn invokeTool(
                 53 => @import("tools/tools.zig").runPingUdp(ctx, tool_arguments, &tool_failure),
                 54 => @import("tools/tools.zig").runPingUdpEth(ctx, tool_arguments, &tool_failure),
                 55 => @import("tools/tools.zig").runPingArp(ctx, tool_arguments, &tool_failure),
+                56 => @import("tools/tools.zig").runPingArpEth(ctx, tool_arguments, &tool_failure),
                 140 => @import("tools/tools.zig").runSpoofEthIp6(ctx, tool_arguments, &tool_failure),
                 141 => @import("tools/tools.zig").runSpoofEthIp6Udp(ctx, tool_arguments, &tool_failure),
                 142 => @import("tools/tools.zig").runSpoofEthIp6Tcp(ctx, tool_arguments, &tool_failure),

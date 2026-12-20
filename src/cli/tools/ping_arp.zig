@@ -181,11 +181,12 @@ pub fn runPingArp(
             try validateDlt(spoof.dlt(), "spoof dlt", failure);
 
             var random = spoof_common.SystemRandom{ .io = ctx.io };
-            try runWithChannels(
+            try runArpLoop(
                 ctx,
-                options,
+                options.loop,
                 endpoint.source_ip,
                 endpoint.source_ethernet,
+                options.destination,
                 &sniff,
                 &spoof,
                 &random,
@@ -213,11 +214,12 @@ pub fn runPingArpWith(
             try validateDlt(sniff.dlt(), "sniff dlt", failure);
             try validateDlt(spoof.dlt(), "spoof dlt", failure);
             var random = spoof_common.FixedRandom{};
-            try runWithChannels(
+            try runArpLoop(
                 ctx,
-                options,
+                options.loop,
                 source_ip,
                 source_ethernet,
+                options.destination,
                 sniff,
                 spoof,
                 &random,
@@ -228,11 +230,13 @@ pub fn runPingArpWith(
     }
 }
 
-fn runWithChannels(
+/// 以 ARP Probe 执行共享 Ping 循环；路由与显式 EthIP 路径共用。
+pub fn runArpLoop(
     ctx: *RunCtx,
-    options: Options,
+    loop_options: ping_icmp.LoopOptions,
     source_ip: Ipv4Address,
     source_ethernet: EthernetAddress,
+    destination_ip: Ipv4Address,
     sniff: anytype,
     spoof: anytype,
     random: anytype,
@@ -241,15 +245,15 @@ fn runWithChannels(
     var probe = ArpProbe{
         .source_ip = source_ip,
         .source_ethernet = source_ethernet,
-        .destination_ip = options.destination,
+        .destination_ip = destination_ip,
     };
     try ping_icmp.runLoopWithProbe(
         ArpProbe,
         ctx,
-        options.loop,
+        loop_options,
         .{
             .source = .{ .v4 = source_ip },
-            .destination = .{ .v4 = options.destination },
+            .destination = .{ .v4 = destination_ip },
             .expected_destination_ethernet = source_ethernet,
         },
         &probe,

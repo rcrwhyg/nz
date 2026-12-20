@@ -39,4 +39,4 @@ CI 假通道，不对公网。偶数号为 EthIP spoof。
 
 状态：工具 49 `ping-icmp`、50 `ping-icmp-eth`、51 `ping-tcp`、
 52 `ping-tcp-eth`、53 `ping-udp`、54 `ping-udp-eth`、55 `ping-arp`
-已实现；其余工具仍为 `draft`。
+56 `ping-arp-eth` 已实现；其余工具仍为 `draft`。
