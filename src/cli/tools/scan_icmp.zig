@@ -32,7 +32,8 @@ const Dlt = nz_net.net.sniff.Dlt;
 /// 工具 65 失败。
 pub const ScanIcmpError = ping_icmp.PingError;
 
-const max_simultaneous_targets = 200;
+/// 并发目标槽位上限。
+pub const max_simultaneous_targets: usize = 200;
 const capture_buffer_len: usize = 65550;
 const echo_payload: []const u8 = "abcdefghijkm";
 
@@ -57,9 +58,13 @@ const ScanTarget = struct {
     expire_at: std.Io.Clock.Timestamp,
 };
 
-const IcmpEchoReply = struct {
+/// 解码后的 ICMP Echo Reply 关键字段。
+pub const IcmpEchoReply = struct {
+    /// 回复源 IP。
     source: IpAddress,
+    /// Echo 标识符。
     id: u16,
+    /// Echo sequence。
     sequence_number: u16,
 };
 
@@ -289,7 +294,8 @@ fn runScan(
     }
 }
 
-fn effectiveTargetCount(requested: u32) usize {
+/// 将 `--numtargets` 钳到并发槽位上限。
+pub fn effectiveTargetCount(requested: u32) usize {
     return @intCast(@min(requested, @as(u32, max_simultaneous_targets)));
 }
 
@@ -308,7 +314,8 @@ fn waitForSendSlot(
     };
 }
 
-fn buildEchoRequest(
+/// 构造一次 ICMPv4/v6 Echo Request（TTL/hop limit 128）。
+pub fn buildEchoRequest(
     allocator: std.mem.Allocator,
     source: IpAddress,
     destination: IpAddress,
@@ -424,7 +431,8 @@ fn handleReply(
     }
 }
 
-fn decodeEchoReply(source: IpAddress, ip_bytes: []const u8) ?IcmpEchoReply {
+/// 从已解包的 IP 报文中匹配目的为本机源 IP 的 Echo Reply。
+pub fn decodeEchoReply(source: IpAddress, ip_bytes: []const u8) ?IcmpEchoReply {
     if (ip_bytes.len == 0) return null;
     return switch (ip_bytes[0] >> 4) {
         4 => blk: {
@@ -477,7 +485,8 @@ fn decodeEchoReply(source: IpAddress, ip_bytes: []const u8) ?IcmpEchoReply {
     };
 }
 
-fn printStatus(
+/// 输出 `{ip} : {status}` 单行并刷新。
+pub fn printStatus(
     ctx: *RunCtx,
     address: IpAddress,
     status: []const u8,
