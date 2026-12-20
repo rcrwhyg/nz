@@ -208,11 +208,14 @@
 74. **工具 67 落地**：`scan-tcp` 实现 IP×端口笛卡尔迭代、200 槽位并发
     TCP SYN 扫描、SYN+ACK/RST+ACK 判定及 useful 输出控制；
     capability ledger 更新为 90/186。
+75. **工具 68 落地**：`scan-tcp-eth` 复用邻居解析、ARP/NS 应答与 TCP
+    扫描辅助，完成 EthIP SYN 扫描及 SYN+ACK 后 RST+ACK 回送；
+    capability ledger 更新为 91/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–67、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–68、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

@@ -62,9 +62,11 @@ const ScanTarget = struct {
     expire_at: std.Io.Clock.Timestamp,
 };
 
-const SystemNeighborResolver = struct {
+/// 基于系统配置快照的邻居 MAC 解析器。
+pub const SystemNeighborResolver = struct {
     snapshot: *nz_net.net.system_inventory.SystemLocalConfiguration,
 
+    /// 解析目标 IP 对应的下一跳 MAC；不可达时返回 null。
     pub fn resolve(
         self: *const SystemNeighborResolver,
         address: IpAddress,
@@ -392,7 +394,8 @@ fn handleReply(
     }
 }
 
-fn answerAliveControl(
+/// 应答针对显式源 IP 的 ARP Request / ICMPv6 Neighbor Solicitation。
+pub fn answerAliveControl(
     ctx: *RunCtx,
     source_ip: IpAddress,
     source_ethernet: EthernetAddress,
@@ -616,7 +619,8 @@ fn remainingMilliseconds(
     return @intCast(milliseconds);
 }
 
-fn printNeighborWarning(
+/// 输出未知目标 MAC 警告。
+pub fn printNeighborWarning(
     ctx: *RunCtx,
     address: IpAddress,
     failure: ?*Fail,

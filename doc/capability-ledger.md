@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 90 |
-| 已登记未实现 | 115 |
+| 已实现 | 91 |
+| 已登记未实现 | 114 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **90 / 186（48.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **91 / 186（48.9%）** |
 
 ## 按族
 
@@ -25,7 +25,7 @@
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
-| scan | 11 | 4 | 7 | 0 |
+| scan | 11 | 5 | 6 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 8 | 2 | 0 |
@@ -138,6 +138,7 @@
 | 65 | `scan-icmp` | Scan ICMP |
 | 66 | `scan-icmp-eth` | Scan ICMP (EthIP spoof) |
 | 67 | `scan-tcp` | Scan TCP |
+| 68 | `scan-tcp-eth` | Scan TCP (EthIp spoof) |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

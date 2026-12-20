@@ -50,23 +50,29 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const TargetPair = struct {
+/// 一个 IP × 端口扫描目标。
+pub const TargetPair = struct {
+    /// 目标 IP。
     address: IpAddress,
+    /// 目标端口。
     port: u16,
 };
 
-const TargetIterator = struct {
+/// 按「每个 IP 依次遍历全部端口」展开目标。
+pub const TargetIterator = struct {
     ips: nz_net.net.ip_set.IpAddressSetIterator,
     port_set: *const PortSet,
     ports: nz_net.net.port_set.PortSetIterator = undefined,
     current_ip: ?IpAddress = null,
     initialized: bool = false,
 
-    fn init(addresses: *const IpAddressSet, ports: *const PortSet) TargetIterator {
+    /// 由 IP 集合与端口集合构造迭代器。
+    pub fn init(addresses: *const IpAddressSet, ports: *const PortSet) TargetIterator {
         return .{ .ips = addresses.iterator(), .port_set = ports };
     }
 
-    fn next(self: *TargetIterator) ?TargetPair {
+    /// 下一个 IP×端口组合；耗尽返回 null。
+    pub fn next(self: *TargetIterator) ?TargetPair {
         if (!self.initialized) {
             self.initialized = true;
             self.current_ip = self.ips.next() orelse return null;
@@ -91,8 +97,11 @@ const ScanTarget = struct {
     expire_at: std.Io.Clock.Timestamp,
 };
 
-const TcpReplyInfo = struct {
+/// 解码后的 TCP 扫描回复。
+pub const TcpReplyInfo = struct {
+    /// 回复源 IP。
     source: IpAddress,
+    /// 回复 TCP 头。
     tcp: TcpHeader,
 };
 
@@ -385,7 +394,8 @@ fn handleReply(
     }
 }
 
-fn decodeTcpReply(source: IpAddress, ip_bytes: []const u8) ?TcpReplyInfo {
+/// 从已解包的 IP 报文中解码发往本机源 IP 的 TCP 回复。
+pub fn decodeTcpReply(source: IpAddress, ip_bytes: []const u8) ?TcpReplyInfo {
     if (ip_bytes.len == 0) return null;
     return switch (ip_bytes[0] >> 4) {
         4 => blk: {
@@ -459,7 +469,8 @@ fn remainingMilliseconds(
     return @intCast(milliseconds);
 }
 
-fn printTargetStatus(
+/// 输出 `{ip} - {port} : {status}` 单行并刷新。
+pub fn printTargetStatus(
     ctx: *RunCtx,
     address: IpAddress,
     port: u16,
