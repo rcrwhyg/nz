@@ -96,6 +96,14 @@ pub const TraceMatch = struct {
     hop: IpAddress,
     /// 是否已到达最终目标。
     destination_reached: bool,
+    /// 打印跳行前是否输出协议错误提示（工具 63 使用）。
+    error_note: bool = false,
+};
+
+const NeverInterrupt = struct {
+    fn requested(_: *const NeverInterrupt) bool {
+        return false;
+    }
 };
 
 const IcmpProbe = struct {
@@ -349,6 +357,36 @@ pub fn runTraceLoopWithProbe(
     resolver: anytype,
     failure: ?*Fail,
 ) TraceIcmpError!void {
+    const never_interrupt = NeverInterrupt{};
+    return runTraceLoopWithProbeInterruptible(
+        Probe,
+        ctx,
+        options,
+        config,
+        probe,
+        sniff,
+        spoof,
+        random,
+        resolver,
+        &never_interrupt,
+        failure,
+    );
+}
+
+/// 以自定义 Probe 执行逐跳循环，并在每个发送/读取检查点查询中断状态。
+pub fn runTraceLoopWithProbeInterruptible(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    options: TraceLoopOptions,
+    config: TraceConfig,
+    probe: *Probe,
+    sniff: anytype,
+    spoof: anytype,
+    random: anytype,
+    resolver: anytype,
+    interrupt: anytype,
+    failure: ?*Fail,
+) TraceIcmpError!void {
     if (!sameFamily(config.source, config.destination)) {
         setOperationFailure(failure, "source family");
         return TraceIcmpError.Encode;
@@ -360,6 +398,7 @@ pub fn runTraceLoopWithProbe(
     const dlt = sniff.dlt();
     var ttl: u32 = options.min_ttl;
     while (true) {
+        if (interrupt.requested()) return;
         const id = random.nextU32();
         {
             const request_ip = try probe.buildRequest(
@@ -408,6 +447,7 @@ pub fn runTraceLoopWithProbe(
         });
         var matched: ?TraceMatch = null;
         while (true) {
+            if (interrupt.requested()) return;
             const remaining_ms = remainingMilliseconds(ctx.io, deadline);
             const captured = sniff.read(capture, remaining_ms) catch |read_error|
                 switch (read_error) {
@@ -438,6 +478,9 @@ pub fn runTraceLoopWithProbe(
         }
 
         if (matched) |result| {
+            if (result.error_note) {
+                try printErrorNote(ctx, result.hop, failure);
+            }
             try printHop(
                 ctx,
                 ttl,
@@ -719,6 +762,19 @@ fn printHop(
         try line.print(" ({s})", .{hostname});
     }
     try line.writeByte('\n');
+    try writeOutput(ctx, line.slice(), failure);
+}
+
+fn printErrorNote(
+    ctx: *RunCtx,
+    hop: IpAddress,
+    failure: ?*Fail,
+) TraceIcmpError!void {
+    const hop_text = hop.textAlloc(ctx.allocator) catch return error.OutOfMemory;
+    defer ctx.allocator.free(hop_text);
+    var line = memfmt.Buf.init(ctx.allocator);
+    defer line.deinit();
+    try line.print("Note : {s} sent us an error : stop here\n", .{hop_text});
     try writeOutput(ctx, line.slice(), failure);
 }
 
