@@ -8,6 +8,7 @@ const std = @import("std");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const sample_tool = @import("spoof_sample_tool.zig");
+const sample_ip4opts = @import("spoof_sample_ip4opts.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -17,10 +18,9 @@ const TcpHeader = nz_net.pkt.TcpHeader;
 /// 工具 43 失败。
 pub const SpoofSampleNoopError = sample_tool.RunError;
 
-const noop_ipv4_options = [_]u8{ 1, 1, 1, 0 };
 const config = sample_tool.ToolConfig{
     .tool_id = 43,
-    .ipv4_options = &noop_ipv4_options,
+    .ipv4_options = sample_ip4opts.noop,
     .ipv4_options_help = "NoOperation x3 + END (01 01 01 00)",
 };
 
@@ -83,7 +83,7 @@ test "t043_has_noop_opt" {
         try std.testing.expectEqual(@as(?u8, 6), ip.packet.internet_header_length);
         try std.testing.expectEqualSlices(
             u8,
-            &noop_ipv4_options,
+            sample_ip4opts.noop,
             ip.packet.options,
         );
         try std.testing.expectEqual(
@@ -116,7 +116,7 @@ test "t043_sample_syn" {
     const ip = try Ipv4Packet.decode(packet);
     try std.testing.expect(ip.packet.resolvedProtocol().eql(.tcp));
     try std.testing.expectEqual(@as(?u8, 6), ip.packet.internet_header_length);
-    try std.testing.expectEqualSlices(u8, &noop_ipv4_options, ip.packet.options);
+    try std.testing.expectEqualSlices(u8, sample_ip4opts.noop, ip.packet.options);
     const tcp = try TcpHeader.decode(ip.payload);
     try std.testing.expect(tcp.syn and !tcp.ack);
     try std.testing.expectEqual(@as(u16, 1111), tcp.source_port);
@@ -172,7 +172,7 @@ test "t043_fragsize_8" {
         const ip = try Ipv4Packet.decode(fragment);
         try std.testing.expectEqual(@as(u16, @intCast(index)), ip.packet.fragment_offset);
         try std.testing.expectEqual(index < 4, ip.packet.more_fragments);
-        try std.testing.expectEqualSlices(u8, &noop_ipv4_options, ip.packet.options);
+        try std.testing.expectEqualSlices(u8, sample_ip4opts.noop, ip.packet.options);
         try std.testing.expectEqual(@as(usize, 8), ip.payload.len);
         const result = try reassembler.push(fragment);
         switch (result) {
