@@ -187,11 +187,14 @@
 67. **工具 60 落地**：抽出共享 `ethCaptureFilter`；`trace-tcp-eth` 复用
     `TcpProbe` 与 `runTraceLoopWithProbe`，完成显式 EthIP TCP Traceroute
     及 SYN+ACK 后 RST+ACK 回送；capability ledger 更新为 83/186。
+68. **工具 61 落地**：`trace-udp` 复用通用逐跳引擎，发送 IPv4/IPv6
+    UDP 探针并匹配随机源端口与 ICMP/ICMPv6 端口不可达；
+    capability ledger 更新为 84/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–60、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–61、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

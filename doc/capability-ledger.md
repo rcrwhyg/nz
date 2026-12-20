@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 83 |
-| 已登记未实现 | 122 |
+| 已实现 | 84 |
+| 已登记未实现 | 121 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **83 / 186（44.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **84 / 186（45.2%）** |
 
 ## 按族
 
@@ -29,7 +29,7 @@
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 8 | 2 | 0 |
-| traceroute | 10 | 4 | 6 | 0 |
+| traceroute | 10 | 5 | 5 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
@@ -131,6 +131,7 @@
 | 58 | `trace-icmp-eth` | Traceroute ICMP (EthIP spoof) |
 | 59 | `trace-tcp` | Traceroute TCP |
 | 60 | `trace-tcp-eth` | Traceroute TCP (EthIp spoof) |
+| 61 | `trace-udp` | Traceroute UDP |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
