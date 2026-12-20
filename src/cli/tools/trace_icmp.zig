@@ -58,6 +58,27 @@ pub const TraceConfig = struct {
     expected_destination_ethernet: ?EthernetAddress = null,
 };
 
+/// 构造 EthIP Traceroute 的嗅探过滤器。
+///
+/// IPv4 使用 `arp or host <源 IP>`；IPv6 因当前 BPF 子集不支持 IPv6 host，
+/// 使用 `icmp6` 覆盖所有所需回复。
+pub fn ethCaptureFilter(
+    allocator: std.mem.Allocator,
+    source: IpAddress,
+) TraceIcmpError![]u8 {
+    switch (source) {
+        .v4 => |address| {
+            const text = address.textAlloc(allocator) catch return error.OutOfMemory;
+            defer allocator.free(text);
+            var filter = memfmt.Buf.init(allocator);
+            defer filter.deinit();
+            try filter.print("arp or host {s}", .{text});
+            return filter.toOwned();
+        },
+        .v6 => return allocator.dupe(u8, "icmp6") catch return error.OutOfMemory,
+    }
+}
+
 const Options = struct {
     destination: IpAddress,
     spoofip: IpSpoofStrategy,

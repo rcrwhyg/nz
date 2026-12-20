@@ -57,7 +57,10 @@ pub fn runTraceIcmpEth(
     switch (parsed) {
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
-            const filter = try captureFilter(ctx.allocator, options.source_ip);
+            const filter = try trace_icmp.ethCaptureFilter(
+                ctx.allocator,
+                options.source_ip,
+            );
             defer ctx.allocator.free(filter);
             var sniff = Sniff.open(
                 ctx.io,
@@ -277,24 +280,6 @@ fn parseIpOption(
         setInvalid(failure, field, text);
         return TraceIcmpEthError.Parse;
     };
-}
-
-fn captureFilter(
-    allocator: std.mem.Allocator,
-    source: IpAddress,
-) TraceIcmpEthError![]u8 {
-    switch (source) {
-        .v4 => |address| {
-            const text = address.textAlloc(allocator) catch return error.OutOfMemory;
-            defer allocator.free(text);
-            var filter = memfmt.Buf.init(allocator);
-            defer filter.deinit();
-            try filter.print("arp or host {s}", .{text});
-            return filter.toOwned();
-        },
-        // 当前 BPF 子集不支持 IPv6 host；icmp6 已覆盖 Traceroute 所需回复。
-        .v6 => return allocator.dupe(u8, "icmp6") catch return error.OutOfMemory,
-    }
 }
 
 fn validateDlt(dlt: Dlt, label: []const u8, failure: ?*Fail) TraceIcmpEthError!void {
