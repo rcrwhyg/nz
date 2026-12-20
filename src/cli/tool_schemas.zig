@@ -764,6 +764,27 @@ pub fn tool48Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&sample_ippts_specs, null) catch unreachable;
 }
 
+/// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
+const tool140_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    adv(ArgSpec.optionalU32('m', "eth-type", "Ethernet type", 2048)),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
+    ArgSpec.optionalString('k', "ip6-data", "mixed data", null),
+};
+
+pub fn tool140Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool140_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -982,6 +1003,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         46 => tool46Schema(),
         47 => tool47Schema(),
         48 => tool48Schema(),
+        140 => tool140Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1248,6 +1270,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples with an IPv4 IP Prespecified Timestamp option.",
             .example = "nz 48 --sample 2 --ip4opt-ip 192.0.2.55",
             .usage = "nz 48|-|spoof-sample-ippts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-i ip] [-a spoofip]",
+        },
+        140 => .{
+            .help = "Send an Ethernet/IPv6 packet through a link-layer spoof channel.",
+            .example = "nz 140 --ip6-dst 2001:db8::1",
+            .usage = "nz 140|-|spoof-eth-ip6 [-d device] [-a eth] [-b eth] [-c uint32] [-l uint32] [-f uint32] [-g uint32] [-h ip] [-i ip] [-j ip6exts] [-k mixed_data] [-m uint32] [-e uint32]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

@@ -7,9 +7,11 @@ const memfmt = @import("../memfmt.zig");
 
 const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
+const Ipv6Address = nz_net.net.ip.Ipv6Address;
 const Device = nz_net.net.Device;
 const IpOnDevice = nz_net.net.IpOnDevice;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
+const Ipv6Packet = nz_net.pkt.Ipv6Packet;
 const TcpHeader = nz_net.pkt.TcpHeader;
 const Icmp4Packet = nz_net.pkt.Icmp4Packet;
 
@@ -37,6 +39,24 @@ pub const Ipv4Display = struct {
     source: Ipv4Address,
     destination: Ipv4Address,
     options: []const u8,
+};
+
+/// IPv6 array 显示所需的线上字段。
+pub const Ipv6Display = struct {
+    /// traffic class。
+    traffic_class: u8,
+    /// 20 位 flow label。
+    flow_label: u20,
+    /// 固定头中的 payload length。
+    payload_length: u16,
+    /// 固定头中的 next header。
+    next_header: u8,
+    /// hop limit。
+    hop_limit: u8,
+    /// 源地址。
+    source: Ipv6Address,
+    /// 目的地址。
+    destination: Ipv6Address,
 };
 
 /// UDP array 显示字段。
@@ -269,6 +289,57 @@ pub fn writeIpv4PacketArray(
         .source = packet.source,
         .destination = packet.destination,
         .options = packet.options,
+    });
+}
+
+/// 写入 IPv6 固定头的 array 显示。
+pub fn writeIpv6Array(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    header: Ipv6Display,
+) error{OutOfMemory}!void {
+    const source_text = try header.source.textAlloc(allocator);
+    defer allocator.free(source_text);
+    const destination_text = try header.destination.textAlloc(allocator);
+    defer allocator.free(destination_text);
+
+    try writeArrayHead(output, "IP");
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " version:6 trafficclass:{d} flowlabel:{d}",
+        .{ header.traffic_class, header.flow_label },
+    );
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " payloadlength:0x{x:0>4} nextheader:0x{x:0>2} hoplimit:{d}",
+        .{ header.payload_length, header.next_header, header.hop_limit },
+    );
+    try writeFormattedArrayLine(output, allocator, " source: {s}", .{source_text});
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " destination: {s}",
+        .{destination_text},
+    );
+    try writeArrayTail(output);
+}
+
+/// 从解码后的 `Ipv6Packet` 写入 IPv6 array 显示。
+pub fn writeIpv6PacketArray(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    packet: Ipv6Packet,
+) error{OutOfMemory}!void {
+    try writeIpv6Array(allocator, output, .{
+        .traffic_class = packet.traffic_class,
+        .flow_label = packet.flow_label,
+        .payload_length = packet.payload_length orelse 0,
+        .next_header = packet.next_header,
+        .hop_limit = packet.hop_limit,
+        .source = packet.source,
+        .destination = packet.destination,
     });
 }
 
