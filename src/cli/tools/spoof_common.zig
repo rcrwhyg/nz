@@ -9,6 +9,7 @@ const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Device = nz_net.net.Device;
 const IpOnDevice = nz_net.net.IpOnDevice;
+const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 
 /// 对照 toolarg 在无本机网卡时的源 MAC 回退值。
 pub const default_eth_src = EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
@@ -34,6 +35,39 @@ pub const Ipv4Display = struct {
     source: Ipv4Address,
     destination: Ipv4Address,
     options: []const u8,
+};
+
+/// UDP array 显示字段。
+pub const UdpDisplay = struct {
+    /// UDP 头字段。
+    source_port: u16,
+    destination_port: u16,
+    length: u16,
+    checksum: u16,
+};
+
+/// 生产随机源：IPv4 ID 来自命令级 IO 的随机接口。
+pub const SystemRandom = struct {
+    /// 命令级 IO。
+    io: std.Io,
+
+    /// 返回一个随机 `u16`。
+    pub fn nextU16(self: *SystemRandom) u16 {
+        var bytes: [2]u8 = undefined;
+        self.io.random(&bytes);
+        return std.mem.readInt(u16, &bytes, .big);
+    }
+};
+
+/// 测试随机源：固定返回给定值，避免依赖真实熵。
+pub const FixedRandom = struct {
+    /// 返回值。
+    value: u16 = 0,
+
+    /// 返回固定值。
+    pub fn nextU16(self: *FixedRandom) u16 {
+        return self.value;
+    }
 };
 
 /// 从本机设备/地址表选择 toolarg 偏好的源 IPv4。
@@ -197,6 +231,52 @@ pub fn writeIpv4Array(
             try writeFormattedArrayLine(output, allocator, " options: {s}", .{hex});
         }
     }
+    try writeArrayTail(output);
+}
+
+/// 从解码后的 `Ipv4Packet` 写入 IPv4 array 显示。
+pub fn writeIpv4PacketArray(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    packet: Ipv4Packet,
+) error{OutOfMemory}!void {
+    try writeIpv4Array(allocator, output, .{
+        .internet_header_length = packet.internet_header_length orelse 5,
+        .type_of_service = packet.type_of_service,
+        .total_length = packet.total_length orelse 0,
+        .identification = packet.identification,
+        .reserved = packet.reserved,
+        .dont_fragment = packet.dont_fragment,
+        .more_fragments = packet.more_fragments,
+        .fragment_offset = packet.fragment_offset,
+        .time_to_live = packet.time_to_live,
+        .protocol = packet.resolvedProtocol().asU8(),
+        .checksum = packet.header_checksum orelse 0,
+        .source = packet.source,
+        .destination = packet.destination,
+        .options = packet.options,
+    });
+}
+
+/// 写入 UDP 头的 array 显示。
+pub fn writeUdpArray(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    header: UdpDisplay,
+) error{OutOfMemory}!void {
+    try writeArrayHead(output, "UDP");
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " source port:{d} destination port:{d}",
+        .{ header.source_port, header.destination_port },
+    );
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " length:{d} checksum:0x{x:0>4}",
+        .{ header.length, header.checksum },
+    );
     try writeArrayTail(output);
 }
 

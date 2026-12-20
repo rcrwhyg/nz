@@ -26,7 +26,8 @@ pub const UdpDatagram = struct {
 
     /// 使用 IPv4 伪头编码（分配返回）。
     ///
-    /// 长度溢出时返回参数错误。
+    /// `length` 非 null 时仅作为头字段字面写入，线上仍保留完整载荷；
+    /// 载荷长度溢出时返回参数错误。
     pub fn encodeWithIpv4Pseudo(
         self: *const UdpDatagram,
         allocator: std.mem.Allocator,
@@ -34,22 +35,19 @@ pub const UdpDatagram = struct {
         destination: Ipv4Address,
         protocol: Ipv4Protocol,
     ) err.Error![]u8 {
-        const length: u16 = self.length orelse
-            std.math.cast(u16, 8 + self.payload.len) orelse
+        const wire_len = std.math.add(usize, 8, self.payload.len) catch
             return err.Error.InvalidParameter;
+        if (wire_len > std.math.maxInt(u16)) return err.Error.InvalidParameter;
+        const length: u16 = self.length orelse
+            @intCast(wire_len);
 
-        var bytes = allocator.alloc(u8, length) catch return err.Error.System;
+        var bytes = allocator.alloc(u8, wire_len) catch return err.Error.System;
         errdefer allocator.free(bytes);
         std.mem.writeInt(u16, bytes[0..2], self.source_port, .big);
         std.mem.writeInt(u16, bytes[2..4], self.destination_port, .big);
         std.mem.writeInt(u16, bytes[4..6], length, .big);
         std.mem.writeInt(u16, bytes[6..8], 0, .big);
-        // 载荷截断或填充到声明长度。
-        const payload_len = @min(self.payload.len, length - 8);
-        @memcpy(bytes[8 .. 8 + payload_len], self.payload[0..payload_len]);
-        if (payload_len < length - 8) {
-            @memset(bytes[8 + payload_len ..], 0);
-        }
+        @memcpy(bytes[8..], self.payload);
 
         const checksum_value = self.checksum orelse
             ipv4UdpChecksum(source, destination, protocol, bytes);
@@ -143,6 +141,28 @@ test "udp_literal_checksum_preserved" {
     defer allocator.free(@constCast(decoded.payload));
     try std.testing.expectEqual(@as(?u16, 0x1111), decoded.checksum);
     try std.testing.expectEqualStrings("hello", decoded.payload);
+}
+
+test "udp_literal_length_preserves_payload" {
+    const allocator = std.testing.allocator;
+    const datagram = UdpDatagram{
+        .source_port = 12345,
+        .destination_port = 53,
+        .length = 4,
+        .checksum = 0x1234,
+        .payload = "hello",
+    };
+    const encoded = try datagram.encodeWithIpv4Pseudo(
+        allocator,
+        Ipv4Address.fromBytes(.{ 192, 168, 1, 10 }),
+        Ipv4Address.fromBytes(.{ 192, 168, 1, 20 }),
+        .udp,
+    );
+    defer allocator.free(encoded);
+    try std.testing.expectEqual(@as(usize, 13), encoded.len);
+    try std.testing.expectEqual(@as(u16, 4), std.mem.readInt(u16, encoded[4..6], .big));
+    try std.testing.expectEqual(@as(u16, 0x1234), std.mem.readInt(u16, encoded[6..8], .big));
+    try std.testing.expectEqualStrings("hello", encoded[8..]);
 }
 
 test "udp_netwib_vector" {

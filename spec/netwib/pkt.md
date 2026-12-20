@@ -45,6 +45,7 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 - [x] `ipv4_literal_checksum_not_recomputed`：用户给定 checksum 则输出中保持该值
 - [x] `ipv4_options_and_flags_roundtrip`：reserved/DF/MF、片偏移与 options 往返；
   显式 IHL > 15 与未对齐 options 拒绝
+- [x] `udp_literal_length_preserves_payload`：字面 UDP length/checksum 不改写载荷
 
 ARP/RARP（Ethernet/IPv4 形态，2026-12-08）已覆盖：
 

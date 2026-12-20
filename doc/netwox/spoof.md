@@ -77,6 +77,9 @@ ARP 时 `--eth-type`：ARP=2054，RARP=32821。
 `--ip4-tos`、`--ip4-id`（未设则随机）、`--ip4-reserved`、`--ip4-dontfrag`、`--ip4-morefrag`、`--ip4-offsetfrag`、`--ip4-ttl`、`--ip4-protocol`、`--ip4-src`、`--ip4-dst`、`--ip4-opt`、`--ip4-data`（无上层时）。
 高级：`--ip4-ihl`、`--ip4-totlen`、`--ip4-checksum`。
 
+带明确上层的工具（UDP/TCP/ICMP）会把 IPv4 protocol 强制设为对应协议；
+`--ip4-protocol` 仍可传入，但最终值由上层决定（对照 C `append_ip*data`）。
+
 ### IPv6
 
 `--ip6-trafficclass`、`--ip6-flowlabel`、`--ip6-protocol`（next header）、`--ip6-ttl`（hop limit）、`--ip6-src`、`--ip6-dst`、`--ip6-exts`、`--ip6-data`（无上层时）、`--ip6-payloadlength`（高级）。

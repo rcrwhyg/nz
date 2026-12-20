@@ -474,6 +474,37 @@ pub fn tool34Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool34_specs, null) catch unreachable;
 }
 
+/// 工具 35 参数表（对照 `000035.c` / `spec/netwox/spoof/035.md`）。
+const tool35_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
+    ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
+    ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
+    ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
+    ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
+    ArgSpec.optionalU32('o', "udp-src", "UDP src", 1234),
+    ArgSpec.optionalU32('p', "udp-dst", "UDP dst", 80),
+    ArgSpec.optionalString('q', "udp-data", "mixed data", null),
+    adv(ArgSpec.optionalU32('r', "eth-type", "Ethernet type", 2048)),
+    adv(ArgSpec.optionalU32('s', "ip4-ihl", "IP4 ihl", 5)),
+    adv(ArgSpec.optionalU32('t', "ip4-totlen", "IP4 totlen", null)),
+    adv(ArgSpec.optionalU32('u', "ip4-checksum", "IP4 checksum", null)),
+    adv(ArgSpec.optionalU32('v', "udp-len", "UDP length", null)),
+    adv(ArgSpec.optionalU32('w', "udp-checksum", "UDP checksum", null)),
+};
+
+pub fn tool35Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool35_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -678,6 +709,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         32 => tool32Schema(),
         33 => tool33Schema(),
         34 => tool34Schema(),
+        35 => tool35Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -874,6 +906,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an Ethernet/IPv4 packet through a link-layer spoof channel.",
             .example = "nz 34 --ip4-dst 192.0.2.1",
             .usage = "nz 34|-|spoof-eth-ip4 [-d device] [-a eth] [-b eth] [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o mixed_data] [-p uint32] [-q uint32] [-r uint32] [-s uint32]",
+        },
+        35 => .{
+            .help = "Send an Ethernet/IPv4/UDP packet through a link-layer spoof channel.",
+            .example = "nz 35 --ip4-dst 192.0.2.1 --udp-dst 53",
+            .usage = "nz 35|-|spoof-eth-ip4-udp [-d device] [-a eth] [-b eth] [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o port] [-p port] [-q mixed_data] [-r uint32] [-s uint32] [-t uint32] [-u uint32] [-v uint32] [-w uint32]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

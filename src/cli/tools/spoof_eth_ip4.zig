@@ -73,26 +73,6 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-/// 生产随机源：IPv4 ID 来自命令级 IO 的随机接口。
-const SystemRandom = struct {
-    io: std.Io,
-
-    fn nextU16(self: *SystemRandom) u16 {
-        var bytes: [2]u8 = undefined;
-        self.io.random(&bytes);
-        return std.mem.readInt(u16, &bytes, .big);
-    }
-};
-
-/// 单测默认随机源，避免依赖真实熵。
-const FixedRandom = struct {
-    value: u16 = 0,
-
-    fn nextU16(self: *FixedRandom) u16 {
-        return self.value;
-    }
-};
-
 /// 默认入口：真实链路 spoof 通道。
 pub fn runSpoofEthIp4(
     ctx: *RunCtx,
@@ -151,7 +131,7 @@ pub fn runSpoofEthIp4(
                     },
                 };
             defer channel.close();
-            var random = SystemRandom{ .io = ctx.io };
+            var random = spoof_common.SystemRandom{ .io = ctx.io };
             try runWithChannel(ctx, options, &channel, &random, failure);
             return ctx.allocator.alloc(u8, 0);
         },
@@ -165,7 +145,7 @@ pub fn runSpoofEthIp4With(
     channel: anytype,
     failure: ?*Fail,
 ) SpoofEthIp4Error![]u8 {
-    var random = FixedRandom{};
+    var random = spoof_common.FixedRandom{};
     return runSpoofEthIp4WithRandom(ctx, tool_arguments, channel, &random, failure);
 }
 
@@ -542,23 +522,7 @@ fn appendPacketDisplay(
         try spoof_common.writeRawDump(allocator, output, decoded_frame.payload);
         return;
     };
-    const ip = decoded_ip.packet;
-    try spoof_common.writeIpv4Array(allocator, output, .{
-        .internet_header_length = ip.internet_header_length orelse 5,
-        .type_of_service = ip.type_of_service,
-        .total_length = ip.total_length orelse 0,
-        .identification = ip.identification,
-        .reserved = ip.reserved,
-        .dont_fragment = ip.dont_fragment,
-        .more_fragments = ip.more_fragments,
-        .fragment_offset = ip.fragment_offset,
-        .time_to_live = ip.time_to_live,
-        .protocol = ip.resolvedProtocol().asU8(),
-        .checksum = ip.header_checksum orelse 0,
-        .source = ip.source,
-        .destination = ip.destination,
-        .options = ip.options,
-    });
+    try spoof_common.writeIpv4PacketArray(allocator, output, decoded_ip.packet);
     try spoof_common.writeRawDump(allocator, output, decoded_ip.payload);
 }
 
@@ -735,7 +699,7 @@ test "t034_random_id_and_defaults" {
     defer t.deinit();
     var channel = nz_net.net.spoof.FakeSpoof.init(t.ctx.allocator);
     defer channel.deinit();
-    var random = FixedRandom{ .value = 0xabcd };
+    var random = spoof_common.FixedRandom{ .value = 0xabcd };
     _ = try runSpoofEthIp4WithRandom(
         &t.ctx,
         &.{ "--ip4-src", "192.0.2.10" },
