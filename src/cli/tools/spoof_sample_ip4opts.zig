@@ -151,10 +151,22 @@ pub fn parseSourceRouteAddresses(
 /// LSRR 类型 131、长度 `3 + 4*n`、pointer 恒为 4；地址顺序原样保留。
 /// 超过 9 个地址返回 null。
 pub fn buildLooseSourceRoute(addresses: []const Ipv4Address) ?Ipv4Options {
+    return buildSourceRoute(131, addresses);
+}
+
+/// 将最多 9 个 IPv4 地址编码为 SSRR 选项加 END。
+///
+/// SSRR 类型 137、长度 `3 + 4*n`、pointer 恒为 4；地址顺序原样保留。
+/// 超过 9 个地址返回 null。
+pub fn buildStrictSourceRoute(addresses: []const Ipv4Address) ?Ipv4Options {
+    return buildSourceRoute(137, addresses);
+}
+
+fn buildSourceRoute(option_type: u8, addresses: []const Ipv4Address) ?Ipv4Options {
     if (addresses.len > max_source_route_addresses) return null;
     const option_len: u8 = @intCast(3 + addresses.len * 4);
     var options = Ipv4Options{};
-    options.bytes[0] = 131;
+    options.bytes[0] = option_type;
     options.bytes[1] = option_len;
     options.bytes[2] = 4;
     for (addresses, 0..) |address, index| {

@@ -12,16 +12,16 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 70 |
-| 已登记未实现 | 135 |
+| 已实现 | 71 |
+| 已登记未实现 | 134 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **70 / 186（37.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **71 / 186（38.2%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
-| spoof-ip | 16 | 15 | 1 | 0 |
+| spoof-ip | 16 | 16 | 0 | 0 |
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
@@ -135,6 +135,7 @@
 | 187 | `datetime` | Display date and time |
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
+| 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
 | 213 | `ip-list` | Display a list of IP addresses |
 | 216 | `beep` | Beep |
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |

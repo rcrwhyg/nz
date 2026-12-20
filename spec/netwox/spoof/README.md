@@ -33,13 +33,4 @@
 | [147.md](147.md) | 147 | `spoof-ip6-icmp6` |
 | [192.md](192.md) | 192 | `spoof-sample-ssrr` |
 
-状态：工具 32 `spoof-eth`、33 `spoof-eth-arp`、34 `spoof-eth-ip4`、
-35 `spoof-eth-ip4-udp`、36 `spoof-eth-ip4-tcp`、37 `spoof-eth-ip4-icmp4`、
-38 `spoof-ip4`、39 `spoof-ip4-udp`、40 `spoof-ip4-tcp`、
-41 `spoof-ip4-icmp4`、42 `spoof-sample`、43 `spoof-sample-noop`、
-44 `spoof-sample-rr`、45 `spoof-sample-lsrr`、46 `spoof-sample-ts` 已实现；
-47 `spoof-sample-ipts`、48 `spoof-sample-ippts`、140 `spoof-eth-ip6`、
-141 `spoof-eth-ip6-udp`、142 `spoof-eth-ip6-tcp`、
-143 `spoof-eth-ip6-icmp6`、144 `spoof-ip6`、
-145 `spoof-ip6-udp`、146 `spoof-ip6-tcp`、147 `spoof-ip6-icmp6`
-已实现；其余 spoof 工具仍为 `draft`。
+状态：spoof 族 `32–48、140–147、192` 全部已实现。
