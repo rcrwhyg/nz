@@ -705,8 +705,8 @@ pub fn tool41Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool41_specs, null) catch unreachable;
 }
 
-/// 工具 42 参数表（对照 `000042.c` / `spec/netwox/spoof/042.md`）。
-const tool42_specs = [_]ArgSpec{
+/// 工具 42–48/192 共用的样本参数表。
+const sample_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     ArgSpec.optionalString('s', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('d', "ip4-dst", "IP4 dst", "5.6.7.8"),
@@ -718,7 +718,12 @@ const tool42_specs = [_]ArgSpec{
 };
 
 pub fn tool42Schema() ArgSchema {
-    return ArgSchema.tryFromSpecs(&tool42_specs, null) catch unreachable;
+    return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
+}
+
+/// 工具 43 参数表；与工具 42 共用全部参数，仅固定附加 IPv4 NOOP options。
+pub fn tool43Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
 }
 
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
@@ -933,6 +938,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         40 => tool40Schema(),
         41 => tool41Schema(),
         42 => tool42Schema(),
+        43 => tool43Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1169,6 +1175,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples, optionally fragmented, through a raw or link-layer spoof channel.",
             .example = "nz 42 --sample 2 --fragsize 8",
             .usage = "nz 42|-|spoof-sample [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
+        },
+        43 => .{
+            .help = "Send hardcoded packet samples with IPv4 NoOperation options, optionally fragmented.",
+            .example = "nz 43 --sample 2 --fragsize 8",
+            .usage = "nz 43|-|spoof-sample-noop [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
