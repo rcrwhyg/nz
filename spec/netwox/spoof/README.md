@@ -38,4 +38,4 @@
 38 `spoof-ip4`、39 `spoof-ip4-udp`、40 `spoof-ip4-tcp`、
 41 `spoof-ip4-icmp4`、42 `spoof-sample`、43 `spoof-sample-noop`、
 44 `spoof-sample-rr`、45 `spoof-sample-lsrr`、46 `spoof-sample-ts` 已实现；
-其余 spoof 工具仍为 `draft`。
+47 `spoof-sample-ipts` 已实现；其余 spoof 工具仍为 `draft`。

@@ -59,6 +59,20 @@ const timestamp_bytes: [40]u8 = blk: {
 /// 满 40 字节、无 END 的 Timestamp 选项（工具 46）。
 pub const timestamp: []const u8 = &timestamp_bytes;
 
+const ip_timestamp_bytes: [36]u8 = blk: {
+    var bytes: [36]u8 = @splat(0);
+    // IP Timestamp option: type 68, length 36, pointer 5, flag IPTS (1).
+    bytes[0] = 68;
+    bytes[1] = 36;
+    bytes[2] = 5;
+    bytes[3] = 1;
+    // Remaining 32 bytes are four zero IPv4/timestamp pairs.
+    break :blk bytes;
+};
+
+/// 36 字节、无 END 的 IP Timestamp 选项（工具 47）。
+pub const ip_timestamp: []const u8 = &ip_timestamp_bytes;
+
 /// LSRR/SSRR 最多容纳的 IPv4 地址数。
 pub const max_source_route_addresses: usize = 9;
 

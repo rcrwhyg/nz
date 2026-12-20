@@ -750,6 +750,11 @@ pub fn tool46Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
 }
 
+/// 工具 47 参数表；与工具 42 共用全部参数，固定附加 IP Timestamp options。
+pub fn tool47Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -966,6 +971,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         44 => tool44Schema(),
         45 => tool45Schema(),
         46 => tool46Schema(),
+        47 => tool47Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1222,6 +1228,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples with an IPv4 Timestamp option, optionally fragmented.",
             .example = "nz 46 --sample 2 --fragsize 8",
             .usage = "nz 46|-|spoof-sample-ts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
+        },
+        47 => .{
+            .help = "Send hardcoded packet samples with an IPv4 IP Timestamp option, optionally fragmented.",
+            .example = "nz 47 --sample 2 --fragsize 8",
+            .usage = "nz 47|-|spoof-sample-ipts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
