@@ -1,8 +1,8 @@
 //! 伪造发送通道（对照 `spec/netwib/net-spoof.md`；首期切片）。
 //!
-//! 已实现：链路路径 `openSpoofLink(device)` + `send(frame)`，Linux
-//! AF_PACKET 裸 syscall；假后端（记录发出的帧）供测试。待续（见 spec）：
-//! IP 路径与 `--spoofip` 策略、macOS BPF 后端、Windows。
+//! 已实现：链路路径 `LinkSpoof` + `send(frame)`（Linux AF_PACKET 裸
+//! syscall），以及 IPv4/IPv6 `IpSpoof` 策略与 Linux raw/link 发送；
+//! 假后端（记录发出的帧）供测试。待续（见 spec）：macOS BPF 后端、Windows。
 //!
 //! 真路径需 CAP_NET_RAW/root；CI 全走假后端。仅本机/实验室/书面授权目标。
 
@@ -18,6 +18,27 @@ const system_inventory = @import("system_inventory.zig");
 const EthernetAddress = ethernet.EthernetAddress;
 const Ipv4Address = ip.Ipv4Address;
 const IpAddress = ip.IpAddress;
+
+const IpFamily = enum {
+    ipv4,
+    ipv6,
+};
+
+fn familyForPacket(packet: []const u8) ?IpFamily {
+    if (packet.len == 0) return null;
+    return switch (packet[0] >> 4) {
+        4 => .ipv4,
+        6 => .ipv6,
+        else => null,
+    };
+}
+
+fn minimumPacketLength(family: IpFamily) usize {
+    return switch (family) {
+        .ipv4 => 20,
+        .ipv6 => 40,
+    };
+}
 
 /// 真链路发送通道（Linux；其他平台后端待交付）。
 pub const LinkSpoof = struct {
@@ -192,21 +213,32 @@ pub const IpSpoofStrategy = enum {
     }
 };
 
-/// Linux raw IPv4 发送通道（其他平台返回 NotImplemented）。
+/// Linux raw IPv4/IPv6 发送通道（其他平台返回 NotImplemented）。
 pub const RawIpSpoof = struct {
     fd: i32,
+    family: IpFamily,
 
-    /// 打开 raw IPv4 套接字。
+    /// 打开 raw IPv4 套接字（兼容入口；IPv6 由 `IpSpoof` 按版本打开）。
     pub fn open(io: std.Io) err.Error!RawIpSpoof {
+        return openForFamily(io, .ipv4);
+    }
+
+    fn openForFamily(io: std.Io, family: IpFamily) err.Error!RawIpSpoof {
         _ = io;
-        if (comptime builtin.target.os.tag == .linux) return openLinux();
+        if (comptime builtin.target.os.tag == .linux) {
+            return openForFamilyLinux(family);
+        }
         return err.Error.NotImplemented;
     }
 
-    fn openLinux() err.Error!RawIpSpoof {
+    fn openForFamilyLinux(family: IpFamily) err.Error!RawIpSpoof {
+        const address_family: u64 = switch (family) {
+            .ipv4 => af_packet.AF_INET,
+            .ipv6 => AF_INET6,
+        };
         const result = std.os.linux.syscall3(
             .socket,
-            af_packet.AF_INET,
+            address_family,
             af_packet.SOCK_RAW | af_packet.SOCK_CLOEXEC,
             IPPROTO_RAW,
         );
@@ -215,41 +247,77 @@ pub const RawIpSpoof = struct {
         errdefer _ = std.os.linux.close(fd);
 
         var enabled: c_int = 1;
+        const option_level: u64 = switch (family) {
+            .ipv4 => IPPROTO_IP,
+            .ipv6 => IPPROTO_IPV6,
+        };
+        const option_name: u64 = switch (family) {
+            .ipv4 => IP_HDRINCL,
+            .ipv6 => IPV6_HDRINCL,
+        };
         const set_result = std.os.linux.syscall5(
             .setsockopt,
             @intCast(fd),
-            IPPROTO_IP,
-            IP_HDRINCL,
+            option_level,
+            option_name,
             @intFromPtr(&enabled),
             @sizeOf(c_int),
         );
         if (std.os.linux.errno(set_result) != .SUCCESS) return err.Error.System;
-        return .{ .fd = fd };
+        return .{ .fd = fd, .family = family };
     }
 
-    /// 发送一条从 IPv4 头开始的报文。
+    /// 发送一条从 IPv4 或 IPv6 头开始的报文。
     pub fn send(self: *RawIpSpoof, packet: []const u8) err.Error!void {
         if (comptime builtin.target.os.tag != .linux) return err.Error.NotImplemented;
         return self.sendLinux(packet);
     }
 
     fn sendLinux(self: *RawIpSpoof, packet: []const u8) err.Error!void {
-        if (packet.len < 20 or packet[0] >> 4 != 4) return err.Error.InvalidParameter;
-        var address = SockaddrIn{
-            .family = @intCast(af_packet.AF_INET),
-            .port = 0,
-            .address = packet[16..20].*,
-            .zero = @splat(0),
+        const packet_family = familyForPacket(packet) orelse
+            return err.Error.InvalidParameter;
+        if (packet_family != self.family) return err.Error.InvalidParameter;
+        if (packet.len < minimumPacketLength(packet_family)) {
+            return err.Error.InvalidParameter;
+        }
+
+        const result = switch (self.family) {
+            .ipv4 => blk: {
+                var address = SockaddrIn{
+                    .family = @intCast(af_packet.AF_INET),
+                    .port = 0,
+                    .address = packet[16..20].*,
+                    .zero = @splat(0),
+                };
+                break :blk std.os.linux.syscall6(
+                    .sendto,
+                    @intCast(self.fd),
+                    @intFromPtr(packet.ptr),
+                    packet.len,
+                    0,
+                    @intFromPtr(&address),
+                    @sizeOf(SockaddrIn),
+                );
+            },
+            .ipv6 => blk: {
+                var address = SockaddrIn6{
+                    .family = @intCast(AF_INET6),
+                    .port = 0,
+                    .flowinfo = 0,
+                    .address = packet[24..40].*,
+                    .scope_id = 0,
+                };
+                break :blk std.os.linux.syscall6(
+                    .sendto,
+                    @intCast(self.fd),
+                    @intFromPtr(packet.ptr),
+                    packet.len,
+                    0,
+                    @intFromPtr(&address),
+                    @sizeOf(SockaddrIn6),
+                );
+            },
         };
-        const result = std.os.linux.syscall6(
-            .sendto,
-            @intCast(self.fd),
-            @intFromPtr(packet.ptr),
-            packet.len,
-            0,
-            @intFromPtr(&address),
-            @sizeOf(SockaddrIn),
-        );
         if (std.os.linux.errno(result) != .SUCCESS) return err.Error.System;
     }
 
@@ -261,8 +329,11 @@ pub const RawIpSpoof = struct {
     }
 };
 
+const AF_INET6: u64 = 10;
 const IPPROTO_IP: u64 = 0;
+const IPPROTO_IPV6: u64 = 41;
 const IP_HDRINCL: u64 = 3;
+const IPV6_HDRINCL: u64 = 36;
 const IPPROTO_RAW: u64 = 255;
 
 const SockaddrIn = extern struct {
@@ -272,12 +343,21 @@ const SockaddrIn = extern struct {
     zero: [8]u8,
 };
 
-/// IPv4 级伪造发送通道：按 `--spoofip` 策略在 raw 与链路封装间选择。
+const SockaddrIn6 = extern struct {
+    family: u16,
+    port: u16,
+    flowinfo: u32,
+    address: [16]u8,
+    scope_id: u32,
+};
+
+/// IPv4/IPv6 级伪造发送通道：按 `--spoofip` 策略在 raw 与链路封装间选择。
 pub const IpSpoof = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     strategy: IpSpoofStrategy,
-    raw_backend: ?RawIpSpoof = null,
+    raw_ipv4_backend: ?RawIpSpoof = null,
+    raw_ipv6_backend: ?RawIpSpoof = null,
 
     /// 按策略打开逻辑 IP 通道；真实后端在首次发送时惰性初始化。
     pub fn open(
@@ -288,7 +368,7 @@ pub const IpSpoof = struct {
         return .{ .io = io, .allocator = allocator, .strategy = strategy };
     }
 
-    /// 发送一条从 IPv4 头开始的报文。
+    /// 发送一条从 IPv4 或 IPv6 头开始的报文。
     pub fn send(self: *IpSpoof, packet: []const u8) err.Error!void {
         const plan = self.strategy.plan();
         return self.attempt(plan.first, packet, plan.link_source) catch |first_error| {
@@ -310,13 +390,29 @@ pub const IpSpoof = struct {
     }
 
     fn sendRaw(self: *IpSpoof, packet: []const u8) err.Error!void {
-        if (self.raw_backend == null) self.raw_backend = try RawIpSpoof.open(self.io);
-        return self.raw_backend.?.send(packet);
+        const family = familyForPacket(packet) orelse
+            return err.Error.InvalidParameter;
+        if (packet.len < minimumPacketLength(family)) {
+            return err.Error.InvalidParameter;
+        }
+        switch (family) {
+            .ipv4 => {
+                if (self.raw_ipv4_backend == null) {
+                    self.raw_ipv4_backend = try RawIpSpoof.openForFamily(self.io, .ipv4);
+                }
+                return self.raw_ipv4_backend.?.send(packet);
+            },
+            .ipv6 => {
+                if (self.raw_ipv6_backend == null) {
+                    self.raw_ipv6_backend = try RawIpSpoof.openForFamily(self.io, .ipv6);
+                }
+                return self.raw_ipv6_backend.?.send(packet);
+            },
+        }
     }
 
     fn sendLink(self: *IpSpoof, packet: []const u8, mode: LinkSourceMode) err.Error!void {
-        if (packet.len < 20 or packet[0] >> 4 != 4) return err.Error.InvalidParameter;
-        const destination = Ipv4Address.fromBytes(packet[16..20].*);
+        const target = linkTarget(packet) orelse return err.Error.InvalidParameter;
         const snapshot = try system_inventory.SystemLocalConfiguration.query(
             self.allocator,
             self.io,
@@ -325,7 +421,7 @@ pub const IpSpoof = struct {
             snapshot.deinit();
             self.allocator.destroy(snapshot);
         }
-        const reach = snapshot.reach(.{ .v4 = destination }) catch
+        const reach = snapshot.reach(target.destination) catch
             return err.Error.NotAvailable;
         if (reach.unresolved) return err.Error.NotAvailable;
         const device_number = reach.device_number orelse return err.Error.NotAvailable;
@@ -349,13 +445,14 @@ pub const IpSpoof = struct {
         var channel = try LinkSpoof.open(self.io, name);
         defer channel.close();
 
-        const frame = self.allocator.alloc(u8, 14 + packet.len) catch
-            return err.Error.OutOfMemory;
+        const frame = try encodeEthernetFrame(
+            self.allocator,
+            destination_mac,
+            source_mac,
+            target.ether_type,
+            packet,
+        );
         defer self.allocator.free(frame);
-        @memcpy(frame[0..6], &destination_mac.octets);
-        @memcpy(frame[6..12], &source_mac.octets);
-        std.mem.writeInt(u16, frame[12..14], 0x0800, .big);
-        @memcpy(frame[14..], packet);
         try channel.send(frame);
     }
 
@@ -367,10 +464,50 @@ pub const IpSpoof = struct {
 
     /// 关闭惰性初始化的 raw 后端。
     pub fn close(self: *IpSpoof) void {
-        if (self.raw_backend) |*raw| raw.close();
-        self.raw_backend = null;
+        if (self.raw_ipv4_backend) |*raw| raw.close();
+        if (self.raw_ipv6_backend) |*raw| raw.close();
+        self.raw_ipv4_backend = null;
+        self.raw_ipv6_backend = null;
     }
 };
+
+const LinkTarget = struct {
+    destination: IpAddress,
+    ether_type: u16,
+};
+
+fn linkTarget(packet: []const u8) ?LinkTarget {
+    const family = familyForPacket(packet) orelse return null;
+    if (packet.len < minimumPacketLength(family)) return null;
+    return switch (family) {
+        .ipv4 => .{
+            .destination = .{ .v4 = Ipv4Address.fromBytes(packet[16..20].*) },
+            .ether_type = 0x0800,
+        },
+        .ipv6 => .{
+            .destination = .{ .v6 = ip.Ipv6Address.fromBytes(packet[24..40].*) },
+            .ether_type = 0x86DD,
+        },
+    };
+}
+
+fn encodeEthernetFrame(
+    allocator: std.mem.Allocator,
+    destination: EthernetAddress,
+    source: EthernetAddress,
+    ether_type: u16,
+    packet: []const u8,
+) err.Error![]u8 {
+    const frame_length = std.math.add(usize, 14, packet.len) catch
+        return err.Error.InvalidParameter;
+    const frame = allocator.alloc(u8, frame_length) catch
+        return err.Error.OutOfMemory;
+    @memcpy(frame[0..6], &destination.octets);
+    @memcpy(frame[6..12], &source.octets);
+    std.mem.writeInt(u16, frame[12..14], ether_type, .big);
+    @memcpy(frame[14..], packet);
+    return frame;
+}
 
 test "spoof_link_fake_records_frame" {
     const allocator = std.testing.allocator;
@@ -410,4 +547,62 @@ test "spoof_ip_best_is_link_then_raw" {
     try std.testing.expectEqual(IpSendPath.link, plan.first);
     try std.testing.expectEqual(@as(?IpSendPath, .raw), plan.fallback);
     try std.testing.expectEqual(LinkSourceMode.fill_blank, plan.link_source);
+}
+
+test "spoof_ip_packet_family_and_link_targets" {
+    var ipv4: [20]u8 = @splat(0);
+    ipv4[0] = 0x45;
+    ipv4[16..20].* = .{ 192, 0, 2, 20 };
+    try std.testing.expectEqual(IpFamily.ipv4, familyForPacket(&ipv4).?);
+    const target4 = linkTarget(&ipv4).?;
+    try std.testing.expectEqual(@as(u16, 0x0800), target4.ether_type);
+    switch (target4.destination) {
+        .v4 => |address| try std.testing.expectEqualSlices(
+            u8,
+            &.{ 192, 0, 2, 20 },
+            &address.octets,
+        ),
+        .v6 => unreachable,
+    }
+
+    const destination6 = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x20,
+    });
+    var ipv6: [40]u8 = @splat(0);
+    ipv6[0] = 0x60;
+    @memcpy(ipv6[24..40], &destination6.octets);
+    try std.testing.expectEqual(IpFamily.ipv6, familyForPacket(&ipv6).?);
+    const target6 = linkTarget(&ipv6).?;
+    try std.testing.expectEqual(@as(u16, 0x86DD), target6.ether_type);
+    switch (target6.destination) {
+        .v4 => unreachable,
+        .v6 => |address| try std.testing.expect(address.eql(destination6)),
+    }
+
+    const unknown = [_]u8{0x50};
+    try std.testing.expect(familyForPacket(&unknown) == null);
+    try std.testing.expect(linkTarget(ipv6[0..39]) == null);
+}
+
+test "spoof_ip_link_frame_ipv6" {
+    const allocator = std.testing.allocator;
+    const destination =
+        EthernetAddress.fromBytes(.{ 0x00, 0x08, 0x09, 0x0a, 0x0b, 0x0c });
+    const source =
+        EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
+    var packet: [40]u8 = @splat(0);
+    packet[0] = 0x60;
+    const frame = try encodeEthernetFrame(
+        allocator,
+        destination,
+        source,
+        0x86DD,
+        &packet,
+    );
+    defer allocator.free(frame);
+    try std.testing.expectEqual(@as(usize, 54), frame.len);
+    try std.testing.expectEqualSlices(u8, &destination.octets, frame[0..6]);
+    try std.testing.expectEqualSlices(u8, &source.octets, frame[6..12]);
+    try std.testing.expectEqual(@as(u16, 0x86DD), std.mem.readInt(u16, frame[12..14], .big));
+    try std.testing.expectEqualSlices(u8, &packet, frame[14..]);
 }

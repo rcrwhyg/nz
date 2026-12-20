@@ -197,11 +197,11 @@ pub fn parseHeaderOptions(
     return options;
 }
 
-/// 组包 Ethernet + IPv6 + 上层载荷。
+/// 组包 IPv6 固定头 + 扩展链 + 上层载荷。
 ///
 /// `forced_protocol` 非 null 时按 netwib `iphdr_set_proto` 语义改写扩展链
-/// 末层 next header（无扩展时改写固定头）。返回完整 Ethernet 帧。
-pub fn encodeLinkPacket(
+/// 末层 next header（无扩展时改写固定头）。返回从 IPv6 头开始的字节。
+pub fn encodeIpPacket(
     allocator: std.mem.Allocator,
     options: *HeaderOptions,
     upper_payload: []const u8,
@@ -260,6 +260,27 @@ pub fn encodeLinkPacket(
         if (failure) |f| f.* = .{ .operation_failed = "packet encode" };
         return error.Encode;
     };
+
+    return ip_bytes;
+}
+
+/// 组包 Ethernet + IPv6 + 上层载荷。
+///
+/// `forced_protocol` 语义同 [`encodeIpPacket`]。返回完整 Ethernet 帧。
+pub fn encodeLinkPacket(
+    allocator: std.mem.Allocator,
+    options: *HeaderOptions,
+    upper_payload: []const u8,
+    forced_protocol: ?u8,
+    failure: ?*Fail,
+) error{ Encode, OutOfMemory }![]u8 {
+    const ip_bytes = try encodeIpPacket(
+        allocator,
+        options,
+        upper_payload,
+        forced_protocol,
+        failure,
+    );
     defer allocator.free(ip_bytes);
 
     const frame = EthernetFrame{

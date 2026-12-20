@@ -2,14 +2,14 @@
 
 - 模块：net / spoof
 - 对照：`netwib-doc_html/` sniff/spoof 段 + `net/spoof*.h`
-- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + IP 策略与 Linux raw IP/link 回退；macOS raw/BPF、Windows 与 link 路径分片待续）
+- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + IPv4/IPv6 IP 策略与 Linux raw IP/link 回退；macOS raw/BPF、Windows 与 link 路径分片待续）
 
 ## 能力
 
 打开伪造发送通道，把已组好的帧写出去。两条路径：
 
 1. **链路**：按网卡打开；工具 32–37、140–143 要求 DLT 为 `ether`，否则失败。
-2. **IP**：`--spoofip`（缺省 `best`=`linkraw`）决定先 raw 还是先 link、源 MAC 填还是留空。取值与别名见 [spoof/_common.md](../netwox/spoof/_common.md) 与工具 12。
+2. **IP**：`--spoofip`（缺省 `best`=`linkraw`）决定先 raw 还是先 link、源 MAC 填还是留空；通道按报文首字节选择 IPv4 或 IPv6 后端。取值与别名见 [spoof/_common.md](../netwox/spoof/_common.md) 与工具 12。
 
 组包本身走 [pkt.md](pkt.md)（自动 checksum vs 字面高级字段；`ip4-id` / `tcp-seqnum` 未指定则随机）。本 spec 只负责发出去。
 
@@ -35,13 +35,14 @@
 - `IpSpoofStrategy.parse` 覆盖全部名称与别名：`raw`、`linkf`、`linkb`、
   `linkfb`、`rawlinkf/b/fb`、`linkf/b/fbraw`、`link`、`rawlink`、`linkraw`、
   `best`；`best` 等计划按 link/raw 顺序与源 MAC 模式表示。
-- `IpSpoof.open` 惰性选择后端；`RawIpSpoof` 在 Linux 走
-  `AF_INET/SOCK_RAW/IPPROTO_RAW` + `IP_HDRINCL` 裸 syscall，其他平台返回
-  `NotImplemented`。
-- link 路径按目的 IPv4 查询本机路由与 ARP，构造 Ethernet 头后复用
-  `LinkSpoof`；主路径失败按策略回退。
-- 已知缺口：link 路径尚未按 IPv4 最小 MTU 分片；macOS raw/link、Windows
-  后端仍待交付。
+- `IpSpoof.open` 惰性选择后端；`RawIpSpoof` 在 Linux 按报文版本走
+  `AF_INET` 或 `AF_INET6` 的 `SOCK_RAW/IPPROTO_RAW`，分别设置
+  `IP_HDRINCL` / `IPV6_HDRINCL` 裸 syscall，其他平台返回 `NotImplemented`。
+- link 路径按目的 IPv4/IPv6 查询本机路由与 ARP/邻居，按版本写
+  EtherType `0x0800` / `0x86DD` 并构造 Ethernet 头后复用 `LinkSpoof`；
+  主路径失败按策略回退。
+- 已知缺口：link 路径尚未按 IPv4/IPv6 最小 MTU 分片；macOS raw/link、
+  Windows 后端仍待交付。
 
 ### 待续
 
@@ -62,6 +63,9 @@
 - [x] `spoof_link_fake_records_frame`：假链路通道记下完整以太网帧
 - [x] `spoof_ip_strategy_parses_all_names`：全部 14 个 spoofip 名称/别名解析
 - [x] `spoof_ip_best_is_link_then_raw`：`best` 首选 link、回退 raw
+- [x] `spoof_ip_packet_family_and_link_targets`：IPv4/IPv6 报文版本、
+  link 目的地址与 EtherType
+- [x] `spoof_ip_link_frame_ipv6`：IPv6 Ethernet 封装逐字节正确
 
 后续分期：
 
@@ -72,7 +76,9 @@ CI 全走假后端；Linux 真路径只做编译期检查，不发真帧。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 raw socket 发送在 CI 测不到（无 root），Linux AF_PACKET 路径仅编译期检查；缺口写「仅假后端计入覆盖」。
+库代码目标 ≥ 95%。缺口与理由：真 raw socket 发送在 CI 测不到（无 root），
+Linux AF_PACKET/raw IPv4/IPv6 路径仅编译期检查；link 路径分片与平台后端缺口
+见上，测试覆盖以假后端与纯组包辅助函数为主。
 
 ## 依赖
 
