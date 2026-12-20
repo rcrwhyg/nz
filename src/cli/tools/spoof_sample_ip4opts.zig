@@ -165,3 +165,18 @@ pub fn buildLooseSourceRoute(addresses: []const Ipv4Address) ?Ipv4Options {
     options.len = @intCast(4 + addresses.len * 4);
     return options;
 }
+
+/// 将一个 IPv4 地址编码为 12 字节 IP Prespecified Timestamp 选项。
+///
+/// 固定头 `44 0c 05 03`（type 68、length 12、pointer 5、flag IPPTS=3），
+/// 后接目标 IPv4 与零时间戳，无 END。
+pub fn buildIpPrespecifiedTimestamp(address: Ipv4Address) Ipv4Options {
+    var options = Ipv4Options{};
+    options.bytes[0] = 68;
+    options.bytes[1] = 12;
+    options.bytes[2] = 5;
+    options.bytes[3] = 3;
+    @memcpy(options.bytes[4..8], &address.octets);
+    options.len = 12;
+    return options;
+}

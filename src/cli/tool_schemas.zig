@@ -755,6 +755,15 @@ pub fn tool47Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
 }
 
+/// 工具 48 参数表；在样本公共参数上增加 IPPTS 目标 IPv4。
+const sample_ippts_specs = sample_specs ++ [_]ArgSpec{
+    ArgSpec.optionalString('i', "ip4opt-ip", "IP for IPPTS", null),
+};
+
+pub fn tool48Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&sample_ippts_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -972,6 +981,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         45 => tool45Schema(),
         46 => tool46Schema(),
         47 => tool47Schema(),
+        48 => tool48Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1233,6 +1243,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples with an IPv4 IP Timestamp option, optionally fragmented.",
             .example = "nz 47 --sample 2 --fragsize 8",
             .usage = "nz 47|-|spoof-sample-ipts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
+        },
+        48 => .{
+            .help = "Send hardcoded packet samples with an IPv4 IP Prespecified Timestamp option.",
+            .example = "nz 48 --sample 2 --ip4opt-ip 192.0.2.55",
+            .usage = "nz 48|-|spoof-sample-ippts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-i ip] [-a spoofip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
