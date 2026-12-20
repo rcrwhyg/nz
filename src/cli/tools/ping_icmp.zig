@@ -510,6 +510,17 @@ pub fn runLoopWithProbe(
             const frame = captured orelse break;
             received_any = true;
             if (probe.matchesReply(config, id, sniff.dlt(), frame)) {
+                if (@hasDecl(Probe, "onMatched")) {
+                    try probe.onMatched(
+                        ctx,
+                        config,
+                        sniff.dlt(),
+                        frame,
+                        spoof,
+                        random,
+                        failure,
+                    );
+                }
                 matched = true;
                 break;
             }

@@ -18,6 +18,7 @@ const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Ipv6Address = nz_net.net.ip.Ipv6Address;
+const EthernetFrame = nz_net.pkt.EthernetFrame;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const Ipv6Packet = nz_net.pkt.Ipv6Packet;
 const TcpHeader = nz_net.pkt.TcpHeader;
@@ -38,9 +39,14 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const TcpProbe = struct {
+/// TCP SYN 探测的 Ping Probe 适配器。
+pub const TcpProbe = struct {
+    /// 探测目的 TCP 端口。
     destination_port: u16,
+    /// 本轮随机源端口；由 `buildRequest` 更新。
     source_port: u16 = 0,
+    /// 命中 SYN+ACK 时是否回送 RST+ACK（EthIP 变体启用）。
+    send_rst_on_syn_ack: bool = false,
 
     /// 构造一次 TCP SYN 探测报文并记录本轮源端口。
     pub fn buildRequest(
@@ -81,6 +87,79 @@ const TcpProbe = struct {
             dlt,
             frame,
         );
+    }
+
+    /// 匹配 SYN+ACK 后按 EthIP 语义回送 RST+ACK，避免目标维持半开连接。
+    pub fn onMatched(
+        self: *const TcpProbe,
+        ctx: *RunCtx,
+        config: ping_icmp.LoopConfig,
+        dlt: nz_net.net.sniff.Dlt,
+        frame: []const u8,
+        spoof: anytype,
+        random: anytype,
+        failure: ?*Fail,
+    ) PingTcpError!void {
+        if (!self.send_rst_on_syn_ack) return;
+        if (dlt != .ether) return;
+        const link_template = config.link_frame orelse return;
+        const decoded_link = EthernetFrame.decode(frame) catch return;
+        if (!decoded_link.frame.destination.eql(link_template.source)) return;
+        const reply = decodeTcpReply(
+            config.source,
+            config.destination,
+            decoded_link.payload,
+        ) orelse return;
+        if (!reply.tcp.syn or !reply.tcp.ack) return;
+        const header_len = @as(usize, reply.tcp.data_offset orelse 5) * 4;
+        if (reply.payload.len != header_len) return;
+
+        const rst_tcp = TcpHeader{
+            .source_port = reply.tcp.destination_port,
+            .destination_port = reply.tcp.source_port,
+            .sequence_number = reply.tcp.acknowledgement_number,
+            .acknowledgement_number = reply.tcp.sequence_number +% 1,
+            .data_offset = null,
+            .cwr = false,
+            .ece = false,
+            .fin = false,
+            .syn = false,
+            .rst = true,
+            .psh = false,
+            .ack = true,
+            .urg = false,
+            .window = 0,
+            .checksum = null,
+            .urgent_pointer = 0,
+            .options = &.{},
+        };
+        const rst_frame = try buildTcpReplyFrame(
+            ctx.allocator,
+            config,
+            decoded_link.frame.source,
+            rst_tcp,
+            random,
+            failure,
+        );
+        defer ctx.allocator.free(rst_frame);
+        spoof.send(rst_frame) catch |send_error| switch (send_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotImplemented => {
+                if (failure) |f| {
+                    f.* = .{
+                        .unsupported = .{
+                            .subject = "link spoof is",
+                            .platform = true,
+                        },
+                    };
+                }
+                return PingTcpError.NotImplemented;
+            },
+            else => {
+                setOperationFailure(failure, "send tcp reset");
+                return PingTcpError.Channel;
+            },
+        };
     }
 };
 
@@ -349,48 +428,156 @@ fn matchesTcpReply(
     frame: []const u8,
 ) bool {
     const ip_bytes = ping_icmp.extractIpBytes(frame, dlt, null) orelse return false;
-    const expected_ack = id +% 1;
+    const reply = decodeTcpReply(source, destination, ip_bytes) orelse return false;
+    return matchesTcpHeader(
+        reply.tcp,
+        id +% 1,
+        source_port,
+        destination_port,
+    );
+}
+
+const DecodedTcpReply = struct {
+    tcp: TcpHeader,
+    payload: []const u8,
+};
+
+fn decodeTcpReply(
+    source: IpAddress,
+    destination: IpAddress,
+    ip_bytes: []const u8,
+) ?DecodedTcpReply {
     return switch (destination) {
         .v4 => |dst| blk: {
             const src = switch (source) {
                 .v4 => |value| value,
-                .v6 => break :blk false,
+                .v6 => break :blk null,
             };
-            const ip = Ipv4Packet.decode(ip_bytes) catch break :blk false;
-            if (!ip.packet.resolvedProtocol().eql(.tcp)) break :blk false;
-            if (!ip.packet.source.eql(dst)) break :blk false;
-            if (!ip.packet.destination.eql(src)) break :blk false;
-            const tcp = TcpHeader.decode(ip.payload) catch break :blk false;
-            break :blk matchesTcpHeader(
-                tcp,
-                expected_ack,
-                source_port,
-                destination_port,
-            );
+            const ip = Ipv4Packet.decode(ip_bytes) catch break :blk null;
+            if (!ip.packet.resolvedProtocol().eql(.tcp)) break :blk null;
+            if (!ip.packet.source.eql(dst)) break :blk null;
+            if (!ip.packet.destination.eql(src)) break :blk null;
+            const tcp = TcpHeader.decode(ip.payload) catch break :blk null;
+            break :blk .{ .tcp = tcp, .payload = ip.payload };
         },
         .v6 => |dst| blk: {
             const src = switch (source) {
-                .v4 => break :blk false,
+                .v4 => break :blk null,
                 .v6 => |value| value,
             };
-            const ip = Ipv6Packet.decode(ip_bytes) catch break :blk false;
-            if (!ip.packet.source.eql(dst)) break :blk false;
-            if (!ip.packet.destination.eql(src)) break :blk false;
+            const ip = Ipv6Packet.decode(ip_bytes) catch break :blk null;
+            if (!ip.packet.source.eql(dst)) break :blk null;
+            if (!ip.packet.destination.eql(src)) break :blk null;
             const upper = nz_net.pkt.locateIpv6UpperLayer(
                 ip.packet.next_header,
                 ip.payload,
-            ) catch break :blk false;
-            if (upper.next_protocol != 6) break :blk false;
-            const tcp = TcpHeader.decode(
-                ip.payload[upper.payload_offset..],
-            ) catch break :blk false;
-            break :blk matchesTcpHeader(
-                tcp,
-                expected_ack,
-                source_port,
-                destination_port,
-            );
+            ) catch break :blk null;
+            if (upper.next_protocol != 6) break :blk null;
+            const segment = ip.payload[upper.payload_offset..];
+            const tcp = TcpHeader.decode(segment) catch break :blk null;
+            break :blk .{ .tcp = tcp, .payload = segment };
         },
+    };
+}
+
+fn buildTcpReplyFrame(
+    allocator: std.mem.Allocator,
+    config: ping_icmp.LoopConfig,
+    destination_ethernet: nz_net.net.ethernet.EthernetAddress,
+    tcp: TcpHeader,
+    random: anytype,
+    failure: ?*Fail,
+) PingTcpError![]u8 {
+    const link_template = config.link_frame orelse {
+        setOperationFailure(failure, "link frame");
+        return PingTcpError.Encode;
+    };
+    const ip_bytes = switch (config.destination) {
+        .v4 => |dst| blk: {
+            const src = switch (config.source) {
+                .v4 => |value| value,
+                .v6 => {
+                    setOperationFailure(failure, "source family");
+                    return PingTcpError.Encode;
+                },
+            };
+            const segment = tcp.encodeWithIpv4Pseudo(
+                allocator,
+                src,
+                dst,
+                .tcp,
+                &.{},
+            ) catch {
+                setOperationFailure(failure, "packet encode");
+                return PingTcpError.Encode;
+            };
+            defer allocator.free(segment);
+            const packet = Ipv4Packet{
+                .type_of_service = 0,
+                .identification = random.nextU16(),
+                .dont_fragment = false,
+                .more_fragments = false,
+                .fragment_offset = 0,
+                .time_to_live = 128,
+                .protocol = .tcp,
+                .header_checksum = null,
+                .source = src,
+                .destination = dst,
+                .options = &.{},
+                .total_length = null,
+                .internet_header_length = null,
+            };
+            break :blk packet.encodeWithPayload(allocator, segment) catch {
+                setOperationFailure(failure, "packet encode");
+                return PingTcpError.Encode;
+            };
+        },
+        .v6 => |dst| blk: {
+            const src = switch (config.source) {
+                .v4 => {
+                    setOperationFailure(failure, "source family");
+                    return PingTcpError.Encode;
+                },
+                .v6 => |value| value,
+            };
+            const segment = tcp.encodeWithIpv6Pseudo(
+                allocator,
+                src,
+                dst,
+                6,
+                &.{},
+            ) catch {
+                setOperationFailure(failure, "packet encode");
+                return PingTcpError.Encode;
+            };
+            defer allocator.free(segment);
+            const packet = Ipv6Packet{
+                .traffic_class = 0,
+                .flow_label = 0,
+                .next_header = 6,
+                .hop_limit = 128,
+                .source = src,
+                .destination = dst,
+                .payload = segment,
+                .payload_length = null,
+            };
+            break :blk packet.encode(allocator) catch {
+                setOperationFailure(failure, "packet encode");
+                return PingTcpError.Encode;
+            };
+        },
+    };
+    defer allocator.free(ip_bytes);
+
+    var frame = link_template;
+    frame.destination = destination_ethernet;
+    frame.ether_type = switch (config.destination) {
+        .v4 => .ipv4,
+        .v6 => .ipv6,
+    };
+    return frame.encodeWithPayload(allocator, ip_bytes) catch {
+        setOperationFailure(failure, "packet encode");
+        return PingTcpError.Encode;
     };
 }
 
