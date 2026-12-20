@@ -870,6 +870,19 @@ pub fn tool54Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool54_specs, null) catch unreachable;
 }
 
+/// 工具 55 参数表（对照 `000055.c` / `spec/netwox/diagnose/055.md`）。
+const tool55_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32)),
+    ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000),
+    ArgSpec.optionalBool('b', "beep", "beep if reached"),
+    ArgSpec.optionalBool('1', "display01", "display only 0 or 1"),
+};
+
+pub fn tool55Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool55_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1304,6 +1317,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         52 => tool52Schema(),
         53 => tool53Schema(),
         54 => tool54Schema(),
+        55 => tool55Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1609,6 +1623,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Ping a UDP port using an Ethernet/IP spoof channel and match ICMP port unreachable.",
             .example = "nz 54 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
             .usage = "nz 54|-|ping-udp-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-p port] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
+        },
+        55 => .{
+            .help = "Ping an IPv4 host using an ARP request.",
+            .example = "nz 55 --dst-ip 192.0.2.1",
+            .usage = "nz 55|-|ping-arp -i ip [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",

@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 77 |
-| 已登记未实现 | 128 |
+| 已实现 | 78 |
+| 已登记未实现 | 127 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **77 / 186（41.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **78 / 186（41.9%）** |
 
 ## 按族
 
@@ -28,7 +28,7 @@
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
-| ping | 10 | 6 | 4 | 0 |
+| ping | 10 | 7 | 3 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
@@ -125,6 +125,7 @@
 | 52 | `ping-tcp-eth` | Ping TCP (EthIp spoof) |
 | 53 | `ping-udp` | Ping UDP |
 | 54 | `ping-udp-eth` | Ping UDP (EthIp spoof) |
+| 55 | `ping-arp` | Ping ARP |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
