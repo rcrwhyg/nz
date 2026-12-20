@@ -48,6 +48,9 @@ pub const PingIcmpError = error{
     Output,
 } || error{OutOfMemory};
 
+/// 共用 Ping 工具错误别名。
+pub const PingError = PingIcmpError;
+
 const Options = struct {
     destination: IpAddress,
     spoofip: IpSpoofStrategy,
@@ -81,13 +84,53 @@ pub const LoopConfig = struct {
     expected_destination_ethernet: ?EthernetAddress = null,
 };
 
+const IcmpProbe = struct {
+    fn buildRequest(
+        _: *IcmpProbe,
+        allocator: std.mem.Allocator,
+        config: LoopConfig,
+        id: u32,
+        random: anytype,
+        failure: ?*Fail,
+    ) PingError![]u8 {
+        return pingBuildRequest(
+            allocator,
+            config.source,
+            config.destination,
+            id,
+            random,
+            failure,
+        );
+    }
+
+    fn matchesReply(
+        _: *const IcmpProbe,
+        config: LoopConfig,
+        id: u32,
+        dlt: SniffDlt,
+        frame: []const u8,
+    ) bool {
+        return pingMatchesReply(
+            config.source,
+            config.destination,
+            id,
+            dlt,
+            frame,
+            config.expected_destination_ethernet,
+        );
+    }
+};
+
 const ParseOutcome = union(enum) {
     help: bool,
     options: Options,
 };
 
-const RouteTarget = struct {
+/// 路由解析得到的目的地址与出接口。
+pub const RouteTarget = struct {
+    /// 本机优选源地址。
     source: IpAddress,
+    /// 调用的 `allocator` 持有的接口名。
     device_name: []u8,
 };
 
@@ -101,53 +144,77 @@ pub fn runPingIcmp(
     switch (parsed) {
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
-            const route = try resolveRoute(ctx, options.destination, failure);
-            defer ctx.allocator.free(route.device_name);
-
-            const filter = try captureFilter(ctx.allocator, options.destination);
-            defer if (filter) |owned| ctx.allocator.free(owned);
-
-            var sniff = Sniff.open(
-                ctx.io,
-                ctx.allocator,
-                route.device_name,
-                filter,
-            ) catch |open_error| switch (open_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.NotImplemented => {
-                    setUnsupported(failure, "sniff is");
-                    return PingIcmpError.NotImplemented;
-                },
-                else => {
-                    setOpenFailure(failure, "sniff channel", route.device_name);
-                    return PingIcmpError.Channel;
-                },
-            };
-            defer sniff.close();
-
-            var spoof = IpSpoof.open(ctx.io, ctx.allocator, options.spoofip) catch |open_error|
-                switch (open_error) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    else => {
-                        setOpenFailure(failure, "spoof IP channel", null);
-                        return PingIcmpError.Channel;
-                    },
-                };
-            defer spoof.close();
-
-            var random = spoof_common.SystemRandom{ .io = ctx.io };
-            try runLoop(
+            var probe = IcmpProbe{};
+            try runRouted(
                 ctx,
+                options.destination,
+                options.spoofip,
                 loopOptions(options),
-                .{ .source = route.source, .destination = options.destination },
-                &sniff,
-                &spoof,
-                &random,
+                IcmpProbe,
+                &probe,
                 failure,
             );
             return ctx.allocator.alloc(u8, 0);
         },
     }
+}
+
+/// 按本机路由打开嗅探/IP spoof 通道并执行指定 Probe 的 Ping 循环。
+pub fn runRouted(
+    ctx: *RunCtx,
+    destination: IpAddress,
+    spoofip: IpSpoofStrategy,
+    options: LoopOptions,
+    comptime Probe: type,
+    probe: *Probe,
+    failure: ?*Fail,
+) PingIcmpError!void {
+    const route = try resolveRoute(ctx, destination, failure);
+    defer ctx.allocator.free(route.device_name);
+
+    const filter = try captureFilter(ctx.allocator, destination);
+    defer if (filter) |owned| ctx.allocator.free(owned);
+
+    var sniff = Sniff.open(
+        ctx.io,
+        ctx.allocator,
+        route.device_name,
+        filter,
+    ) catch |open_error| switch (open_error) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotImplemented => {
+            setUnsupported(failure, "sniff is");
+            return PingIcmpError.NotImplemented;
+        },
+        else => {
+            setOpenFailure(failure, "sniff channel", route.device_name);
+            return PingIcmpError.Channel;
+        },
+    };
+    defer sniff.close();
+
+    var spoof = IpSpoof.open(ctx.io, ctx.allocator, spoofip) catch |open_error|
+        switch (open_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                setOpenFailure(failure, "spoof IP channel", null);
+                return PingIcmpError.Channel;
+            },
+        };
+    defer spoof.close();
+
+    var random = spoof_common.SystemRandom{ .io = ctx.io };
+    try runLoopWithProbe(
+        Probe,
+        ctx,
+        options,
+        .{ .source = route.source, .destination = destination },
+        probe,
+        &sniff,
+        &spoof,
+        &random,
+        failure,
+    );
 }
 
 /// 注入嗅探/发送通道运行（测试/回放）。
@@ -254,7 +321,8 @@ fn parseOptions(
     }
 }
 
-fn resolveRoute(
+/// 按目的地址解析本机源地址与出接口名。
+pub fn resolveRoute(
     ctx: *RunCtx,
     destination: IpAddress,
     failure: ?*Fail,
@@ -329,6 +397,32 @@ pub fn runLoop(
     random: anytype,
     failure: ?*Fail,
 ) PingIcmpError!void {
+    var probe = IcmpProbe{};
+    return runLoopWithProbe(
+        IcmpProbe,
+        ctx,
+        options,
+        config,
+        &probe,
+        sniff,
+        spoof,
+        random,
+        failure,
+    );
+}
+
+/// 以自定义 Probe 执行共用 Ping 循环。
+pub fn runLoopWithProbe(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    options: LoopOptions,
+    config: LoopConfig,
+    probe: *Probe,
+    sniff: anytype,
+    spoof: anytype,
+    random: anytype,
+    failure: ?*Fail,
+) PingIcmpError!void {
     const capture = ctx.allocator.alloc(u8, capture_buffer_len) catch
         return error.OutOfMemory;
     defer ctx.allocator.free(capture);
@@ -344,10 +438,9 @@ pub fn runLoop(
     while (remaining_count > 0) {
         const id = random.nextU32();
         {
-            const request_ip = try buildRequest(
+            const request_ip = try probe.buildRequest(
                 ctx.allocator,
-                config.source,
-                config.destination,
+                config,
                 id,
                 random,
                 failure,
@@ -416,14 +509,7 @@ pub fn runLoop(
                 };
             const frame = captured orelse break;
             received_any = true;
-            if (matchesReply(
-                config.source,
-                config.destination,
-                id,
-                sniff.dlt(),
-                frame,
-                config.expected_destination_ethernet,
-            )) {
+            if (probe.matchesReply(config, id, sniff.dlt(), frame)) {
                 matched = true;
                 break;
             }
@@ -453,7 +539,7 @@ pub fn runLoop(
     }
 }
 
-fn buildRequest(
+fn pingBuildRequest(
     allocator: std.mem.Allocator,
     source: IpAddress,
     destination: IpAddress,
@@ -546,7 +632,7 @@ fn buildRequest(
     };
 }
 
-fn matchesReply(
+fn pingMatchesReply(
     source: IpAddress,
     destination: IpAddress,
     id: u32,
@@ -605,7 +691,8 @@ fn matchesReply(
     };
 }
 
-fn extractIpBytes(
+/// 从嗅探帧中提取 IP 报文字节；Ethernet 路径可选校验目的 MAC。
+pub fn extractIpBytes(
     frame: []const u8,
     dlt: SniffDlt,
     expected_destination_ethernet: ?EthernetAddress,
