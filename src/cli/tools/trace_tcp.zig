@@ -279,7 +279,8 @@ fn nextEphemeralPort(random: anytype) u16 {
     return @intCast(1024 + (random.nextU32() % span));
 }
 
-fn buildTcpRequest(
+/// 构造一次 TCP SYN 请求（指定 TTL / hop limit）。
+pub fn buildTcpRequest(
     allocator: std.mem.Allocator,
     source: IpAddress,
     destination: IpAddress,
