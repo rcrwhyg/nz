@@ -634,6 +634,51 @@ pub fn tool39Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool39_specs, null) catch unreachable;
 }
 
+/// 工具 40 参数表（对照 `000040.c` / `spec/netwox/spoof/040.md`）。
+const tool40_specs = [_]ArgSpec{
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
+    ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
+    ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
+    ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
+    ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
+    ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
+    ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
+    ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
+    ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
+    ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
+    ArgSpec.optionalBool('v', "tcp-reserved4", "TCP reserved4"),
+    ArgSpec.optionalBool('w', "tcp-cwr", "TCP cwr"),
+    ArgSpec.optionalBool('x', "tcp-ece", "TCP ece"),
+    ArgSpec.optionalBool('y', "tcp-urg", "TCP urg"),
+    ArgSpec.optionalBool('z', "tcp-ack", "TCP ack"),
+    ArgSpec.optionalBool('A', "tcp-psh", "TCP psh"),
+    ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
+    ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
+    ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
+    ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
+    adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
+    adv(ArgSpec.optionalU32('J', "ip4-ihl", "IP4 ihl", 5)),
+    adv(ArgSpec.optionalU32('K', "ip4-totlen", "IP4 totlen", null)),
+    adv(ArgSpec.optionalU32('L', "ip4-checksum", "IP4 checksum", null)),
+    adv(ArgSpec.optionalU32('M', "tcp-doff", "TCP data offset", null)),
+    adv(ArgSpec.optionalU32('N', "tcp-checksum", "TCP checksum", null)),
+};
+
+pub fn tool40Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool40_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -843,6 +888,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         37 => tool37Schema(),
         38 => tool38Schema(),
         39 => tool39Schema(),
+        40 => tool40Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1064,6 +1110,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an IPv4/UDP packet through a raw or link-layer spoof channel.",
             .example = "nz 39 --ip4-dst 192.0.2.1 --udp-dst 53",
             .usage = "nz 39|-|spoof-ip4-udp [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o port] [-p port] [-q mixed_data] [-a spoofip] [-s uint32] [-t uint32] [-u uint32] [-v uint32] [-w uint32]",
+        },
+        40 => .{
+            .help = "Send an IPv4/TCP packet through a raw or link-layer spoof channel.",
+            .example = "nz 40 --ip4-dst 192.0.2.1 --tcp-syn",
+            .usage = "nz 40|-|spoof-ip4-tcp [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o port] [-p port] [-q uint32] [-r uint32] [-s|+s] [-t|+t] [-u|+u] [-v|+v] [-w|+w] [-x|+x] [-y|+y] [-z|+z] [-A|+A] [-B|+B] [-C|+C] [-D|+D] [-E uint32] [-F uint32] [-G tcpopts] [-H mixed_data] [-a spoofip] [-J uint32] [-K uint32] [-L uint32] [-M uint32] [-N uint32]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",
