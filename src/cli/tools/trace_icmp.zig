@@ -69,9 +69,59 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const TraceMatch = struct {
+/// 一条匹配的 Traceroute 回复。
+pub const TraceMatch = struct {
+    /// 本跳地址：中间路由器或最终目标。
     hop: IpAddress,
+    /// 是否已到达最终目标。
     destination_reached: bool,
+};
+
+const IcmpProbe = struct {
+    fn buildRequest(
+        _: *IcmpProbe,
+        allocator: std.mem.Allocator,
+        config: TraceConfig,
+        ttl: u8,
+        id: u32,
+        random: anytype,
+        failure: ?*Fail,
+    ) TraceIcmpError![]u8 {
+        return buildEchoRequest(
+            allocator,
+            config.source,
+            config.destination,
+            ttl,
+            id,
+            random,
+            failure,
+        );
+    }
+
+    fn matchesReply(
+        _: *const IcmpProbe,
+        config: TraceConfig,
+        id: u32,
+        dlt: Dlt,
+        frame: []const u8,
+    ) ?TraceMatch {
+        const ip_bytes = ping_icmp.extractIpBytes(
+            frame,
+            dlt,
+            config.expected_destination_ethernet,
+        ) orelse return null;
+        if (inspectTimeExceededIp(
+            config.source,
+            config.destination,
+            ip_bytes,
+        )) |match| return match;
+        return inspectEchoReplyIp(
+            config.source,
+            config.destination,
+            id,
+            ip_bytes,
+        );
+    }
 };
 
 /// 读取 `/etc/hosts` 的本地反向主机名解析器。
@@ -121,69 +171,86 @@ pub fn runTraceIcmp(
     switch (parsed) {
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
-            const route = try ping_icmp.resolveRoute(
+            var probe = IcmpProbe{};
+            try runTraceRouted(
+                IcmpProbe,
                 ctx,
                 options.destination,
-                failure,
-            );
-            defer ctx.allocator.free(route.device_name);
-
-            const filter = try ping_icmp.captureFilter(ctx.allocator, route.source);
-            defer if (filter) |owned| ctx.allocator.free(owned);
-
-            var sniff = Sniff.open(
-                ctx.io,
-                ctx.allocator,
-                route.device_name,
-                filter,
-            ) catch |open_error| switch (open_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.NotImplemented => {
-                    setUnsupported(failure, "sniff is");
-                    return TraceIcmpError.NotImplemented;
-                },
-                else => {
-                    setOpenFailure(failure, "sniff channel", route.device_name);
-                    return TraceIcmpError.Channel;
-                },
-            };
-            defer sniff.close();
-
-            var spoof = IpSpoof.open(
-                ctx.io,
-                ctx.allocator,
                 options.spoofip,
-            ) catch |open_error| switch (open_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => {
-                    setOpenFailure(failure, "spoof IP channel", null);
-                    return TraceIcmpError.Channel;
-                },
-            };
-            defer spoof.close();
-
-            var random = spoof_common.SystemRandom{ .io = ctx.io };
-            var resolver = if (options.loop.resolve)
-                try HostsResolver.init(ctx.allocator, ctx.io)
-            else
-                HostsResolver{};
-            defer resolver.deinit(ctx.allocator);
-            try runTraceLoop(
-                ctx,
                 options.loop,
-                .{
-                    .source = route.source,
-                    .destination = options.destination,
-                },
-                &sniff,
-                &spoof,
-                &random,
-                &resolver,
+                &probe,
                 failure,
             );
             return ctx.allocator.alloc(u8, 0);
         },
     }
+}
+
+/// 按本机路由打开嗅探/IP spoof 通道并运行指定 Trace Probe。
+pub fn runTraceRouted(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    destination: IpAddress,
+    spoofip: IpSpoofStrategy,
+    options: TraceLoopOptions,
+    probe: *Probe,
+    failure: ?*Fail,
+) TraceIcmpError!void {
+    const route = try ping_icmp.resolveRoute(ctx, destination, failure);
+    defer ctx.allocator.free(route.device_name);
+
+    const filter = try ping_icmp.captureFilter(ctx.allocator, route.source);
+    defer if (filter) |owned| ctx.allocator.free(owned);
+
+    var sniff = Sniff.open(
+        ctx.io,
+        ctx.allocator,
+        route.device_name,
+        filter,
+    ) catch |open_error| switch (open_error) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotImplemented => {
+            setUnsupported(failure, "sniff is");
+            return TraceIcmpError.NotImplemented;
+        },
+        else => {
+            setOpenFailure(failure, "sniff channel", route.device_name);
+            return TraceIcmpError.Channel;
+        },
+    };
+    defer sniff.close();
+
+    var spoof = IpSpoof.open(ctx.io, ctx.allocator, spoofip) catch |open_error|
+        switch (open_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                setOpenFailure(failure, "spoof IP channel", null);
+                return TraceIcmpError.Channel;
+            },
+        };
+    defer spoof.close();
+
+    var random = spoof_common.SystemRandom{ .io = ctx.io };
+    var resolver = if (options.resolve)
+        try HostsResolver.init(ctx.allocator, ctx.io)
+    else
+        HostsResolver{};
+    defer resolver.deinit(ctx.allocator);
+    try runTraceLoopWithProbe(
+        Probe,
+        ctx,
+        options,
+        .{
+            .source = route.source,
+            .destination = destination,
+        },
+        probe,
+        &sniff,
+        &spoof,
+        &random,
+        &resolver,
+        failure,
+    );
 }
 
 /// 注入嗅探/发送通道与主机名解析器运行（测试/回放）。
@@ -201,13 +268,16 @@ pub fn runTraceIcmpWith(
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
             var random = spoof_common.FixedRandom{};
-            try runTraceLoop(
+            var probe = IcmpProbe{};
+            try runTraceLoopWithProbe(
+                IcmpProbe,
                 ctx,
                 options.loop,
                 .{
                     .source = source,
                     .destination = options.destination,
                 },
+                &probe,
                 sniff,
                 spoof,
                 &random,
@@ -219,11 +289,39 @@ pub fn runTraceIcmpWith(
     }
 }
 
-/// 执行逐跳 Traceroute 循环；路由与显式 Ethernet 路径共用。
+/// 执行 ICMP Echo 逐跳 Traceroute 循环。
 pub fn runTraceLoop(
     ctx: *RunCtx,
     options: TraceLoopOptions,
     config: TraceConfig,
+    sniff: anytype,
+    spoof: anytype,
+    random: anytype,
+    resolver: anytype,
+    failure: ?*Fail,
+) TraceIcmpError!void {
+    var probe = IcmpProbe{};
+    return runTraceLoopWithProbe(
+        IcmpProbe,
+        ctx,
+        options,
+        config,
+        &probe,
+        sniff,
+        spoof,
+        random,
+        resolver,
+        failure,
+    );
+}
+
+/// 以自定义 Probe 执行逐跳 Traceroute 循环。
+pub fn runTraceLoopWithProbe(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    options: TraceLoopOptions,
+    config: TraceConfig,
+    probe: *Probe,
     sniff: anytype,
     spoof: anytype,
     random: anytype,
@@ -243,10 +341,9 @@ pub fn runTraceLoop(
     while (true) {
         const id = random.nextU32();
         {
-            const request_ip = try buildEchoRequest(
+            const request_ip = try probe.buildRequest(
                 ctx.allocator,
-                config.source,
-                config.destination,
+                config,
                 @intCast(ttl),
                 id,
                 random,
@@ -300,7 +397,18 @@ pub fn runTraceLoop(
                     },
                 };
             const frame = captured orelse break;
-            if (inspectTraceReply(config, id, dlt, frame)) |result| {
+            if (probe.matchesReply(config, id, dlt, frame)) |result| {
+                if (@hasDecl(Probe, "onMatched")) {
+                    try probe.onMatched(
+                        ctx,
+                        config,
+                        dlt,
+                        frame,
+                        spoof,
+                        random,
+                        failure,
+                    );
+                }
                 matched = result;
                 break;
             }
@@ -420,27 +528,21 @@ fn buildEchoRequest(
     };
 }
 
-fn inspectTraceReply(
-    config: TraceConfig,
-    id: u32,
-    dlt: Dlt,
-    frame: []const u8,
+/// 从已解包的 IP 报文中匹配通用 ICMP Time Exceeded 中间跳。
+pub fn inspectTimeExceededIp(
+    source: IpAddress,
+    destination: IpAddress,
+    ip_bytes: []const u8,
 ) ?TraceMatch {
-    const ip_bytes = ping_icmp.extractIpBytes(
-        frame,
-        dlt,
-        config.expected_destination_ethernet,
-    ) orelse return null;
-    return switch (config.destination) {
-        .v4 => |dst| inspectIpv4Reply(config.source, dst, id, ip_bytes),
-        .v6 => |dst| inspectIpv6Reply(config.source, dst, id, ip_bytes),
+    return switch (destination) {
+        .v4 => |dst| inspectTimeExceededV4(source, dst, ip_bytes),
+        .v6 => |dst| inspectTimeExceededV6(source, dst, ip_bytes),
     };
 }
 
-fn inspectIpv4Reply(
+fn inspectTimeExceededV4(
     source: IpAddress,
     destination: Ipv4Address,
-    id: u32,
     ip_bytes: []const u8,
 ) ?TraceMatch {
     const src = switch (source) {
@@ -451,42 +553,23 @@ fn inspectIpv4Reply(
     if (!outer.packet.destination.eql(src)) return null;
     if (!outer.packet.resolvedProtocol().eql(.icmp)) return null;
     const icmp = Icmp4Packet.decode(outer.payload) catch return null;
-
-    if (icmp.kind == .time_exceeded) {
-        if (icmp.code != 0) return null;
-        const bad_ip = switch (icmp.message) {
-            .time_exceeded => |message| message.bad_ip_packet,
-            else => return null,
-        };
-        const inner = Ipv4Packet.decode(bad_ip) catch return null;
-        if (!inner.packet.source.eql(src)) return null;
-        if (!inner.packet.destination.eql(destination)) return null;
-        return .{
-            .hop = .{ .v4 = outer.packet.source },
-            .destination_reached = false,
-        };
-    }
-    if (icmp.kind != .echo_reply or icmp.code != 0) return null;
-    if (!outer.packet.source.eql(destination)) return null;
-    const echo = switch (icmp.message) {
-        .echo => |message| message,
+    if (icmp.kind != .time_exceeded or icmp.code != 0) return null;
+    const bad_ip = switch (icmp.message) {
+        .time_exceeded => |message| message.bad_ip_packet,
         else => return null,
     };
-    if (echo.id != @as(u16, @intCast(id & 0xFF)) or
-        echo.sequence_number != @as(u16, @truncate(id >> 16)))
-    {
-        return null;
-    }
+    const inner = Ipv4Packet.decode(bad_ip) catch return null;
+    if (!inner.packet.source.eql(src)) return null;
+    if (!inner.packet.destination.eql(destination)) return null;
     return .{
         .hop = .{ .v4 = outer.packet.source },
-        .destination_reached = true,
+        .destination_reached = false,
     };
 }
 
-fn inspectIpv6Reply(
+fn inspectTimeExceededV6(
     source: IpAddress,
     destination: Ipv6Address,
-    id: u32,
     ip_bytes: []const u8,
 ) ?TraceMatch {
     const src = switch (source) {
@@ -503,23 +586,85 @@ fn inspectIpv6Reply(
     const icmp = Icmp6Packet.decode(
         outer.payload[upper.payload_offset..],
     ) catch return null;
+    if (icmp.kind != .time_exceeded or icmp.code != 0) return null;
+    const bad_ip = switch (icmp.message) {
+        .time_exceeded => |message| message.bad_ip_packet,
+        else => return null,
+    };
+    const inner = Ipv6Packet.decode(bad_ip) catch return null;
+    if (!inner.packet.source.eql(src)) return null;
+    if (!inner.packet.destination.eql(destination)) return null;
+    return .{
+        .hop = .{ .v6 = outer.packet.source },
+        .destination_reached = false,
+    };
+}
 
-    if (icmp.kind == .time_exceeded) {
-        if (icmp.code != 0) return null;
-        const bad_ip = switch (icmp.message) {
-            .time_exceeded => |message| message.bad_ip_packet,
-            else => return null,
-        };
-        const inner = Ipv6Packet.decode(bad_ip) catch return null;
-        if (!inner.packet.source.eql(src)) return null;
-        if (!inner.packet.destination.eql(destination)) return null;
-        return .{
-            .hop = .{ .v6 = outer.packet.source },
-            .destination_reached = false,
-        };
-    }
-    if (icmp.kind != .echo_reply or icmp.code != 0) return null;
+fn inspectEchoReplyIp(
+    source: IpAddress,
+    destination: IpAddress,
+    id: u32,
+    ip_bytes: []const u8,
+) ?TraceMatch {
+    return switch (destination) {
+        .v4 => |dst| inspectEchoReplyV4(source, dst, id, ip_bytes),
+        .v6 => |dst| inspectEchoReplyV6(source, dst, id, ip_bytes),
+    };
+}
+
+fn inspectEchoReplyV4(
+    source: IpAddress,
+    destination: Ipv4Address,
+    id: u32,
+    ip_bytes: []const u8,
+) ?TraceMatch {
+    const src = switch (source) {
+        .v4 => |address| address,
+        .v6 => return null,
+    };
+    const outer = Ipv4Packet.decode(ip_bytes) catch return null;
+    if (!outer.packet.destination.eql(src)) return null;
+    if (!outer.packet.resolvedProtocol().eql(.icmp)) return null;
     if (!outer.packet.source.eql(destination)) return null;
+    const icmp = Icmp4Packet.decode(outer.payload) catch return null;
+    if (icmp.kind != .echo_reply or icmp.code != 0) return null;
+    const echo = switch (icmp.message) {
+        .echo => |message| message,
+        else => return null,
+    };
+    if (echo.id != @as(u16, @intCast(id & 0xFF)) or
+        echo.sequence_number != @as(u16, @truncate(id >> 16)))
+    {
+        return null;
+    }
+    return .{
+        .hop = .{ .v4 = outer.packet.source },
+        .destination_reached = true,
+    };
+}
+
+fn inspectEchoReplyV6(
+    source: IpAddress,
+    destination: Ipv6Address,
+    id: u32,
+    ip_bytes: []const u8,
+) ?TraceMatch {
+    const src = switch (source) {
+        .v4 => return null,
+        .v6 => |address| address,
+    };
+    const outer = Ipv6Packet.decode(ip_bytes) catch return null;
+    if (!outer.packet.destination.eql(src)) return null;
+    if (!outer.packet.source.eql(destination)) return null;
+    const upper = nz_net.pkt.locateIpv6UpperLayer(
+        outer.packet.next_header,
+        outer.payload,
+    ) catch return null;
+    if (upper.next_protocol != 58) return null;
+    const icmp = Icmp6Packet.decode(
+        outer.payload[upper.payload_offset..],
+    ) catch return null;
+    if (icmp.kind != .echo_reply or icmp.code != 0) return null;
     const echo = switch (icmp.message) {
         .echo => |message| message,
         else => return null,
