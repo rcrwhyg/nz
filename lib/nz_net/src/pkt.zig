@@ -13,6 +13,7 @@ pub const stack_ipv4 = @import("pkt/ipv4.zig");
 pub const stack_udp = @import("pkt/udp.zig");
 pub const stack_arp = @import("pkt/arp.zig");
 pub const stack_tcp = @import("pkt/tcp.zig");
+pub const stack_icmp4 = @import("pkt/icmp4.zig");
 pub const stack_ipv6 = @import("pkt/ipv6.zig");
 pub const conv = @import("pkt/conv.zig");
 pub const checksum = @import("pkt/checksum.zig");
@@ -22,6 +23,7 @@ comptime {
     // 锚定：ARP/TCP/IPv6 编解码测试全平台收集（见 05-zig 规则「测试收集陷阱」）。
     _ = stack_arp;
     _ = stack_tcp;
+    _ = stack_icmp4;
     _ = stack_ipv6;
     _ = conv;
     _ = checksum;
@@ -36,6 +38,8 @@ pub const UdpDatagram = stack_udp.UdpDatagram;
 pub const ArpPacket = stack_arp.ArpPacket;
 pub const ArpOperation = stack_arp.ArpOperation;
 pub const TcpHeader = stack_tcp.TcpHeader;
+pub const Icmp4Packet = stack_icmp4.Icmp4Packet;
+pub const Icmp4Type = stack_icmp4.Icmp4Type;
 pub const Ipv6Packet = stack_ipv6.Ipv6Packet;
 
 /// 最小链路栈：Ethernet + IPv4 + UDP。

@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMP、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -73,6 +73,12 @@ TCP 头编解码（工具 8 / 36 用）已覆盖：
   字面 doff/checksum 生效
 - [x] `tcp_encode_rejects_bad_options_and_offset`：未对齐 options 与 doff > 15 拒绝
 - [x] `ethernet_netwib_vector`：官方 netwibtest_pkt_linkhdr 向量（2026-12-09 搬运）
+
+ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
+
+- [x] `icmp4_echo_defaults_and_checksum`：Echo 默认体与自动 checksum
+- [x] `icmp4_timestamp_and_literal_checksum`：Timestamp 20 字节体与字面 checksum
+- [x] `icmp4_rejects_unsupported_type_and_truncated`：未实现类型与截断拒绝
 
 后续分期：
 

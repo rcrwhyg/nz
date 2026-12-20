@@ -11,6 +11,7 @@ const Device = nz_net.net.Device;
 const IpOnDevice = nz_net.net.IpOnDevice;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const TcpHeader = nz_net.pkt.TcpHeader;
+const Icmp4Packet = nz_net.pkt.Icmp4Packet;
 
 /// 对照 toolarg 在无本机网卡时的源 MAC 回退值。
 pub const default_eth_src = EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
@@ -352,6 +353,141 @@ pub fn writeTcpArray(
         }
     }
     try writeArrayTail(output);
+}
+
+fn writeHexChunks(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    prefix: []const u8,
+    data: []const u8,
+) error{OutOfMemory}!void {
+    var offset: usize = 0;
+    while (offset < data.len) : (offset += 16) {
+        {
+            const chunk = data[offset..@min(offset + 16, data.len)];
+            const hex = try nz_net.dat.encodeBytes(allocator, chunk, .hexa);
+            defer allocator.free(hex);
+            try writeFormattedArrayLine(output, allocator, "{s} {s}", .{ prefix, hex });
+        }
+    }
+}
+
+/// 写入 ICMPv4 报文的 array 显示。
+pub fn writeIcmp4Array(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    packet: Icmp4Packet,
+) error{OutOfMemory}!void {
+    try writeArrayHead(output, "ICMP4");
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " type:{d} code:{d} checksum:0x{x:0>4}",
+        .{ @backingInt(packet.kind), packet.code, packet.checksum orelse 0 },
+    );
+    switch (packet.message) {
+        .echo => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " echo id:{d} seq:{d}",
+                .{ message.id, message.sequence_number },
+            );
+            try writeHexChunks(allocator, output, " data:", message.data);
+        },
+        .destination_unreachable => |message| {
+            try writeBadIpLines(allocator, output, message.reserved, message.bad_ip_packet);
+        },
+        .source_quench => |message| {
+            try writeBadIpLines(allocator, output, message.reserved, message.bad_ip_packet);
+        },
+        .redirect => |message| {
+            const gateway_text = try message.gateway.textAlloc(allocator);
+            defer allocator.free(gateway_text);
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " gateway:{s}",
+                .{gateway_text},
+            );
+            if (message.bad_ip_packet.len == 0) {
+                try writeArrayLine(output, " bad IP packet: empty");
+            } else {
+                try writeHexChunks(allocator, output, " bad IP:", message.bad_ip_packet);
+            }
+        },
+        .time_exceeded => |message| {
+            try writeBadIpLines(allocator, output, message.reserved, message.bad_ip_packet);
+        },
+        .parameter_problem => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " pointer:{d} reserved:0x{x:0>6}",
+                .{ message.pointer, @as(u32, message.reserved) },
+            );
+            if (message.bad_ip_packet.len == 0) {
+                try writeArrayLine(output, " bad IP packet: empty");
+            } else {
+                try writeHexChunks(allocator, output, " bad IP:", message.bad_ip_packet);
+            }
+        },
+        .timestamp => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " timestamp id:{d} seq:{d}",
+                .{ message.id, message.sequence_number },
+            );
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " originate:{d}",
+                .{message.originate_timestamp},
+            );
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " receive:{d}",
+                .{message.receive_timestamp},
+            );
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " transmit:{d}",
+                .{message.transmit_timestamp},
+            );
+        },
+        .information => |message| {
+            try writeFormattedArrayLine(
+                output,
+                allocator,
+                " info id:{d} seq:{d}",
+                .{ message.id, message.sequence_number },
+            );
+            try writeHexChunks(allocator, output, " data:", message.data);
+        },
+    }
+    try writeArrayTail(output);
+}
+
+fn writeBadIpLines(
+    allocator: std.mem.Allocator,
+    output: *memfmt.Buf,
+    reserved: u32,
+    bad_ip_packet: []const u8,
+) error{OutOfMemory}!void {
+    try writeFormattedArrayLine(
+        output,
+        allocator,
+        " reserved:0x{x:0>8}",
+        .{reserved},
+    );
+    if (bad_ip_packet.len == 0) {
+        try writeArrayLine(output, " bad IP packet: empty");
+    } else {
+        try writeHexChunks(allocator, output, " bad IP:", bad_ip_packet);
+    }
 }
 
 /// 追加原始字节 dump；空数据不产生额外空行。
