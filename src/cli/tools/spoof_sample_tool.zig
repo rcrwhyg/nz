@@ -9,6 +9,7 @@ const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const spoof_common = @import("spoof_common.zig");
 const sample_common = @import("spoof_sample_common.zig");
+const sample_ip4opts = @import("spoof_sample_ip4opts.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -31,6 +32,12 @@ pub const ToolConfig = struct {
     ipv4_options: []const u8,
     /// 帮助文本中的 options 描述；空 options 时为 null。
     ipv4_options_help: ?[]const u8,
+    /// 动态 options 构造器；null 时使用 `ipv4_options` 静态字节。
+    ipv4_options_builder: ?*const fn (
+        *RunCtx,
+        *const nz_arg.ParsedArgs,
+        ?*Fail,
+    ) RunError!sample_ip4opts.Ipv4Options = null,
 };
 
 /// 样本工具族共用错误。
@@ -65,6 +72,8 @@ pub const Options = struct {
     fragment_size: u32,
     /// 是否逐片显示。
     display: bool,
+    /// 解析得到的 IPv4 options。
+    ipv4_options: sample_ip4opts.Ipv4Options,
 };
 
 /// 参数解析结果。
@@ -82,7 +91,7 @@ pub fn run(
     config: ToolConfig,
     failure: ?*Fail,
 ) RunError![]u8 {
-    const parsed = try parseOptions(ctx, tool_arguments, config.tool_id, failure);
+    const parsed = try parseOptions(ctx, tool_arguments, config, failure);
     switch (parsed) {
         .help => |include_advanced| return formatHelp(
             ctx.allocator,
@@ -111,7 +120,6 @@ pub fn run(
             try runWithChannel(
                 ctx,
                 options,
-                config,
                 &channel,
                 &random,
                 unix_time,
@@ -130,7 +138,7 @@ pub fn runWith(
     channel: anytype,
     failure: ?*Fail,
 ) RunError![]u8 {
-    const parsed = try parseOptions(ctx, tool_arguments, config.tool_id, failure);
+    const parsed = try parseOptions(ctx, tool_arguments, config, failure);
     switch (parsed) {
         .help => |include_advanced| return formatHelp(
             ctx.allocator,
@@ -142,7 +150,6 @@ pub fn runWith(
             try runWithChannel(
                 ctx,
                 options,
-                config,
                 channel,
                 &random,
                 sample_common.UnixTime.now(ctx.io),
@@ -163,7 +170,7 @@ pub fn runWithInjected(
     unix_time: sample_common.UnixTime,
     failure: ?*Fail,
 ) RunError![]u8 {
-    const parsed = try parseOptions(ctx, tool_arguments, config.tool_id, failure);
+    const parsed = try parseOptions(ctx, tool_arguments, config, failure);
     switch (parsed) {
         .help => |include_advanced| return formatHelp(
             ctx.allocator,
@@ -174,7 +181,6 @@ pub fn runWithInjected(
             try runWithChannel(
                 ctx,
                 options,
-                config,
                 channel,
                 random,
                 unix_time,
@@ -189,10 +195,10 @@ pub fn runWithInjected(
 pub fn parseOptions(
     ctx: *RunCtx,
     tool_arguments: []const []const u8,
-    tool_id: u32,
+    config: ToolConfig,
     failure: ?*Fail,
 ) RunError!ParseOutcome {
-    const schema = tool_schemas.schemaForTool(tool_id) orelse unreachable;
+    const schema = tool_schemas.schemaForTool(config.tool_id) orelse unreachable;
     const outcome = cli_mod.parseArgs(
         ctx.allocator,
         ctx.io,
@@ -261,6 +267,13 @@ pub fn parseOptions(
                 }
                 return RunError.Parse;
             };
+            const ipv4_options = if (config.ipv4_options_builder) |builder|
+                try builder(ctx, values, failure)
+            else
+                sample_ip4opts.Ipv4Options.fromSlice(config.ipv4_options) orelse {
+                    if (failure) |f| f.* = .{ .operation_failed = "ipv4 options" };
+                    return RunError.Encode;
+                };
             return .{ .options = .{
                 .spoofip = spoofip,
                 .ipv4_source = ipv4_source,
@@ -270,6 +283,7 @@ pub fn parseOptions(
                 .sample = sample,
                 .fragment_size = values.getU32('f') orelse 0,
                 .display = values.getBool('x') orelse false,
+                .ipv4_options = ipv4_options,
             } };
         },
     }
@@ -322,7 +336,6 @@ fn parsePortOption(
 fn runWithChannel(
     ctx: *RunCtx,
     options: Options,
-    config: ToolConfig,
     channel: anytype,
     random: anytype,
     unix_time: sample_common.UnixTime,
@@ -338,7 +351,7 @@ fn runWithChannel(
         .ipv4_destination = options.ipv4_destination,
         .source_port = source_port,
         .destination_port = destination_port,
-        .ipv4_options = config.ipv4_options,
+        .ipv4_options = options.ipv4_options.slice(),
     };
     const packet = sample_common.buildPacket(
         ctx.allocator,
@@ -499,7 +512,7 @@ fn formatHelp(
     try buf.writeAll("\n  -x|--display         display each fragment");
     try buf.writeAll("\n  -a|--spoofip         raw/link strategy (advanced, default: best)");
     if (config.ipv4_options_help) |options_help| {
-        try buf.print("\n  fixed IPv4 options:  {s}", .{options_help});
+        try buf.print("\n  IPv4 options:        {s}", .{options_help});
     }
     if (include_advanced) {
         try buf.writeAll("\n(advanced options listed above)");

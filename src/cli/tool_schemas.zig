@@ -731,6 +731,20 @@ pub fn tool44Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&sample_specs, null) catch unreachable;
 }
 
+/// 工具 45/192 参数表；在样本公共参数上增加 IPv4 源路由地址列表。
+const sample_source_route_specs = sample_specs ++ [_]ArgSpec{
+    ArgSpec.optionalString(
+        'i',
+        "ip4opt-ips",
+        "IP addresses for LSRR",
+        "1.2.3.4,5.6.7.8",
+    ),
+};
+
+pub fn tool45Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&sample_source_route_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -945,6 +959,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         42 => tool42Schema(),
         43 => tool43Schema(),
         44 => tool44Schema(),
+        45 => tool45Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1191,6 +1206,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples with an IPv4 Record Route option, optionally fragmented.",
             .example = "nz 44 --sample 2 --fragsize 8",
             .usage = "nz 44|-|spoof-sample-rr [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
+        },
+        45 => .{
+            .help = "Send hardcoded packet samples with an IPv4 Loose Source Route option.",
+            .example = "nz 45 --sample 2 --ip4opt-ips 1.2.3.4,5.6.7.8",
+            .usage = "nz 45|-|spoof-sample-lsrr [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-i ips] [-a spoofip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

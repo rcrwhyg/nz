@@ -284,7 +284,7 @@ test "t042_sample_synack_ack_and_ping" {
 test "t042_default_spoofip_and_invalid_options" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    const parsed = try sample_tool.parseOptions(&t.ctx, &.{}, 42, null);
+    const parsed = try sample_tool.parseOptions(&t.ctx, &.{}, config, null);
     switch (parsed) {
         .help => unreachable,
         .options => |options| {
