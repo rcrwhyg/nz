@@ -75,6 +75,8 @@ pub const Ipv4Packet = struct {
     total_length: ?u16,
     /// IHL（32 位字）；null 自动。
     internet_header_length: ?u8,
+    /// 保留标志位（0x8000）；默认关闭。
+    reserved: bool = false,
 
     /// 解析后的协议（缺省 UDP 仅作占位，调用方应检查）。
     pub fn resolvedProtocol(self: *const Ipv4Packet) Ipv4Protocol {
@@ -95,6 +97,9 @@ pub const Ipv4Packet = struct {
         payload: []const u8,
     ) err.Error![]u8 {
         if (self.options.len % 4 != 0) return err.Error.InvalidParameter;
+        if (self.internet_header_length) |ihl| {
+            if (ihl > 0x0F) return err.Error.InvalidParameter;
+        }
         const header_length: usize = 20 + self.options.len;
         if (header_length > 60) return err.Error.InvalidParameter;
         const ihl: u8 = self.internet_header_length orelse
@@ -114,6 +119,7 @@ pub const Ipv4Packet = struct {
         std.mem.writeInt(u16, header[2..4], total_length, .big);
         std.mem.writeInt(u16, header[4..6], self.identification, .big);
         var flags_offset: u16 = self.fragment_offset & 0x1FFF;
+        if (self.reserved) flags_offset |= 1 << 15;
         if (self.dont_fragment) flags_offset |= 1 << 14;
         if (self.more_fragments) flags_offset |= 1 << 13;
         std.mem.writeInt(u16, header[6..8], flags_offset, .big);
@@ -151,6 +157,7 @@ pub const Ipv4Packet = struct {
             .packet = .{
                 .type_of_service = bytes[1],
                 .identification = std.mem.readInt(u16, bytes[4..6], .big),
+                .reserved = (flags_offset & (1 << 15)) != 0,
                 .dont_fragment = (flags_offset & (1 << 14)) != 0,
                 .more_fragments = (flags_offset & (1 << 13)) != 0,
                 .fragment_offset = flags_offset & 0x1FFF,
@@ -179,6 +186,7 @@ test "ipv4_options_and_flags_roundtrip" {
     const packet = Ipv4Packet{
         .type_of_service = 0,
         .identification = 1,
+        .reserved = true,
         .dont_fragment = true,
         .more_fragments = true,
         .fragment_offset = 8,
@@ -194,6 +202,7 @@ test "ipv4_options_and_flags_roundtrip" {
     const encoded = try packet.encodeWithPayload(allocator, "xy");
     defer allocator.free(encoded);
     const decoded = try Ipv4Packet.decode(encoded);
+    try std.testing.expect(decoded.packet.reserved);
     try std.testing.expect(decoded.packet.dont_fragment);
     try std.testing.expect(decoded.packet.more_fragments);
     try std.testing.expectEqual(@as(u16, 8), decoded.packet.fragment_offset);
@@ -203,6 +212,10 @@ test "ipv4_options_and_flags_roundtrip" {
     var misaligned = packet;
     misaligned.options = &[_]u8{ 1, 2, 3 };
     try std.testing.expectError(err.Error.InvalidParameter, misaligned.encodeWithPayload(allocator, ""));
+
+    var bad_ihl = packet;
+    bad_ihl.internet_header_length = 0x10;
+    try std.testing.expectError(err.Error.InvalidParameter, bad_ihl.encodeWithPayload(allocator, ""));
 }
 
 test "ipv4_decode_rejects_short_and_non_ipv4" {

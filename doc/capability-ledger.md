@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 47 |
-| 已登记未实现 | 158 |
+| 已实现 | 48 |
+| 已登记未实现 | 157 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **47 / 186（25.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **48 / 186（25.8%）** |
 
 ## 按族
 
@@ -27,7 +27,7 @@
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
-| spoof-eth | 10 | 2 | 8 | 0 |
+| spoof-eth | 10 | 3 | 7 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
 | record | 7 | 7 | 0 | 0 |
@@ -104,6 +104,7 @@
 | 31 | `dos2unix` | Convert a file from dos to unix |
 | 32 | `spoof-eth` | Spoof Ethernet packet |
 | 33 | `spoof-eth-arp` | Spoof EthernetArp packet |
+| 34 | `spoof-eth-ip4` | Spoof EthernetIp4 packet |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
