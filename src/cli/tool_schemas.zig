@@ -900,6 +900,20 @@ pub fn tool56Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool56_specs, null) catch unreachable;
 }
 
+/// 工具 57 参数表（对照 `000057.c` / `spec/netwox/diagnose/057.md`）。
+const tool57_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
+    adv(ArgSpec.optionalU32('T', "min-ttl", "min ttl", 1)),
+    adv(ArgSpec.optionalU32('t', "max-ttl", "max ttl", 30)),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('r', "resolve", "resolve hostname")),
+};
+
+pub fn tool57Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool57_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1336,6 +1350,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         54 => tool54Schema(),
         55 => tool55Schema(),
         56 => tool56Schema(),
+        57 => tool57Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1651,6 +1666,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Ping an IPv4 host using ARP with explicit Ethernet/IP fields.",
             .example = "nz 56 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 192.0.2.8",
             .usage = "nz 56|-|ping-arp-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
+        },
+        57 => .{
+            .help = "List routers on the path to a host using ICMP Echo.",
+            .example = "nz 57 --dst-ip 192.0.2.1",
+            .usage = "nz 57|-|trace-icmp -i ip [-s spoofip] [-T uint32] [-t uint32] [-m uint32] [-r|+r]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
