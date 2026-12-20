@@ -63,7 +63,7 @@ IPv6 固定头（2026-12-09，sniff 族用）已覆盖：
 - [x] `ipv6_netwib_vector`：官方 netwibtest_pkt_iphdr IPv6 向量逐字节一致
 - [x] `ipv6_decode_rejects_truncated_and_bad_version`：截断/版本非 6/声明超长拒绝
 
-IPv6 扩展链首期（工具 141 用）已覆盖：
+IPv6 扩展链首期（工具 141/145 用）已覆盖：
 
 - [x] `ipv6_extension_scan_and_upper_protocol`：遍历 0/43/44/51/60
   扩展头并改写链末上层协议
