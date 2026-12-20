@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -22,7 +22,7 @@
 
 - **layer / packet**：按 DLT 从链路或 IP 起解。组包时自动填：以太网 type、IP protocol、IPv4 ihl/totlen/checksum、IPv6 payload length、UDP len/checksum、TCP doff/checksum、ICMP checksum。
 - **conv**：DLT 之间转换（工具 16）。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
-- **ipfrag**：IPv4/IPv6 **分片**（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；首片可因 options/ext 更大；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；重组允许丢包。
+- **ipfrag**：IPv4 **分片**已实现（对照 `ipfrag.h`），IPv6 分片待续。片载荷大小向上取整到 8 字节；首片可因 options/ext 更大；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；重组允许丢包。
 
 校验和策略见 `nz-packet-codec`：未指定高级字段则算；指定则字面写入（不必先组包再改字节）。`ip4-id`、TCP seq 未指定则随机（随机可注入 RNG 以便测）。
 
@@ -85,7 +85,7 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
 - [ ] `icmp6_neighbor_solicit_decode`：能认出邻居请求类报文（不要求实现全部 ICMP 子类型）
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
-- [ ] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
+- [x] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
 - [x] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
 
 ## conv 首期（2026-12-16）
@@ -112,9 +112,23 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
   序号按数值升序，暂不处理回绕窗口。
 - 首期只覆盖 IPv4 分片；IPv6 分片、重叠片冲突策略、完整 TCP 流重组仍是后续工作。
 
+## IPv4 分片首期
+
+- 新增 `pkt/ipfrag.zig`：按载荷上限或含头总长上限拆分 IPv4 报文；
+  载荷上限向上取整到 8 字节，无需分片时返回原始报文拷贝。
+- 首片保留完整 IPv4 options；后续片只复制 RFC 791 可复制选项，并在长度
+  未对齐时补一个 END。各片重建头长度、总长与 IP 校验和。
+- 总长上限无法容纳 IP 头或分片粒度为 0 时返回 `InvalidParameter`；
+  IPv6 输入返回 `NotImplemented`，待续。
+- `ipfrag_split_rounds_to_8`、`ipfrag_total_size_limit_and_no_fragment_passthrough`、
+  `ipfrag_copies_only_fragmentable_options` 与
+  `ipfrag_rejects_impossible_limit_and_ipv6` 覆盖上述契约。
+
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：TCP/ICMPv6/conv/ipfrag 未实现，不计入本分期；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
+库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头、ICMPv6、IPv6 分片未实现，
+不计入本分期；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
+稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 

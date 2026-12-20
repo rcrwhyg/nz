@@ -43,7 +43,8 @@
 | `pkt_udphdr.c` | `pkt/udp.zig`：`udp_*`（3 条）、`udp_netwib_vector` | ✅ | 官方向量已搬 |
 | `pkt_tcphdr.c` | `pkt/tcp.zig`：`tcp_decode_ports_and_flags`、`tcp_netwib_vector`（官方向量）、`tcp_decode_rejects_truncated_and_bad_offset` | ⚠️ | 仅解码（工具 8/11 用，含 CWR/ECE）；编码/options/校验和待续 |
 | `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（4 条，含官方向量） | ⚠️ | 仅 Ethernet II；null/loop 等非 Ether DLT 未实现 |
-| `pkt_icmp4/icmp6/icmp6nd/tcphdr/tcpopt/tcpopts/ip4opt/ip4opts/ip6ext/ip6exts/ipfrag/conv/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
+| `pkt_ipfrag.c` | `pkt/ipfrag.zig`：`ipfrag_split_rounds_to_8`、`ipfrag_total_size_limit_and_no_fragment_passthrough`、`ipfrag_copies_only_fragmentable_options`、`ipfrag_rejects_impossible_limit_and_ipv6` | ⚠️ | IPv4 分片已覆盖；IPv6 分片待续 |
+| `pkt_icmp4/icmp6/icmp6nd/tcpopt/tcpopts/ip4opt/ip4opts/ip6ext/ip6exts/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
 
 ## shw / sys
 
@@ -66,7 +67,7 @@
 ## 待提取队列（随实现进度）
 
 - `pkt_ip4opts` / `tcpopt(s)` / `ip6ext(s)`：待 options/ext 实现
-- `pkt_ipfrag` / `conv` / `layer` / `packet`：待对应能力实现
+- `conv` / `layer` / `packet`：待对应能力实现
 - `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
 - `shw_*`：工具 13/14+ 后置
 - `sys_record` / `sys_iousual`：待 record/IO 抽象落地（工具 14–20）

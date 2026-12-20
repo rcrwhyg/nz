@@ -705,6 +705,22 @@ pub fn tool41Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool41_specs, null) catch unreachable;
 }
 
+/// 工具 42 参数表（对照 `000042.c` / `spec/netwox/spoof/042.md`）。
+const tool42_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
+    ArgSpec.optionalString('s', "ip4-src", "IP4 src", null),
+    ArgSpec.optionalString('d', "ip4-dst", "IP4 dst", "5.6.7.8"),
+    ArgSpec.optionalU32('S', "tcp-src", "TCP port src", null),
+    ArgSpec.optionalU32('D', "tcp-dst", "TCP port dst", null),
+    ArgSpec.optionalU32('n', "sample", "number of sample (1 to 5)", 1),
+    ArgSpec.optionalU32('f', "fragsize", "fragment size (0=nofrag)", 0),
+    ArgSpec.optionalBool('x', "display", "display"),
+};
+
+pub fn tool42Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool42_specs, null) catch unreachable;
+}
+
 /// 工具 127 参数表（对照 `000127.c` / `spec/netwox/files/127.md`）。
 const tool127_specs = [_]ArgSpec{
     ArgSpec.requiredString('p', "password", "password"),
@@ -916,6 +932,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         39 => tool39Schema(),
         40 => tool40Schema(),
         41 => tool41Schema(),
+        42 => tool42Schema(),
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
@@ -1147,6 +1164,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an IPv4/ICMPv4 packet through a raw or link-layer spoof channel.",
             .example = "nz 41 --ip4-dst 192.0.2.1 --icmp-type 8",
             .usage = "nz 41|-|spoof-ip4-icmp4 [-c uint32] [-e uint32] [-f|+f] [-g|+g] [-h|+h] [-i uint32] [-j uint32] [-k uint32] [-l ip] [-m ip] [-n ip4opts] [-o uint32] [-p uint32] [-a spoofip] [-r uint32] [-s uint32] [-t uint32] [-u uint32]",
+        },
+        42 => .{
+            .help = "Send hardcoded packet samples, optionally fragmented, through a raw or link-layer spoof channel.",
+            .example = "nz 42 --sample 2 --fragsize 8",
+            .usage = "nz 42|-|spoof-sample [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-a spoofip]",
         },
         127 => .{
             .help = "XOR a file with a password-derived key stream; repeat to restore.",

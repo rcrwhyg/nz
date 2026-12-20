@@ -17,6 +17,7 @@ pub const stack_icmp4 = @import("pkt/icmp4.zig");
 pub const stack_ipv6 = @import("pkt/ipv6.zig");
 pub const conv = @import("pkt/conv.zig");
 pub const checksum = @import("pkt/checksum.zig");
+pub const ipfrag = @import("pkt/ipfrag.zig");
 pub const reasm = @import("pkt/reasm.zig");
 
 comptime {
@@ -27,6 +28,7 @@ comptime {
     _ = stack_ipv6;
     _ = conv;
     _ = checksum;
+    _ = ipfrag;
     _ = reasm;
 }
 

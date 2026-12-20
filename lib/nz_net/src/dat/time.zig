@@ -53,6 +53,17 @@ pub const DateTime = struct {
         try writer.print(" {d}ns +0000", .{self.nanosecond});
     }
 
+    /// syslog 时间头：`Jan  1 00:00:00`（月短名 + 空格填充日 + 时分秒）。
+    pub fn formatSyslogTimestamp(self: DateTime, writer: anytype) !void {
+        try writer.print("{s} {d: >2} {d:0>2}:{d:0>2}:{d:0>2}", .{
+            mon_names[self.month - 1],
+            self.day,
+            self.hour,
+            self.minute,
+            self.second,
+        });
+    }
+
     fn writeWdayMonDayYearTime(self: DateTime, writer: anytype) !void {
         try writer.print("{s}, {d: >2} {s} {d} {d:0>2}:{d:0>2}:{d:0>2}", .{
             wday_names[self.weekday],
@@ -157,4 +168,19 @@ test "time_day_rollover_and_leap" {
     try std.testing.expectEqual(@as(u8, 23), late.hour);
     try std.testing.expectEqual(@as(u8, 59), late.minute);
     try std.testing.expectEqual(@as(u8, 59), late.second);
+}
+
+test "time_syslog_timestamp" {
+    const allocator = std.testing.allocator;
+    const epoch = fromUnixSeconds(0, 0);
+    var epoch_buffer = std.Io.Writer.Allocating.init(allocator);
+    defer epoch_buffer.deinit();
+    try epoch.formatSyslogTimestamp(&epoch_buffer.writer);
+    try std.testing.expectEqualStrings("Jan  1 00:00:00", epoch_buffer.written());
+
+    const christmas = fromUnixSeconds(1703462400, 0);
+    var christmas_buffer = std.Io.Writer.Allocating.init(allocator);
+    defer christmas_buffer.deinit();
+    try christmas.formatSyslogTimestamp(&christmas_buffer.writer);
+    try std.testing.expectEqualStrings("Dec 25 00:00:00", christmas_buffer.written());
 }
