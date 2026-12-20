@@ -46,6 +46,19 @@ const record_route_bytes: [40]u8 = blk: {
 /// 满 40 字节的 Record Route 选项加 END（工具 44）。
 pub const record_route: []const u8 = &record_route_bytes;
 
+const timestamp_bytes: [40]u8 = blk: {
+    var bytes: [40]u8 = @splat(0);
+    // Timestamp option: type 68, length 40, pointer 5, overflow/flag 0.
+    bytes[0] = 68;
+    bytes[1] = 40;
+    bytes[2] = 5;
+    // Remaining 36 bytes are nine empty timestamp slots.
+    break :blk bytes;
+};
+
+/// 满 40 字节、无 END 的 Timestamp 选项（工具 46）。
+pub const timestamp: []const u8 = &timestamp_bytes;
+
 /// LSRR/SSRR 最多容纳的 IPv4 地址数。
 pub const max_source_route_addresses: usize = 9;
 
