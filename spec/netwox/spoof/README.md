@@ -41,5 +41,5 @@
 47 `spoof-sample-ipts`、48 `spoof-sample-ippts`、140 `spoof-eth-ip6`、
 141 `spoof-eth-ip6-udp`、142 `spoof-eth-ip6-tcp`、
 143 `spoof-eth-ip6-icmp6`、144 `spoof-ip6`、
-145 `spoof-ip6-udp`、146 `spoof-ip6-tcp` 已实现；其余 spoof 工具仍为
-`draft`。
+145 `spoof-ip6-udp`、146 `spoof-ip6-tcp`、147 `spoof-ip6-icmp6`
+已实现；其余 spoof 工具仍为 `draft`。

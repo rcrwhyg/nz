@@ -91,7 +91,7 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
 - [x] `icmp4_timestamp_and_literal_checksum`：Timestamp 20 字节体与字面 checksum
 - [x] `icmp4_rejects_unsupported_type_and_truncated`：未实现类型与截断拒绝
 
-ICMPv6（工具 143 用）已覆盖：
+ICMPv6（工具 143/147 用）已覆盖：
 
 - [x] `icmp6_echo_defaults_and_checksum`：Echo Request 随机 id/seq 与
   IPv6 伪头 checksum
