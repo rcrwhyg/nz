@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options + ICMPv4 子集 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -62,6 +62,15 @@ IPv6 固定头（2026-12-09，sniff 族用）已覆盖：
 - [x] `ipv6_roundtrip`：固定头 + 载荷往返
 - [x] `ipv6_netwib_vector`：官方 netwibtest_pkt_iphdr IPv6 向量逐字节一致
 - [x] `ipv6_decode_rejects_truncated_and_bad_version`：截断/版本非 6/声明超长拒绝
+
+IPv6 扩展链首期（工具 141 用）已覆盖：
+
+- [x] `ipv6_extension_scan_and_upper_protocol`：遍历 0/43/44/51/60
+  扩展头并改写链末上层协议
+- [x] `ipv6_extension_scan_rejects_truncated_and_unknown_chain`：截断与
+  无法识别链拒绝，避免旧 C 实现的无有效偏移越界写
+- [x] `udp_encode_ipv6_pseudo_checksum`：IPv6 伪头、UDP 段长度与自动
+  校验和
 
 TCP 头编解码（工具 8 / 36 用）已覆盖：
 
@@ -126,7 +135,8 @@ ICMPv4（工具 37 用，C 已实现类型子集）已覆盖：
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头、ICMPv6、IPv6 分片未实现，
+库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位与协议改写，
+尚未提供逐扩展结构化展示或完整选项解析；ICMPv6、IPv6 分片未实现，
 不计入本分期；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
 稀有 DLT、全部 ICMP 码点后续列出。
 

@@ -6,12 +6,12 @@
 //! next header，其余字节作为不透明扩展载荷。
 
 const std = @import("std");
-const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const sniff_common = @import("sniff_common.zig");
 const spoof_common = @import("spoof_common.zig");
+const ipv6_common = @import("spoof_ip6_common.zig");
 const memfmt = @import("../memfmt.zig");
 
 const Fail = cli_mod.Fail;
@@ -39,25 +39,19 @@ pub const SpoofEthIp6Error = error{
 } || error{OutOfMemory};
 
 const Options = struct {
-    device: ?[]const u8,
-    eth_src: EthernetAddress,
-    eth_dst: EthernetAddress,
-    eth_type_override: ?u16,
-    ipv6_traffic_class: u8,
-    ipv6_flow_label: u20,
-    ipv6_protocol: u8,
-    ipv6_hop_limit: u8,
-    ipv6_source: Ipv6Address,
-    ipv6_destination: Ipv6Address,
-    ipv6_exts_input: []u8,
-    ipv6_exts_set: bool,
+    header: ipv6_common.HeaderOptions,
     ipv6_data: []u8,
-    ipv6_payload_length_override: ?u16,
 
     fn hasAdvancedOverrides(self: *const Options) bool {
-        return self.eth_type_override != null or
-            self.ipv6_payload_length_override != null;
+        return self.header.hasHeaderOverrides();
     }
+};
+
+const parse_keys = ipv6_common.ParseKeys{
+    .device = 'd',
+    .eth_src = 'a',
+    .eth_dst = 'b',
+    .eth_type = 'm',
 };
 
 const ParseOutcome = union(enum) {
@@ -75,10 +69,10 @@ pub fn runSpoofEthIp6(
     switch (parsed) {
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
-            defer ctx.allocator.free(options.ipv6_exts_input);
+            defer options.header.deinit(ctx.allocator);
             defer ctx.allocator.free(options.ipv6_data);
 
-            const device_name: []const u8 = options.device orelse blk: {
+            const device_name: []const u8 = options.header.device orelse blk: {
                 break :blk sniff_common.defaultDevice(ctx) catch |select_error|
                     switch (select_error) {
                         error.OutOfMemory => return error.OutOfMemory,
@@ -140,7 +134,7 @@ pub fn runSpoofEthIp6With(
     switch (parsed) {
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
-            defer ctx.allocator.free(options.ipv6_exts_input);
+            defer options.header.deinit(ctx.allocator);
             defer ctx.allocator.free(options.ipv6_data);
             try runWithChannel(ctx, options, channel, failure);
             return ctx.allocator.alloc(u8, 0);
@@ -169,89 +163,13 @@ fn parseOptions(
     switch (outcome) {
         .help => |help| return .{ .help = help.include_advanced },
         .parsed => |*values| {
-            const device = if (values.isset('d')) values.getString('d').? else null;
-            const eth_src = try parseEthernetOption(
+            var header = try ipv6_common.parseHeaderOptions(
+                ctx,
                 values,
-                'a',
-                "eth-src",
-                spoof_common.default_eth_src,
+                parse_keys,
                 failure,
             );
-            const eth_dst = try parseEthernetOption(
-                values,
-                'b',
-                "eth-dst",
-                spoof_common.default_eth_dst,
-                failure,
-            );
-            const eth_type_override = try parseOptionalU16(
-                values,
-                'm',
-                "eth-type",
-                failure,
-            );
-            const ipv6_traffic_class = try parseU8Default(
-                values,
-                'c',
-                "ip6-trafficclass",
-                0,
-                failure,
-            );
-            const flow_label_raw = values.getU32('l') orelse 0;
-            if (flow_label_raw > 0xFFFFF) {
-                setInvalid(failure, "ip6-flowlabel", "expected 0-1048575");
-                return SpoofEthIp6Error.Parse;
-            }
-            const ipv6_protocol = try parseU8Default(
-                values,
-                'f',
-                "ip6-protocol",
-                0,
-                failure,
-            );
-            const ipv6_hop_limit = try parseU8Default(
-                values,
-                'g',
-                "ip6-ttl",
-                0,
-                failure,
-            );
-            const ipv6_payload_length_override = try parseOptionalU16(
-                values,
-                'e',
-                "ip6-payloadlength",
-                failure,
-            );
-            const ipv6_source = try parseIpv6Option(
-                values,
-                'h',
-                "ip6-src",
-                Ipv6Address.zero(),
-                failure,
-            );
-            const ipv6_destination = try parseIpv6Option(
-                values,
-                'i',
-                "ip6-dst",
-                Ipv6Address.zero(),
-                failure,
-            );
-
-            const ipv6_exts_set = values.isset('j');
-            const exts_text = values.getString('j') orelse "";
-            const ipv6_exts_input = nz_net.dat.decodeInput(
-                ctx.allocator,
-                exts_text,
-                .mixed,
-            ) catch |decode_error| switch (decode_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => {
-                    setInvalid(failure, "ip6-exts", exts_text);
-                    return SpoofEthIp6Error.Parse;
-                },
-            };
-            errdefer ctx.allocator.free(ipv6_exts_input);
-
+            errdefer header.deinit(ctx.allocator);
             const data_text = values.getString('k') orelse "";
             const ipv6_data = nz_net.dat.decodeInput(
                 ctx.allocator,
@@ -260,100 +178,24 @@ fn parseOptions(
             ) catch |decode_error| switch (decode_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
-                    setInvalid(failure, "ip6-data", data_text);
+                    if (failure) |f| {
+                        f.* = .{
+                            .invalid_value = .{
+                                .field = "ip6-data",
+                                .value = data_text,
+                            },
+                        };
+                    }
                     return SpoofEthIp6Error.Parse;
                 },
             };
             errdefer ctx.allocator.free(ipv6_data);
 
             return .{ .options = .{
-                .device = device,
-                .eth_src = eth_src,
-                .eth_dst = eth_dst,
-                .eth_type_override = eth_type_override,
-                .ipv6_traffic_class = ipv6_traffic_class,
-                .ipv6_flow_label = @intCast(flow_label_raw),
-                .ipv6_protocol = ipv6_protocol,
-                .ipv6_hop_limit = ipv6_hop_limit,
-                .ipv6_source = ipv6_source,
-                .ipv6_destination = ipv6_destination,
-                .ipv6_exts_input = ipv6_exts_input,
-                .ipv6_exts_set = ipv6_exts_set,
+                .header = header,
                 .ipv6_data = ipv6_data,
-                .ipv6_payload_length_override = ipv6_payload_length_override,
             } };
         },
-    }
-}
-
-fn parseEthernetOption(
-    values: *const nz_arg.ParsedArgs,
-    key: u8,
-    field: []const u8,
-    default_value: EthernetAddress,
-    failure: ?*Fail,
-) SpoofEthIp6Error!EthernetAddress {
-    if (!values.isset(key)) return default_value;
-    const text = values.getString(key).?;
-    return nz_net.net.ethernet.parseEthernetAddress(text) catch {
-        setInvalid(failure, field, text);
-        return SpoofEthIp6Error.Parse;
-    };
-}
-
-fn parseIpv6Option(
-    values: *const nz_arg.ParsedArgs,
-    key: u8,
-    field: []const u8,
-    default_value: Ipv6Address,
-    failure: ?*Fail,
-) SpoofEthIp6Error!Ipv6Address {
-    if (!values.isset(key)) return default_value;
-    const text = values.getString(key).?;
-    return Ipv6Address.parse(text) catch {
-        setInvalid(failure, field, text);
-        return SpoofEthIp6Error.Parse;
-    };
-}
-
-fn parseU8Default(
-    values: *const nz_arg.ParsedArgs,
-    key: u8,
-    field: []const u8,
-    default_value: u8,
-    failure: ?*Fail,
-) SpoofEthIp6Error!u8 {
-    const raw = values.getU32(key) orelse default_value;
-    if (raw > std.math.maxInt(u8)) {
-        setInvalid(failure, field, "expected 0-255");
-        return SpoofEthIp6Error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalU16(
-    values: *const nz_arg.ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) SpoofEthIp6Error!?u16 {
-    if (!values.isset(key)) return null;
-    const raw = values.getU32(key).?;
-    if (raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 0-65535");
-        return SpoofEthIp6Error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
     }
 }
 
@@ -402,57 +244,16 @@ fn buildPacket(
     options: Options,
     failure: ?*Fail,
 ) SpoofEthIp6Error![]u8 {
-    const next_header = if (options.ipv6_exts_set) blk: {
-        if (options.ipv6_exts_input.len == 0) {
-            if (failure) |f| f.* = .{ .operation_failed = "ip6exts" };
-            return SpoofEthIp6Error.Encode;
-        }
-        break :blk options.ipv6_exts_input[0];
-    } else options.ipv6_protocol;
-    const extension_bytes = if (options.ipv6_exts_set)
-        options.ipv6_exts_input[1..]
-    else
-        &.{};
-    if (extension_bytes.len % 4 != 0) {
-        if (failure) |f| f.* = .{ .operation_failed = "ip6exts alignment" };
-        return SpoofEthIp6Error.Encode;
-    }
-
-    const payload = ctx.allocator.alloc(
-        u8,
-        extension_bytes.len + options.ipv6_data.len,
-    ) catch return error.OutOfMemory;
-    defer ctx.allocator.free(payload);
-    @memcpy(payload[0..extension_bytes.len], extension_bytes);
-    @memcpy(payload[extension_bytes.len..], options.ipv6_data);
-
-    const initial_ip = Ipv6Packet{
-        .traffic_class = options.ipv6_traffic_class,
-        .flow_label = options.ipv6_flow_label,
-        .next_header = next_header,
-        .hop_limit = options.ipv6_hop_limit,
-        .source = options.ipv6_source,
-        .destination = options.ipv6_destination,
-        .payload = payload,
-        .payload_length = null,
-    };
-    const initial_ip_bytes = initial_ip.encode(ctx.allocator) catch {
-        if (failure) |f| f.* = .{ .operation_failed = "packet encode" };
-        return SpoofEthIp6Error.Encode;
-    };
-    defer ctx.allocator.free(initial_ip_bytes);
-
-    const initial_frame = EthernetFrame{
-        .destination = options.eth_dst,
-        .source = options.eth_src,
-        .ether_type = .ipv6,
-    };
-    const initial_packet = initial_frame.encodeWithPayload(
+    var mutable_header = options.header;
+    const initial_packet = ipv6_common.encodeLinkPacket(
         ctx.allocator,
-        initial_ip_bytes,
-    ) catch {
-        if (failure) |f| f.* = .{ .operation_failed = "packet encode" };
-        return SpoofEthIp6Error.Encode;
+        &mutable_header,
+        options.ipv6_data,
+        null,
+        failure,
+    ) catch |encode_error| switch (encode_error) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Encode => return SpoofEthIp6Error.Encode,
     };
     if (!options.hasAdvancedOverrides()) return initial_packet;
     errdefer ctx.allocator.free(initial_packet);
@@ -467,7 +268,7 @@ fn buildPacket(
     };
 
     var final_ip = decoded_ip.packet;
-    if (options.ipv6_payload_length_override) |value| {
+    if (options.header.payload_length_override) |value| {
         final_ip.payload_length = value;
     }
     const final_ip_bytes = final_ip.encode(ctx.allocator) catch {
@@ -477,7 +278,7 @@ fn buildPacket(
     defer ctx.allocator.free(final_ip_bytes);
 
     var final_frame = decoded_frame.frame;
-    if (options.eth_type_override) |value| {
+    if (options.header.eth_type_override) |value| {
         final_frame.ether_type = EthernetType.fromU16(value);
     }
     const final_packet = final_frame.encodeWithPayload(

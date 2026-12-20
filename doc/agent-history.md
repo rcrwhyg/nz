@@ -117,11 +117,15 @@
 47. **工具 140 落地**：进入 IPv6 spoof 族，`spoof-eth-ip6` 复用 IPv6
     固定头与 Ethernet 组包，实现扩展协议首字节解析、高级字段字面重装与
     IPv6 array 显示；capability ledger 更新为 63/186。
+48. **工具 141 落地**：抽出 Ethernet/IPv6 spoof 共用解析与组包；库层补
+    IPv6 扩展链扫描、上层协议改写与 UDP IPv6 伪头校验和；
+    `spoof-eth-ip6-udp` 完成链路组包、扩展链末层强制 UDP、高级字段字面
+    重装与显示；capability ledger 更新为 64/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–48、127–129、140、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–48、127–129、140–141、169、186–187、190–191、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

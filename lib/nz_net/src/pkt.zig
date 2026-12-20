@@ -43,6 +43,8 @@ pub const TcpHeader = stack_tcp.TcpHeader;
 pub const Icmp4Packet = stack_icmp4.Icmp4Packet;
 pub const Icmp4Type = stack_icmp4.Icmp4Type;
 pub const Ipv6Packet = stack_ipv6.Ipv6Packet;
+pub const locateIpv6UpperLayer = stack_ipv6.locateUpperLayer;
+pub const setIpv6UpperProtocol = stack_ipv6.setUpperProtocol;
 
 /// 最小链路栈：Ethernet + IPv4 + UDP。
 pub const EthernetIpv4Udp = struct {

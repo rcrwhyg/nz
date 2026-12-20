@@ -82,6 +82,118 @@ pub const DecodedIpv6Packet = struct {
     payload: []const u8,
 };
 
+/// IPv6 扩展链扫描结果。
+pub const ExtensionScan = struct {
+    /// 扩展链之后的下一层协议号。
+    next_protocol: u8,
+    /// 扩展链占用字节数。
+    payload_offset: usize,
+    /// 最后一个已识别扩展的 next-header 字节偏移；无扩展时为 null。
+    last_next_header_offset: ?usize,
+};
+
+/// 扫描 0/43/44/51/60 扩展头链。
+///
+/// 长度字段沿用 netwib 语义：0/43/60 为 `8 * byte[1]`，AH 为
+/// `4 * byte[1] + 8`，Fragment 固定 8 字节且 byte[1] 必须为 0。
+/// 截断、非法长度或非零分片偏移后仍有已识别扩展时返回 `InvalidParameter`。
+pub fn scanExtensions(
+    first_next_header: u8,
+    bytes: []const u8,
+) err.Error!ExtensionScan {
+    var protocol = first_next_header;
+    var offset: usize = 0;
+    var last_offset: ?usize = null;
+    while (isExtensionHeader(protocol)) {
+        if (offset >= bytes.len) return err.Error.InvalidParameter;
+        const header_len = try extensionHeaderLength(
+            protocol,
+            bytes[offset..],
+        );
+        const extension_protocol = protocol;
+        last_offset = offset;
+        const next_protocol = bytes[offset];
+        offset += header_len;
+        protocol = next_protocol;
+        if (extension_protocol == 44) {
+            // Fragment headers with a nonzero offset terminate the parsed chain.
+            const flag_offset = std.mem.readInt(
+                u16,
+                bytes[last_offset.? + 2 ..][0..2],
+                .big,
+            );
+            if ((flag_offset >> 3) != 0) {
+                break;
+            }
+        }
+    }
+    return .{
+        .next_protocol = protocol,
+        .payload_offset = offset,
+        .last_next_header_offset = last_offset,
+    };
+}
+
+/// 定位 IPv6 扩展链之后的上层载荷。
+pub fn locateUpperLayer(
+    first_next_header: u8,
+    payload: []const u8,
+) err.Error!ExtensionScan {
+    if (!isExtensionHeader(first_next_header)) {
+        return .{
+            .next_protocol = first_next_header,
+            .payload_offset = 0,
+            .last_next_header_offset = null,
+        };
+    }
+    return scanExtensions(first_next_header, payload);
+}
+
+/// 在 IPv6 扩展链末端写入上层协议号。
+///
+/// 无扩展时直接改写固定头 next header；有扩展时必须至少识别一层扩展，
+/// 否则返回 `InvalidParameter`（避免 C 实现的越界写副作用）。
+pub fn setUpperProtocol(
+    next_header: *u8,
+    extensions: []u8,
+    upper_protocol: u8,
+) err.Error!void {
+    if (extensions.len == 0) {
+        next_header.* = upper_protocol;
+        return;
+    }
+    const scan = try scanExtensions(next_header.*, extensions);
+    const last_offset = scan.last_next_header_offset orelse
+        return err.Error.InvalidParameter;
+    extensions[last_offset] = upper_protocol;
+}
+
+fn isExtensionHeader(protocol: u8) bool {
+    return protocol == 0 or protocol == 43 or protocol == 44 or
+        protocol == 51 or protocol == 60;
+}
+
+fn extensionHeaderLength(protocol: u8, bytes: []const u8) err.Error!usize {
+    if (bytes.len < 2) return err.Error.InvalidParameter;
+    switch (protocol) {
+        44 => {
+            if (bytes.len < 8 or bytes[1] != 0) return err.Error.InvalidParameter;
+            return 8;
+        },
+        51 => {
+            const length = 4 * @as(usize, bytes[1]) + 8;
+            if (length > bytes.len) return err.Error.InvalidParameter;
+            return length;
+        },
+        0, 43, 60 => {
+            const length = 8 * @as(usize, bytes[1]);
+            if (length == 0 or length > bytes.len) return err.Error.InvalidParameter;
+            return length;
+        },
+        else => return err.Error.InvalidParameter,
+    }
+}
+
 test "ipv6_roundtrip" {
     const allocator = std.testing.allocator;
     const packet = Ipv6Packet{
@@ -151,4 +263,34 @@ test "ipv6_decode_rejects_truncated_and_bad_version" {
     std.mem.writeInt(u32, header[0..4], 0x681004D2, .big);
     std.mem.writeInt(u16, header[4..6], 10, .big); // 声明 10 字节载荷但缓冲没有
     try std.testing.expectError(err.Error.InvalidParameter, Ipv6Packet.decode(&header));
+}
+
+test "ipv6_extension_scan_and_upper_protocol" {
+    var extensions = [_]u8{
+        43, 1, 0, 0, 0, 0, 0, 0,
+        17, 1, 0, 0, 0, 0, 0, 0,
+    };
+    var first_next_header: u8 = 0;
+    const scan = try scanExtensions(first_next_header, &extensions);
+    try std.testing.expectEqual(@as(u8, 17), scan.next_protocol);
+    try std.testing.expectEqual(@as(usize, 16), scan.payload_offset);
+    try std.testing.expectEqual(@as(?usize, 8), scan.last_next_header_offset);
+
+    try setUpperProtocol(&first_next_header, &extensions, 6);
+    try std.testing.expectEqual(@as(u8, 0), first_next_header);
+    try std.testing.expectEqual(@as(u8, 6), extensions[8]);
+}
+
+test "ipv6_extension_scan_rejects_truncated_and_unknown_chain" {
+    const truncated = [_]u8{ 17, 1, 0, 0, 0, 0, 0 };
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        scanExtensions(0, &truncated),
+    );
+    var unknown = [_]u8{ 17, 0, 0, 0 };
+    var first: u8 = 253;
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        setUpperProtocol(&first, &unknown, 6),
+    );
 }

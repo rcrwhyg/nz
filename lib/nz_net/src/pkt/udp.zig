@@ -8,6 +8,7 @@ const ip = @import("../net/ip.zig");
 
 pub const Ipv4Protocol = ipv4.Ipv4Protocol;
 pub const Ipv4Address = ip.Ipv4Address;
+pub const Ipv6Address = ip.Ipv6Address;
 
 /// UDP 头与载荷。
 ///
@@ -35,6 +36,36 @@ pub const UdpDatagram = struct {
         destination: Ipv4Address,
         protocol: Ipv4Protocol,
     ) err.Error![]u8 {
+        return self.encodeWithPseudo(allocator, .{ .ipv4 = .{
+            .source = source,
+            .destination = destination,
+            .protocol = protocol,
+        } });
+    }
+
+    /// 使用 IPv6 伪头编码（分配返回）。
+    ///
+    /// `length` / `checksum` 非 null 时按字面写入；checksum 为 null 时按
+    /// IPv6 伪头计算，零值按 RFC 768/2460 规范写成 0xFFFF。
+    pub fn encodeWithIpv6Pseudo(
+        self: *const UdpDatagram,
+        allocator: std.mem.Allocator,
+        source: Ipv6Address,
+        destination: Ipv6Address,
+        protocol: u8,
+    ) err.Error![]u8 {
+        return self.encodeWithPseudo(allocator, .{ .ipv6 = .{
+            .source = source,
+            .destination = destination,
+            .protocol = protocol,
+        } });
+    }
+
+    fn encodeWithPseudo(
+        self: *const UdpDatagram,
+        allocator: std.mem.Allocator,
+        pseudo: PseudoHeader,
+    ) err.Error![]u8 {
         const wire_len = std.math.add(usize, 8, self.payload.len) catch
             return err.Error.InvalidParameter;
         if (wire_len > std.math.maxInt(u16)) return err.Error.InvalidParameter;
@@ -49,8 +80,20 @@ pub const UdpDatagram = struct {
         std.mem.writeInt(u16, bytes[6..8], 0, .big);
         @memcpy(bytes[8..], self.payload);
 
-        const checksum_value = self.checksum orelse
-            ipv4UdpChecksum(source, destination, protocol, bytes);
+        const checksum_value = self.checksum orelse switch (pseudo) {
+            .ipv4 => |value| ipv4UdpChecksum(
+                value.source,
+                value.destination,
+                value.protocol,
+                bytes,
+            ),
+            .ipv6 => |value| ipv6UdpChecksum(
+                value.source,
+                value.destination,
+                value.protocol,
+                bytes,
+            ),
+        };
         std.mem.writeInt(u16, bytes[6..8], checksum_value, .big);
         return bytes;
     }
@@ -74,6 +117,19 @@ pub const UdpDatagram = struct {
     }
 };
 
+const PseudoHeader = union(enum) {
+    ipv4: struct {
+        source: Ipv4Address,
+        destination: Ipv4Address,
+        protocol: Ipv4Protocol,
+    },
+    ipv6: struct {
+        source: Ipv6Address,
+        destination: Ipv6Address,
+        protocol: u8,
+    },
+};
+
 fn ipv4UdpChecksum(
     source: Ipv4Address,
     destination: Ipv4Address,
@@ -91,6 +147,25 @@ fn ipv4UdpChecksum(
     hasher.update(udp_bytes);
     var value = hasher.finish();
     // RFC 768：算出 0 时改为 0xFFFF
+    if (value == 0) value = 0xFFFF;
+    return value;
+}
+
+fn ipv6UdpChecksum(
+    source: Ipv6Address,
+    destination: Ipv6Address,
+    protocol: u8,
+    udp_bytes: []const u8,
+) u16 {
+    var hasher = dat.InternetChecksum.init();
+    hasher.update(&source.octets);
+    hasher.update(&destination.octets);
+    var length_bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &length_bytes, @intCast(udp_bytes.len), .big);
+    hasher.update(&length_bytes);
+    hasher.update(&[_]u8{ 0, 0, 0, protocol });
+    hasher.update(udp_bytes);
+    var value = hasher.finish();
     if (value == 0) value = 0xFFFF;
     return value;
 }
@@ -163,6 +238,40 @@ test "udp_literal_length_preserves_payload" {
     try std.testing.expectEqual(@as(u16, 4), std.mem.readInt(u16, encoded[4..6], .big));
     try std.testing.expectEqual(@as(u16, 0x1234), std.mem.readInt(u16, encoded[6..8], .big));
     try std.testing.expectEqualStrings("hello", encoded[8..]);
+}
+
+test "udp_encode_ipv6_pseudo_checksum" {
+    const allocator = std.testing.allocator;
+    const source = Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 });
+    const destination = Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 });
+    const datagram = UdpDatagram{
+        .source_port = 1234,
+        .destination_port = 53,
+        .length = null,
+        .checksum = null,
+        .payload = "hello",
+    };
+    const encoded = try datagram.encodeWithIpv6Pseudo(
+        allocator,
+        source,
+        destination,
+        17,
+    );
+    defer allocator.free(encoded);
+
+    const checksum_copy = try allocator.dupe(u8, encoded);
+    defer allocator.free(checksum_copy);
+    checksum_copy[6] = 0;
+    checksum_copy[7] = 0;
+    var hasher = dat.InternetChecksum.init();
+    hasher.update(&source.octets);
+    hasher.update(&destination.octets);
+    var length_bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &length_bytes, @intCast(encoded.len), .big);
+    hasher.update(&length_bytes);
+    hasher.update(&[_]u8{ 0, 0, 0, 17 });
+    hasher.update(checksum_copy);
+    try std.testing.expectEqual(hasher.finish(), std.mem.readInt(u16, encoded[6..8], .big));
 }
 
 test "udp_netwib_vector" {

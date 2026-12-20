@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 63 |
-| 已登记未实现 | 142 |
+| 已实现 | 64 |
+| 已登记未实现 | 141 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **63 / 186（33.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **64 / 186（34.4%）** |
 
 ## 按族
 
@@ -27,7 +27,7 @@
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
-| spoof-eth | 10 | 7 | 3 | 0 |
+| spoof-eth | 10 | 8 | 2 | 0 |
 | ping | 10 | 0 | 10 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
 | record | 7 | 7 | 0 | 0 |
@@ -123,6 +123,7 @@
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
+| 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
