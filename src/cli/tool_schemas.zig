@@ -787,6 +787,23 @@ pub fn tool49Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool49_specs, null) catch unreachable;
 }
 
+/// 工具 50 参数表（对照 `000050.c` / `spec/netwox/diagnose/050.md`）。
+const tool50_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
+    adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
+};
+
+pub fn tool50Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool50_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1216,6 +1233,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         47 => tool47Schema(),
         48 => tool48Schema(),
         49 => tool49Schema(),
+        50 => tool50Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1496,6 +1514,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Ping a host using ICMP Echo.",
             .example = "nz 49 --dst-ip 192.0.2.1",
             .usage = "nz 49|-|ping-icmp -i ip [-s spoofip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
+        },
+        50 => .{
+            .help = "Ping a host using ICMP Echo with explicit Ethernet/IP fields.",
+            .example = "nz 50 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
+            .usage = "nz 50|-|ping-icmp-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",

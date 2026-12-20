@@ -17,6 +17,7 @@ const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Ipv6Address = nz_net.net.ip.Ipv6Address;
+const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const EthernetFrame = nz_net.pkt.EthernetFrame;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const Ipv6Packet = nz_net.pkt.Ipv6Packet;
@@ -27,7 +28,8 @@ const SniffDlt = nz_net.net.sniff.Dlt;
 const IpSpoof = nz_net.net.spoof.IpSpoof;
 const IpSpoofStrategy = nz_net.net.spoof.IpSpoofStrategy;
 
-const ping_data = "abcdefghijkm";
+/// netwib Ping 固定 Echo 载荷。
+pub const ping_data: []const u8 = "abcdefghijkm";
 const capture_buffer_len: usize = 65550;
 
 /// 工具 49 失败。
@@ -38,6 +40,8 @@ pub const PingIcmpError = error{
     NotImplemented,
     /// 通道打开、读写或路由解析失败。
     Channel,
+    /// Ether 路径收到的嗅探通道不是 Ethernet DLT。
+    InvalidDlt,
     /// ICMP/IP 组帧或地址族不匹配。
     Encode,
     /// 屏幕显示失败。
@@ -53,6 +57,30 @@ const Options = struct {
     display01: bool,
 };
 
+/// 共用 Ping 循环参数。
+pub const LoopOptions = struct {
+    /// 探测次数；0 表示无限。
+    max_count: u32,
+    /// 单次等待毫秒数。
+    max_ms: u32,
+    /// 是否在匹配时输出 BEL。
+    beep: bool,
+    /// 是否只输出最终 `0`/`1` 且强制只发一次。
+    display01: bool,
+};
+
+/// 单次 Ping 循环的地址与链路配置。
+pub const LoopConfig = struct {
+    /// 请求源 IP，也是回复目的 IP。
+    source: IpAddress,
+    /// 请求目的 IP，也是回复源 IP。
+    destination: IpAddress,
+    /// 非 null 时在 IP 报文外封装该 Ethernet 模板（自动填 ethertype）。
+    link_frame: ?EthernetFrame = null,
+    /// 非 null 时只接受目的 MAC 等于该值的 Ethernet 回复。
+    expected_destination_ethernet: ?EthernetAddress = null,
+};
+
 const ParseOutcome = union(enum) {
     help: bool,
     options: Options,
@@ -61,18 +89,6 @@ const ParseOutcome = union(enum) {
 const RouteTarget = struct {
     source: IpAddress,
     device_name: []u8,
-};
-
-const FixedRandom = struct {
-    value: u32 = 0,
-
-    fn nextU16(self: *FixedRandom) u16 {
-        return @truncate(self.value);
-    }
-
-    fn nextU32(self: *FixedRandom) u32 {
-        return self.value;
-    }
 };
 
 /// 默认入口：真实本机路由、嗅探与 spoof 通道。
@@ -120,7 +136,15 @@ pub fn runPingIcmp(
             defer spoof.close();
 
             var random = spoof_common.SystemRandom{ .io = ctx.io };
-            try runLoop(ctx, options, route.source, &sniff, &spoof, &random, failure);
+            try runLoop(
+                ctx,
+                loopOptions(options),
+                .{ .source = route.source, .destination = options.destination },
+                &sniff,
+                &spoof,
+                &random,
+                failure,
+            );
             return ctx.allocator.alloc(u8, 0);
         },
     }
@@ -135,7 +159,7 @@ pub fn runPingIcmpWith(
     spoof: anytype,
     failure: ?*Fail,
 ) PingIcmpError![]u8 {
-    var random = FixedRandom{};
+    var random = spoof_common.FixedRandom{};
     return runPingIcmpWithRandom(
         ctx,
         tool_arguments,
@@ -164,10 +188,27 @@ fn runPingIcmpWithRandom(
                 setOperationFailure(failure, "source family");
                 return PingIcmpError.Encode;
             }
-            try runLoop(ctx, options, source, sniff, spoof, random, failure);
+            try runLoop(
+                ctx,
+                loopOptions(options),
+                .{ .source = source, .destination = options.destination },
+                sniff,
+                spoof,
+                random,
+                failure,
+            );
             return ctx.allocator.alloc(u8, 0);
         },
     }
+}
+
+fn loopOptions(options: Options) LoopOptions {
+    return .{
+        .max_count = options.max_count,
+        .max_ms = options.max_ms,
+        .beep = options.beep,
+        .display01 = options.display01,
+    };
 }
 
 fn parseOptions(
@@ -262,7 +303,8 @@ fn resolveRoute(
     return PingIcmpError.Channel;
 }
 
-fn captureFilter(
+/// 为目的地址生成嗅探过滤器；IPv6 host 超出当前 BPF 子集时回退为无过滤。
+pub fn captureFilter(
     allocator: std.mem.Allocator,
     destination: IpAddress,
 ) PingIcmpError!?[]u8 {
@@ -277,10 +319,11 @@ fn captureFilter(
     };
 }
 
-fn runLoop(
+/// 执行共用 Ping 循环：发请求、读回复、匹配 id/sequence 并按配置输出。
+pub fn runLoop(
     ctx: *RunCtx,
-    options: Options,
-    source: IpAddress,
+    options: LoopOptions,
+    config: LoopConfig,
     sniff: anytype,
     spoof: anytype,
     random: anytype,
@@ -301,15 +344,32 @@ fn runLoop(
     while (remaining_count > 0) {
         const id = random.nextU32();
         {
-            const request = try buildRequest(
+            const request_ip = try buildRequest(
                 ctx.allocator,
-                source,
-                options.destination,
+                config.source,
+                config.destination,
                 id,
                 random,
                 failure,
             );
-            defer ctx.allocator.free(request);
+            defer ctx.allocator.free(request_ip);
+            var framed_request: ?[]u8 = null;
+            defer if (framed_request) |owned| ctx.allocator.free(owned);
+            const request = if (config.link_frame) |template| blk: {
+                var frame = template;
+                frame.ether_type = switch (config.destination) {
+                    .v4 => .ipv4,
+                    .v6 => .ipv6,
+                };
+                framed_request = frame.encodeWithPayload(
+                    ctx.allocator,
+                    request_ip,
+                ) catch {
+                    setOperationFailure(failure, "packet encode");
+                    return PingIcmpError.Encode;
+                };
+                break :blk framed_request.?;
+            } else request_ip;
             spoof.send(request) catch |send_error| switch (send_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
@@ -357,11 +417,12 @@ fn runLoop(
             const frame = captured orelse break;
             received_any = true;
             if (matchesReply(
-                source,
-                options.destination,
+                config.source,
+                config.destination,
                 id,
                 sniff.dlt(),
                 frame,
+                config.expected_destination_ethernet,
             )) {
                 matched = true;
                 break;
@@ -491,8 +552,13 @@ fn matchesReply(
     id: u32,
     dlt: SniffDlt,
     frame: []const u8,
+    expected_destination_ethernet: ?EthernetAddress,
 ) bool {
-    const ip_bytes = extractIpBytes(frame, dlt) orelse return false;
+    const ip_bytes = extractIpBytes(
+        frame,
+        dlt,
+        expected_destination_ethernet,
+    ) orelse return false;
     const echo_id: u16 = @intCast(id & 0xFF);
     const echo_sequence: u16 = @truncate(id >> 16);
     return switch (destination) {
@@ -539,11 +605,20 @@ fn matchesReply(
     };
 }
 
-fn extractIpBytes(frame: []const u8, dlt: SniffDlt) ?[]const u8 {
+fn extractIpBytes(
+    frame: []const u8,
+    dlt: SniffDlt,
+    expected_destination_ethernet: ?EthernetAddress,
+) ?[]const u8 {
     return switch (dlt) {
         .raw => frame,
         .ether => blk: {
             const decoded = EthernetFrame.decode(frame) catch break :blk null;
+            if (expected_destination_ethernet) |expected| {
+                if (!decoded.frame.destination.eql(expected)) {
+                    break :blk null;
+                }
+            }
             const ether_type = decoded.frame.resolvedEtherType();
             if (!ether_type.eql(.ipv4) and !ether_type.eql(.ipv6)) {
                 break :blk null;

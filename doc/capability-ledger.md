@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 72 |
-| 已登记未实现 | 133 |
+| 已实现 | 73 |
+| 已登记未实现 | 132 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **72 / 186（38.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **73 / 186（39.2%）** |
 
 ## 按族
 
@@ -28,7 +28,7 @@
 | scan | 11 | 1 | 10 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
-| ping | 10 | 1 | 9 | 0 |
+| ping | 10 | 2 | 8 | 0 |
 | traceroute | 10 | 0 | 10 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
@@ -120,6 +120,7 @@
 | 47 | `spoof-sample-ipts` | Spoof of packet samples : fragment, ip4opt:ipts |
 | 48 | `spoof-sample-ippts` | Spoof of packet samples : fragment, ip4opt:ippts |
 | 49 | `ping-icmp` | Ping ICMP |
+| 50 | `ping-icmp-eth` | Ping ICMP (EthIP spoof) |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
