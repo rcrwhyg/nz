@@ -146,11 +146,15 @@
     `--ip4opt-ips` 并编码类型 137 SSRR、最多 9 地址，补齐分片与重组；
     spoof 族 `32–48、140–147、192` 全部落地；capability ledger 更新为
     71/186。
+56. **工具 49 落地**：进入 `diagnose` 族，`ping-icmp` 组合本机路由、
+    `Sniff` 与 `IpSpoof`，实现 IPv4/IPv6 Echo Request、reply 匹配、
+    `display01`/beep 与 raw/Ethernet DLT 解包；capability ledger 更新为
+    72/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–48、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–49、127–129、140–147、169、186–187、190–192、213、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

@@ -773,6 +773,20 @@ pub fn tool192Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&sample_ssrr_specs, null) catch unreachable;
 }
 
+/// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
+const tool49_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
+    adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
+};
+
+pub fn tool49Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool49_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1201,6 +1215,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         46 => tool46Schema(),
         47 => tool47Schema(),
         48 => tool48Schema(),
+        49 => tool49Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1476,6 +1491,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send hardcoded packet samples with an IPv4 IP Prespecified Timestamp option.",
             .example = "nz 48 --sample 2 --ip4opt-ip 192.0.2.55",
             .usage = "nz 48|-|spoof-sample-ippts [-s ip] [-d ip] [-S port] [-D port] [-n uint32] [-f uint32] [-x|+x] [-i ip] [-a spoofip]",
+        },
+        49 => .{
+            .help = "Ping a host using ICMP Echo.",
+            .example = "nz 49 --dst-ip 192.0.2.1",
+            .usage = "nz 49|-|ping-icmp -i ip [-s spoofip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",

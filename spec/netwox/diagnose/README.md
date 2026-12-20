@@ -37,4 +37,4 @@ CI 假通道，不对公网。偶数号为 EthIP spoof。
 | [214.md](214.md) | 214 | `trace-map` |
 | [215.md](215.md) | 215 | `trace-map-eth` |
 
-状态均为 `draft`。
+状态：工具 49 `ping-icmp` 已实现；其余工具仍为 `draft`。
