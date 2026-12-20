@@ -18,6 +18,7 @@ const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Ipv6Address = nz_net.net.ip.Ipv6Address;
+const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const Ipv6Packet = nz_net.pkt.Ipv6Packet;
 const Icmp4Packet = nz_net.pkt.Icmp4Packet;
@@ -40,8 +41,11 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const UdpProbe = struct {
+/// UDP 探测的 Ping Probe 适配器。
+pub const UdpProbe = struct {
+    /// 探测目的 UDP 端口。
     destination_port: u16,
+    /// 本轮随机源端口；由 `buildRequest` 更新。
     source_port: u16 = 0,
 
     /// 构造一次 UDP 探针并记录本轮源端口。
@@ -82,6 +86,7 @@ const UdpProbe = struct {
             self.destination_port,
             dlt,
             frame,
+            config.expected_destination_ethernet,
         );
     }
 };
@@ -333,8 +338,13 @@ fn matchesUdpReply(
     destination_port: u16,
     dlt: nz_net.net.sniff.Dlt,
     frame: []const u8,
+    expected_destination_ethernet: ?EthernetAddress,
 ) bool {
-    const ip_bytes = ping_icmp.extractIpBytes(frame, dlt, null) orelse return false;
+    const ip_bytes = ping_icmp.extractIpBytes(
+        frame,
+        dlt,
+        expected_destination_ethernet,
+    ) orelse return false;
     return switch (destination) {
         .v4 => |dst| blk: {
             const src = switch (source) {

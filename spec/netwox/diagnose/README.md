@@ -38,4 +38,5 @@ CI 假通道，不对公网。偶数号为 EthIP spoof。
 | [215.md](215.md) | 215 | `trace-map-eth` |
 
 状态：工具 49 `ping-icmp`、50 `ping-icmp-eth`、51 `ping-tcp`、
-52 `ping-tcp-eth`、53 `ping-udp` 已实现；其余工具仍为 `draft`。
+52 `ping-tcp-eth`、53 `ping-udp`、54 `ping-udp-eth` 已实现；其余工具
+仍为 `draft`。

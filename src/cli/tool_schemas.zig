@@ -852,6 +852,24 @@ pub fn tool53Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool53_specs, null) catch unreachable;
 }
 
+/// 工具 54 参数表（对照 `000054.c` / `spec/netwox/diagnose/054.md`）。
+const tool54_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
+    ArgSpec.optionalU32('p', "dst-port", "UDP destination port", 80),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
+    adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
+};
+
+pub fn tool54Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool54_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1285,6 +1303,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         51 => tool51Schema(),
         52 => tool52Schema(),
         53 => tool53Schema(),
+        54 => tool54Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1585,6 +1604,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Ping a UDP port and match ICMP port unreachable.",
             .example = "nz 53 --dst-ip 192.0.2.1 --dst-port 1",
             .usage = "nz 53|-|ping-udp -i ip [-p port] [-s spoofip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
+        },
+        54 => .{
+            .help = "Ping a UDP port using an Ethernet/IP spoof channel and match ICMP port unreachable.",
+            .example = "nz 54 --dst-ip 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
+            .usage = "nz 54|-|ping-udp-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-p port] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
