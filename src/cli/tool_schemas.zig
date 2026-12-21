@@ -1197,6 +1197,23 @@ pub fn tool148Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool148_specs, null) catch unreachable;
 }
 
+/// 工具 149 参数表（对照 `000149.c` / `spec/netwox/diagnose/149.md`）。
+const tool149_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IPv6"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "source IPv6", "2001:db8::1"),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
+    adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
+};
+
+pub fn tool149Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool149_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1650,6 +1667,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         71 => tool71Schema(),
         72 => tool72Schema(),
         148 => tool148Schema(),
+        149 => tool149Schema(),
         150 => tool150Schema(),
         151 => tool151Schema(),
         192 => tool192Schema(),
@@ -2052,6 +2070,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",
             .example = "nz 148 --dst-ip 2001:db8::1",
             .usage = "nz 148|-|ping-nsolic -i ip [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
+        },
+        149 => .{
+            .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery with explicit Ethernet/IP fields.",
+            .example = "nz 149 --dst-ip 2001:db8::1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 2001:db8::8",
+            .usage = "nz 149|-|ping-nsolic-eth -i ip [-d device] [-E eth] [-e eth] [-I ip] [-c uint32] [-m uint32] [-b|+b] [-1|+1]",
         },
         150 => .{
             .help = "Scan IPv6 hosts using ICMPv6 Neighbor Discovery.",

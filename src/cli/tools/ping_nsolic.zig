@@ -40,7 +40,8 @@ const ParseOutcome = union(enum) {
 };
 
 /// Neighbor Solicitation Ping 的 Probe 适配器。
-const NsolicProbe = struct {
+/// Neighbor Solicitation Ping 的 Probe 适配器。
+pub const NsolicProbe = struct {
     source_ethernet: EthernetAddress,
 
     /// 构造一次 Ethernet+IPv6+NS 探针。

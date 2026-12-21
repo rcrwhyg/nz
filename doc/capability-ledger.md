@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 98 |
-| 已登记未实现 | 107 |
+| 已实现 | 99 |
+| 已登记未实现 | 106 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **98 / 186（52.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **99 / 186（53.2%）** |
 
 ## 按族
 
@@ -28,7 +28,7 @@
 | scan | 11 | 11 | 0 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
-| ping | 10 | 9 | 1 | 0 |
+| ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 8 | 2 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
@@ -155,6 +155,7 @@
 | 146 | `spoof-ip6-tcp` | Spoof Ip6Tcp packet |
 | 147 | `spoof-ip6-icmp6` | Spoof Ip6Icmp6 packet |
 | 148 | `ping-nsolic` | Ping ICMP6 Neighbor Discovery |
+| 149 | `ping-nsolic-eth` | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
