@@ -9,6 +9,8 @@ const std = @import("std");
 const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
+const tool_schemas = @import("../tool_schemas.zig");
+const memfmt = @import("../memfmt.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -70,6 +72,30 @@ pub const Options = struct {
     debug: bool,
     /// 可选服务器 NetBIOS 名。
     netbios_name: []const u8,
+};
+
+/// 单目录路径类 SMB 工具参数。
+pub const PathOptions = struct {
+    /// SMB 客户共用字段。
+    common: Options,
+    /// 远端目录名。
+    dirname: []const u8,
+};
+
+/// 单目录路径类工具解析结果。
+pub const PathParseOutcome = union(enum) {
+    /// 请求帮助；值表示是否包含 Advanced。
+    help: bool,
+    /// 已验证工具参数。
+    options: PathOptions,
+};
+
+/// 目录写操作类型。
+pub const PathOperation = enum {
+    /// 创建远端目录。
+    create_directory,
+    /// 删除远端空目录。
+    delete_directory,
 };
 
 /// 解析工具参数并把参数错误统一映射为 `Parse`。
@@ -156,6 +182,30 @@ pub fn parseOptions(
         .debug = values.getBool('D') orelse false,
         .netbios_name = values.getString('N') orelse "",
     };
+}
+
+/// 解析 share 模式和单个 `--dirname` 路径参数。
+pub fn parsePathOptions(
+    ctx: *RunCtx,
+    schema: *const nz_arg.ArgSchema,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) Error!PathParseOutcome {
+    const outcome = try parseArguments(
+        ctx,
+        schema,
+        tool_arguments,
+        failure,
+    );
+    switch (outcome) {
+        .help => |help| return .{ .help = help.include_advanced },
+        .parsed => |*values| {
+            return .{ .options = .{
+                .common = try parseOptions(values, true, failure),
+                .dirname = values.getString('f').?,
+            } };
+        },
+    }
 }
 
 /// 拒绝当前 `net/sock` 首期尚不支持的虚拟/本地绑定/IP 选项路径。
@@ -250,6 +300,111 @@ pub fn buildConfig(
     };
 }
 
+/// 运行真实 TCP 上的单目录创建/删除工具。
+pub fn runPathOperation(
+    ctx: *RunCtx,
+    options: PathOptions,
+    comptime operation: PathOperation,
+    failure: ?*Fail,
+) Error![]u8 {
+    try ensureTransportSupported(options.common, failure);
+    var transport = try openClient(
+        ctx.io,
+        buildSockInfo(options.common),
+        failure,
+    );
+    defer transport.close();
+    var session = TcpSession{
+        .ctx = ctx,
+        .transport = &transport,
+    };
+    return runPathOperationWithSession(
+        ctx,
+        options,
+        operation,
+        &session,
+        failure,
+    );
+}
+
+/// 在注入的 SMB 会话上运行单目录创建/删除工具。
+pub fn runPathOperationWithSession(
+    ctx: *RunCtx,
+    options: PathOptions,
+    comptime operation: PathOperation,
+    session: anytype,
+    failure: ?*Fail,
+) Error![]u8 {
+    const config = buildConfig(ctx, options.common, false);
+    session.begin(config) catch |session_error| {
+        return failSmb(session_error, failure, "SMB session");
+    };
+    const operation_result = switch (operation) {
+        .create_directory => session.createDirectory(options.dirname),
+        .delete_directory => session.deleteDirectory(options.dirname),
+    };
+    operation_result catch |session_error| {
+        const subject: []const u8 = switch (operation) {
+            .create_directory => "SMB directory creation",
+            .delete_directory => "SMB directory deletion",
+        };
+        return failSmb(session_error, failure, subject);
+    };
+    session.end() catch |session_error| {
+        return failSmb(session_error, failure, "SMB disconnect");
+    };
+    try flushOutput(ctx, failure);
+    return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
+}
+
+/// 格式化 199/200 共用的单目录工具帮助。
+pub fn formatPathHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    const meta = tool_schemas.textMetaForTool(tool_id).?;
+    var buf = memfmt.Buf.init(allocator);
+    defer buf.deinit();
+    try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
+    try buf.writeAll("\n  -i|--dst-ip        server IP address (required)");
+    try buf.writeAll("\n  -p|--dst-port      SMB port (advanced, default: 139)");
+    try buf.writeAll("\n  -s|--share         share name (required)");
+    try buf.writeAll("\n  -f|--dirname       remote directory name (required)");
+    try buf.writeAll("\n  -u|--user          username");
+    try buf.writeAll("\n  -w|--password      password");
+    try buf.writeAll(
+        "\n  -v|--authversion   auth version " ++
+            "(advanced, 0=Lanman, 1=NTLMv1, 2=NTLMv2, 3=best)",
+    );
+    try buf.writeAll(
+        "\n  -T|--timeout       timeout in milliseconds " ++
+            "(advanced, default: 60000)",
+    );
+    try buf.writeAll("\n  -V|--verbose       display SMB trace (advanced)");
+    try buf.writeAll("\n  -D|--debug         display SMB packets (advanced)");
+    try buf.writeAll(
+        "\n  -N|--netbiosname   server NetBIOS name (advanced)",
+    );
+    try buf.writeAll("\n  -P|--src-port      source port (advanced, default: 0)");
+    try buf.writeAll("\n  -I|--src-ip        source IP address (advanced)");
+    try buf.writeAll("\n  -d|--device        virtual client device (advanced)");
+    try buf.writeAll(
+        "\n  -E|--src-eth       virtual client source Ethernet (advanced)",
+    );
+    try buf.writeAll(
+        "\n  -e|--dst-eth       virtual client destination Ethernet " ++
+            "(advanced)",
+    );
+    try buf.writeAll("\n  -o|--ip4opts       IPv4 options (advanced)");
+    try buf.writeAll("\n  -O|--ip6exts       IPv6 extensions (advanced)");
+    if (include_advanced) {
+        try buf.writeAll("\n(advanced options listed above)");
+    }
+    try buf.print("\nExample: {s}", .{meta.example});
+    return buf.toOwned();
+}
+
 /// 将 SMB 库错误映射为 CLI 结构化失败。
 pub fn failSmb(
     session_error: smb.Error,
@@ -330,6 +485,15 @@ pub const TcpSession = struct {
     ) smb.Error!void {
         const client = try self.activeClient();
         return client.createDirectory(self.ctx.io, self.transport, dirname);
+    }
+
+    /// 在当前共享树删除空目录。
+    pub fn deleteDirectory(
+        self: *TcpSession,
+        dirname: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.deleteDirectory(self.ctx.io, self.transport, dirname);
     }
 
     /// 断开共享树并注销会话。

@@ -936,6 +936,13 @@ pub fn tool199Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool199_specs, null) catch unreachable;
 }
 
+/// 工具 200 参数表（对照 `000200.c` / `spec/netwox/smb/200.md`）。
+const tool200_specs = tool199_specs;
+
+pub fn tool200Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool200_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -2093,6 +2100,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         195 => tool195Schema(),
         198 => tool198Schema(),
         199 => tool199Schema(),
+        200 => tool200Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2741,6 +2749,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Create a directory on an SMB/CIFS share.",
             .example = "nz 199 --dst-ip 192.0.2.1 --share public --dirname newdir",
             .usage = "nz 199|-|smb-mkdir -i ip -s share -f dirname [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
+        },
+        200 => .{
+            .help = "Delete an empty directory on an SMB/CIFS share.",
+            .example = "nz 200 --dst-ip 192.0.2.1 --share public --dirname olddir",
+            .usage = "nz 200|-|smb-rmdir -i ip -s share -f dirname [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

@@ -25,6 +25,7 @@ const command_tree_connect_andx: u8 = 0x75;
 const command_tree_disconnect: u8 = 0x71;
 const command_transaction: u8 = 0x25;
 const command_create_directory: u8 = 0x00;
+const command_delete_directory: u8 = 0x01;
 
 const flag_reply: u8 = 0x80;
 const flag_case_insensitive_paths: u8 = 0x08;
@@ -332,7 +333,40 @@ pub const Client = struct {
         transport: anytype,
         dirname: []const u8,
     ) Error!void {
-        try self.tracePathPhase("netwox_smbcli_dir_create", dirname);
+        return self.directoryCommand(
+            io,
+            transport,
+            dirname,
+            command_create_directory,
+            "netwox_smbcli_dir_create",
+        );
+    }
+
+    /// 删除当前共享树中的空目录。
+    pub fn deleteDirectory(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        dirname: []const u8,
+    ) Error!void {
+        return self.directoryCommand(
+            io,
+            transport,
+            dirname,
+            command_delete_directory,
+            "netwox_smbcli_dir_delete",
+        );
+    }
+
+    fn directoryCommand(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        dirname: []const u8,
+        command: u8,
+        trace_name: []const u8,
+    ) Error!void {
+        try self.tracePathPhase(trace_name, dirname);
         const allocator = self.allocator;
         const unicode = (self.capabilities & capability_unicode) != 0;
         const data_start = SMB_HEADER_LEN + 1 + 2;
@@ -352,7 +386,7 @@ pub const Client = struct {
         try self.appendHeader(
             allocator,
             &request,
-            command_create_directory,
+            command,
             header_flags_default,
             self.requestFlags2(),
             self.tree_id,
@@ -368,7 +402,7 @@ pub const Client = struct {
 
         var reply = try self.readMessage(io, transport, allocator);
         defer reply.deinit(allocator);
-        try self.validateReply(&reply, command_create_directory, false);
+        try self.validateReply(&reply, command, false);
         if (reply.header.status != 0) return Error.CommandFailed;
         if (reply.words.len != 0 or reply.data.len != 0) {
             return Error.Protocol;
@@ -1929,15 +1963,16 @@ fn appendTestTransactionChunk(
     );
 }
 
-fn appendTestCreateDirectoryResponse(
+fn appendTestDirectoryResponse(
     stream: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
     process_id: u32,
+    command: u8,
 ) !void {
     try appendTestSmbMessage(
         stream,
         allocator,
-        command_create_directory,
+        command,
         0x0042,
         process_id,
         0x1234,
@@ -2129,7 +2164,12 @@ test "smb_ipc_lists_shares_multiresponse" {
     try std.testing.expectEqual(@as(u16, 0), shares[0].share_type);
 }
 
-test "smb_dir_create" {
+const DirectoryTestOperation = enum {
+    create,
+    delete,
+};
+
+fn runDirectoryOperationTest(operation: DirectoryTestOperation) !void {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
@@ -2141,7 +2181,16 @@ test "smb_dir_create" {
     try appendTestNegotiateResponse(&responses, allocator, 0x1234);
     try appendTestSessionResponse(&responses, allocator, 0x1234);
     try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
-    try appendTestCreateDirectoryResponse(&responses, allocator, 0x1234);
+    const command: u8 = switch (operation) {
+        .create => command_create_directory,
+        .delete => command_delete_directory,
+    };
+    try appendTestDirectoryResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command,
+    );
     try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
 
     const events = [_]sock.FakeTcpEvent{
@@ -2162,13 +2211,16 @@ test "smb_dir_create" {
     };
     var client = Client.init(allocator, config, 0x1234);
     try client.begin(io, &fake);
-    try client.createDirectory(io, &fake, "new/dir");
+    switch (operation) {
+        .create => try client.createDirectory(io, &fake, "new/dir"),
+        .delete => try client.deleteDirectory(io, &fake, "new/dir"),
+    }
     try client.end(io, &fake);
 
     try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
     const request = fake.sent.items[3];
     try std.testing.expectEqual(@as(usize, 56), request.len);
-    try std.testing.expectEqual(command_create_directory, request[8]);
+    try std.testing.expectEqual(command, request[8]);
     try std.testing.expectEqual(@as(u8, 0), request[36]);
     try std.testing.expectEqual(@as(u8, 17), request[37]);
     try std.testing.expectEqual(@as(u8, 0), request[38]);
@@ -2181,6 +2233,14 @@ test "smb_dir_create" {
         },
         request[40..56],
     );
+}
+
+test "smb_dir_create" {
+    try runDirectoryOperationTest(.create);
+}
+
+test "smb_dir_delete" {
+    try runDirectoryOperationTest(.delete);
 }
 
 fn absoluteSlice(
