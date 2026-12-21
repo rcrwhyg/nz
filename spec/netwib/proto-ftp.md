@@ -2,7 +2,7 @@
 
 - 模块：net / ftp
 - 对照：`modules/ftp/`；工具 111–117、168、174
-- 状态：draft
+- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST 与目录行解析）
 
 ## 能力
 
@@ -17,7 +17,22 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 ## Zig 形状
 
-`FtpClient` + list/get/put/delete/recursive_* + `FtpServer` 多客户端 serve。
+`net.ftp.Config` + `Reply` + `DirectoryEntry` +
+`net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
+`readDirectoryEntries`；后续扩展 get/put/delete/recursive_* 与
+`FtpServer` 多客户端 serve。
+
+## 首期实现（2026-12-10）
+
+- `Config` 缺省端口 21、`anonymous` / `user@`、主动模式和 60000 ms。
+- 多行 FTP 应答按三位码与 `-`/空格规则拼接，处理 USER 直接 230、
+  USER 331 后 PASS、530 认证失败与 220/150/226/227/229 校验。
+- IPv4 `PASV` 支持带/不带括号的六元组；IPv6 `EPSV` 解析分隔符端口；
+  主动模式生成 IPv4 `PORT` 与 IPv6 `EPRT`。
+- LIST 数据逐行解析 Unix `ls -l` 风格输出，识别文件、目录、链接及
+  其他类型，忽略 `total`、`.`、`..` 与无法解析的行。
+- `TcpClient.localIp` / `FakeTcpClient.local_ip` 提供控制连接本端地址，
+  供主动模式创建数据监听通道。
 ## 非目标
 
 - 不做 FTPS/SFTP（modern）
@@ -25,8 +40,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 ## 验收
 
-- [ ] `ftp_login_anonymous_default`
-- [ ] `ftp_passive_off_by_default`
+- [x] `ftp_login_anonymous_default`
+- [x] `ftp_passive_off_by_default`
 - [ ] `ftp_get_writes_local_file`
 - [ ] `ftp_recursive_get_fake_tree`
 - [ ] `ftp_server_allow_put_default_on`
@@ -34,7 +49,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 PASV/PORT 在 CI 不测。
+库代码目标 ≥ 95%。缺口：真 PASV/PORT/EPSV/EPRT 与外部 FTP 服务器
+互操作不在 CI；当前仅假通道、临时目录协议解析和 socket 回环基础测试。
 
 ## 依赖
 

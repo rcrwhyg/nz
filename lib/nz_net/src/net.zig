@@ -14,6 +14,7 @@ pub const system_inventory = @import("net/system_inventory.zig");
 pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
 pub const sock = @import("net/sock.zig");
+pub const ftp = @import("net/ftp.zig");
 pub const smb = @import("net/smb.zig");
 pub const smb_server = @import("net/smb_server.zig");
 pub const spider = @import("net/spider.zig");
@@ -26,6 +27,7 @@ comptime {
     _ = @import("net/sniff.zig");
     _ = @import("net/spoof.zig");
     _ = @import("net/sock.zig");
+    _ = @import("net/ftp.zig");
     _ = @import("net/smb.zig");
     _ = @import("net/smb_server.zig");
 }
@@ -76,6 +78,7 @@ test {
     _ = @import("net/conf.zig");
     _ = @import("net/system_inventory.zig");
     _ = @import("net/host.zig");
+    _ = @import("net/ftp.zig");
     _ = @import("net/smb_server.zig");
     _ = @import("net/spider.zig");
 }

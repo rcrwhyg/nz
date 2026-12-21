@@ -511,6 +511,12 @@ pub const TcpClient = struct {
         return self.local_port;
     }
 
+    /// 系统绑定的本地 IP。
+    pub fn localIp(self: *const TcpClient) ?IpAddress {
+        if (self.closed) return null;
+        return fromStdAddress(self.stream.socket.address);
+    }
+
     /// 目标或已接受对端的 IP；缺少对端地址时为 null。
     pub fn remoteIp(self: *const TcpClient) ?IpAddress {
         return self.info.remote_ip;
@@ -825,6 +831,7 @@ pub const FakeTcpClient = struct {
     pending: []const u8 = &.{},
     event_index: usize = 0,
     local_port: u16 = 0,
+    local_ip: ?IpAddress = null,
     peer_ip: ?IpAddress = null,
     closed: bool = false,
 
@@ -885,6 +892,11 @@ pub const FakeTcpClient = struct {
         return self.local_port;
     }
 
+    /// 返回测试预置的本地 IP。
+    pub fn localIp(self: *const FakeTcpClient) ?IpAddress {
+        return self.local_ip;
+    }
+
     /// 返回测试预置的对端 IP。
     pub fn remoteIp(self: *const FakeTcpClient) ?IpAddress {
         return self.peer_ip;
@@ -922,6 +934,11 @@ pub const FakeTcpConnection = struct {
     /// 返回预置本地端口。
     pub fn localPort(self: *const FakeTcpConnection) u16 {
         return self.state.localPort();
+    }
+
+    /// 返回预置本地 IP。
+    pub fn localIp(self: *const FakeTcpConnection) ?IpAddress {
+        return self.state.localIp();
     }
 
     /// 标记连接关闭。
@@ -1441,6 +1458,7 @@ test "sock_tcp_server_loopback_accept_roundtrip" {
 
     try std.testing.expect(accepted.remoteIp().?.eql(loopback));
     try std.testing.expectEqual(server_port, accepted.localPort());
+    try std.testing.expect(client.localIp().?.eql(loopback));
     try client.write("ping");
     var buffer: [16]u8 = undefined;
     const ping = try accepted.read(&buffer, 2000);
@@ -1466,9 +1484,13 @@ test "sock_fake_tcp_records_query_and_streams_replies" {
     var fake = FakeTcpClient.init(allocator, &events);
     defer fake.deinit();
     fake.local_port = 40000;
+    fake.local_ip = try IpAddress.parse("192.0.2.10");
 
     try fake.write("query\r\n");
     try std.testing.expectEqual(@as(u16, 40000), fake.localPort());
+    try std.testing.expect(fake.localIp().?.eql(
+        try IpAddress.parse("192.0.2.10"),
+    ));
     try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try std.testing.expectEqualStrings("query\r\n", fake.sent.items[0]);
 
