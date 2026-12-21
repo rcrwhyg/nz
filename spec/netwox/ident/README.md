@@ -10,5 +10,5 @@
 | [194.md](194.md) | 194 | `ident-probe` |
 | [195.md](195.md) | 195 | `ident-server` |
 
-193 `ident-query` 已为 `implemented`；194 `ident-probe`、195 `ident-server`
+193 `ident-query`、194 `ident-probe` 已为 `implemented`；195 `ident-server`
 仍为 `draft`。

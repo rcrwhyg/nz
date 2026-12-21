@@ -504,6 +504,11 @@ pub const TcpClient = struct {
         return .{ .data = buffer[0..count] };
     }
 
+    /// 系统实际绑定的本地端口（便于 IDENT 探测查询会话端点）。
+    pub fn localPort(self: *const TcpClient) u16 {
+        return self.stream.socket.address.getPort();
+    }
+
     /// 关闭连接；重复调用安全。
     pub fn close(self: *TcpClient) void {
         if (self.closed) return;
@@ -732,6 +737,7 @@ pub const FakeTcpClient = struct {
     timeout_requests: std.ArrayList(?u32) = .empty,
     pending: []const u8 = &.{},
     event_index: usize = 0,
+    local_port: u16 = 0,
     closed: bool = false,
 
     /// 构造假客户端；事件切片由调用方持有。
@@ -784,6 +790,11 @@ pub const FakeTcpClient = struct {
         @memcpy(buffer[0..length], self.pending[0..length]);
         self.pending = self.pending[length..];
         return .{ .data = buffer[0..length] };
+    }
+
+    /// 返回测试预置的本地端口。
+    pub fn localPort(self: *const FakeTcpClient) u16 {
+        return self.local_port;
     }
 
     /// 标记关闭。
@@ -1196,8 +1207,10 @@ test "sock_fake_tcp_records_query_and_streams_replies" {
     };
     var fake = FakeTcpClient.init(allocator, &events);
     defer fake.deinit();
+    fake.local_port = 40000;
 
     try fake.write("query\r\n");
+    try std.testing.expectEqual(@as(u16, 40000), fake.localPort());
     try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try std.testing.expectEqualStrings("query\r\n", fake.sent.items[0]);
 

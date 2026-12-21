@@ -20,8 +20,10 @@ const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
 const SockInfo = client_socket.SockInfo;
 
-const default_ident_port: u16 = 113;
-const default_timeout_ms: u32 = 60000;
+/// IDENT 协议缺省 TCP 端口。
+pub const default_port: u16 = 113;
+/// IDENT 查询缺省等待时限（毫秒）。
+pub const default_timeout_ms: u32 = 60000;
 
 /// 工具 193 失败。
 pub const IdentQueryError = error{
@@ -90,7 +92,14 @@ pub fn runIdentQuery(
                 },
             };
             defer client.close();
-            try query(ctx, options, &client, failure);
+            try queryWithClient(
+                ctx,
+                options.session_local_port,
+                options.session_remote_port,
+                options.timeout_ms,
+                &client,
+                failure,
+            );
             return ctx.allocator.dupe(u8, "");
         },
     }
@@ -110,7 +119,14 @@ pub fn runIdentQueryWith(
         },
         .options => |options| {
             try ensureTransportSupported(options, failure);
-            try query(ctx, options, client, failure);
+            try queryWithClient(
+                ctx,
+                options.session_local_port,
+                options.session_remote_port,
+                options.timeout_ms,
+                client,
+                failure,
+            );
             return ctx.allocator.dupe(u8, "");
         },
     }
@@ -186,7 +202,7 @@ fn parseOptions(
                 values,
                 'p',
                 "dst-port",
-                default_ident_port,
+                default_port,
                 failure,
             );
             const source_port = try parseOptionalPort(
@@ -243,17 +259,22 @@ fn parseOptions(
     }
 }
 
-fn query(
+/// 向已连接的 IDENT 客户端发送 `remoteport,localport\r\n` 并输出一行响应。
+///
+/// `timeout_ms` 为响应阶段共享 deadline；`0` 表示立即到期。
+pub fn queryWithClient(
     ctx: *RunCtx,
-    options: Options,
+    session_local_port: u16,
+    session_remote_port: u16,
+    timeout_ms: u32,
     client: anytype,
     failure: ?*Fail,
 ) IdentQueryError!void {
     const request = ctx.allocator.print(
         "{d},{d}\r\n",
         .{
-            options.session_remote_port,
-            options.session_local_port,
+            session_remote_port,
+            session_local_port,
         },
     ) catch return error.OutOfMemory;
     defer ctx.allocator.free(request);
@@ -277,7 +298,7 @@ fn query(
     defer line_reader.deinit();
     const result = line_reader.readLine(
         ctx.io,
-        options.timeout_ms,
+        timeout_ms,
     ) catch |read_error| switch (read_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {

@@ -444,6 +444,10 @@ pub const ident_query = @import("ident_query.zig");
 pub const runIdentQuery = ident_query.runIdentQuery;
 pub const runIdentQueryWith = ident_query.runIdentQueryWith;
 pub const IdentQueryError = ident_query.IdentQueryError;
+pub const ident_probe = @import("ident_probe.zig");
+pub const runIdentProbe = ident_probe.runIdentProbe;
+pub const runIdentProbeWith = ident_probe.runIdentProbeWith;
+pub const IdentProbeError = ident_probe.IdentProbeError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
 pub const runSntpClientWith = sntp_client.runSntpClientWith;
@@ -577,4 +581,5 @@ test {
     _ = @import("whois.zig");
     _ = @import("whois_guess.zig");
     _ = @import("ident_query.zig");
+    _ = @import("ident_probe.zig");
 }

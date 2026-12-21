@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 118 |
-| 已登记未实现 | 87 |
+| 已实现 | 119 |
+| 已登记未实现 | 86 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **118 / 186（63.4%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **119 / 186（64.0%）** |
 
 ## 按族
 
@@ -51,7 +51,7 @@
 | client-udp-dns | 2 | 0 | 2 | 0 |
 | server-udp-dns | 2 | 2 | 0 | 0 |
 | client-udp-dhcp | 2 | 0 | 2 | 0 |
-| client-tcp-ident | 2 | 1 | 1 | 0 |
+| client-tcp-ident | 2 | 2 | 0 | 0 |
 | client-tcp-whois | 2 | 2 | 0 | 0 |
 | ? | 1 | 1 | 0 | 0 |
 | client-udp-syslog | 1 | 1 | 0 | 0 |
@@ -176,6 +176,7 @@
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
 | 193 | `ident-query` | IDENT client requesting info about an open session |
+| 194 | `ident-probe` | IDENT client creating a session and requesting its info |
 | 196 | `whois` | WHOIS client |
 | 197 | `whois-guess` | WHOIS client guessing server |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |

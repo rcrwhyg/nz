@@ -829,6 +829,25 @@ pub fn tool193Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool193_specs, null) catch unreachable;
 }
 
+/// 工具 194 参数表（对照 `000194.c` / `spec/netwox/ident/194.md`）。
+const tool194_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "IDENT destination port number", 113)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredU32('R', "remoteport", "remote port to probe"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool194Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool194_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -1982,6 +2001,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         151 => tool151Schema(),
         192 => tool192Schema(),
         193 => tool193Schema(),
+        194 => tool194Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2450,6 +2470,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Query an IDENT server about an existing TCP session.",
             .example = "nz 193 --dst-ip 192.0.2.113 --localport 40000 --remoteport 80",
             .usage = "nz 193|-|ident-query -i ip -L port -R port [-p 113] [-T uint32] [advanced]",
+        },
+        194 => .{
+            .help = "Create a TCP session and query its IDENT information.",
+            .example = "nz 194 --dst-ip 192.0.2.113 --remoteport 80",
+            .usage = "nz 194|-|ident-probe -i ip -R port [-p 113] [-T uint32] [advanced]",
         },
         140 => .{
             .help = "Send an Ethernet/IPv6 packet through a link-layer spoof channel.",
