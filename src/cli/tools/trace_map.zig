@@ -21,6 +21,8 @@ const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
 const Ipv4Address = nz_net.net.ip.Ipv4Address;
 const Ipv6Address = nz_net.net.ip.Ipv6Address;
+const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
+const EthernetFrame = nz_net.pkt.EthernetFrame;
 const Ipv4Packet = nz_net.pkt.Ipv4Packet;
 const Ipv6Packet = nz_net.pkt.Ipv6Packet;
 const Icmp4Packet = nz_net.pkt.Icmp4Packet;
@@ -35,9 +37,11 @@ const Sniff = nz_net.net.sniff.Sniff;
 /// 工具 214 失败。
 pub const TraceMapError = trace_icmp.TraceIcmpError;
 
-const default_tcp_ports =
+/// 工具 214/215 默认 TCP 扫描端口。
+pub const default_tcp_ports =
     "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000";
-const default_udp_ports =
+/// 工具 214/215 默认 UDP 扫描端口。
+pub const default_udp_ports =
     "1,53,67,68,123,137,138,161,162,177,514";
 
 const Options = struct {
@@ -61,6 +65,14 @@ const Method = enum {
     icmp,
 };
 
+/// EthIP 路径使用的 Ethernet 链路模板。
+pub const EthLinkConfig = struct {
+    /// 显式源 MAC。
+    source: EthernetAddress,
+    /// 显式目的 MAC。
+    destination: EthernetAddress,
+};
+
 const ServiceInfo = struct {
     method: Method,
     port: u16,
@@ -76,10 +88,12 @@ const GraphNode = struct {
     services: std.ArrayList(ServiceInfo) = .empty,
 };
 
-const TraceGraph = struct {
+/// 按 `(TTL, IP)` 聚合的远端拓扑图。
+pub const TraceGraph = struct {
     nodes: std.ArrayList(GraphNode) = .empty,
 
-    fn deinit(self: *TraceGraph, allocator: std.mem.Allocator) void {
+    /// 释放所有节点与边。
+    pub fn deinit(self: *TraceGraph, allocator: std.mem.Allocator) void {
         for (self.nodes.items) |*node| {
             node.parents.deinit(allocator);
             node.children.deinit(allocator);
@@ -172,7 +186,8 @@ const TraceGraph = struct {
         }
     }
 
-    fn render(
+    /// 渲染当前拓扑图到 stdout。
+    pub fn render(
         self: *const TraceGraph,
         ctx: *RunCtx,
         allocator: std.mem.Allocator,
@@ -380,11 +395,15 @@ pub fn runTraceMapWith(
             var random = spoof_common.FixedRandom{};
             var iterator = options.addresses.iterator();
             while (iterator.next()) |destination| {
-                try runTargetWithChannels(
+                try runTargetOnChannels(
                     ctx,
-                    options,
+                    &options.tcp_ports,
+                    &options.udp_ports,
+                    options.use_icmp,
+                    options.loop,
                     destination,
                     source,
+                    null,
                     sniff,
                     spoof,
                     &random,
@@ -460,11 +479,15 @@ fn runTargetRouted(
     defer spoof.close();
 
     var random = spoof_common.SystemRandom{ .io = ctx.io };
-    try runTargetWithChannels(
+    try runTargetOnChannels(
         ctx,
-        options,
+        &options.tcp_ports,
+        &options.udp_ports,
+        options.use_icmp,
+        options.loop,
         destination,
         route.source,
+        null,
         &sniff,
         &spoof,
         &random,
@@ -473,11 +496,16 @@ fn runTargetRouted(
     );
 }
 
-fn runTargetWithChannels(
+/// 通过注入通道对一个目标执行 TCP/UDP/ICMP Traceroute 并把结果写入图。
+pub fn runTargetOnChannels(
     ctx: *RunCtx,
-    options: Options,
+    tcp_ports: *const PortSet,
+    udp_ports: *const PortSet,
+    use_icmp: bool,
+    loop_options: trace_icmp.TraceLoopOptions,
     destination: IpAddress,
     source: IpAddress,
+    link: ?EthLinkConfig,
     sniff: anytype,
     spoof: anytype,
     random: anytype,
@@ -495,18 +523,29 @@ fn runTargetWithChannels(
     );
 
     const trace_options = trace_icmp.TraceLoopOptions{
-        .min_ttl = options.loop.min_ttl,
-        .max_ttl = options.loop.max_ttl,
-        .max_ms = options.loop.max_ms,
+        .min_ttl = loop_options.min_ttl,
+        .max_ttl = loop_options.max_ttl,
+        .max_ms = loop_options.max_ms,
         .resolve = false,
     };
+    const link_frame = if (link) |config| EthernetFrame{
+        .destination = config.destination,
+        .source = config.source,
+        .ether_type = null,
+    } else null;
+    const expected_destination_ethernet = if (link) |config|
+        config.source
+    else
+        null;
     const trace_config = trace_icmp.TraceConfig{
         .source = source,
         .destination = destination,
+        .link_frame = link_frame,
+        .expected_destination_ethernet = expected_destination_ethernet,
     };
     var local_resolver = trace_icmp.HostsResolver{};
 
-    var tcp_iterator = options.tcp_ports.iterator();
+    var tcp_iterator = tcp_ports.iterator();
     while (tcp_iterator.next()) |port| {
         try writeFormatted(
             ctx,
@@ -514,7 +553,10 @@ fn runTargetWithChannels(
             .{ port, destination_text },
             failure,
         );
-        var probe = trace_tcp.TcpProbe{ .destination_port = port };
+        var probe = trace_tcp.TcpProbe{
+            .destination_port = port,
+            .send_rst_on_syn_ack = link != null,
+        };
         var hops: std.ArrayList(trace_icmp.TraceHopRecord) = .empty;
         defer hops.deinit(ctx.allocator);
         try trace_icmp.runTraceLoopWithProbeRecorded(
@@ -533,7 +575,7 @@ fn runTargetWithChannels(
         try graph.addPath(ctx.allocator, .tcp, port, hops.items);
     }
 
-    var udp_iterator = options.udp_ports.iterator();
+    var udp_iterator = udp_ports.iterator();
     while (udp_iterator.next()) |port| {
         try writeFormatted(
             ctx,
@@ -560,7 +602,7 @@ fn runTargetWithChannels(
         try graph.addPath(ctx.allocator, .udp, port, hops.items);
     }
 
-    if (options.use_icmp) {
+    if (use_icmp) {
         try writeFormatted(
             ctx,
             "\nICMP traceroute to {s} in progress...\n",

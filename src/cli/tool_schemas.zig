@@ -1565,6 +1565,37 @@ pub fn tool214Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool214_specs, null) catch unreachable;
 }
 
+/// 工具 215 参数表（对照 `000215.c` / `spec/netwox/diagnose/215.md`）。
+const tool215_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list/range of IPs (example: all)"),
+    ArgSpec.optionalString(
+        'p',
+        "tcpports",
+        "list of open tcp ports to scan",
+        "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000",
+    ),
+    ArgSpec.optionalString(
+        'P',
+        "udpports",
+        "list of closed udp ports to scan",
+        "1,53,67,68,123,137,138,161,162,177,514",
+    ),
+    boolWithDefault('c', "icmp", "if icmp is also scanned", true),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
+    ArgSpec.optionalString('I', "src-ip", "source IP", "1.2.3.4"),
+    adv(ArgSpec.optionalU32('T', "min-ttl", "min ttl", 1)),
+    adv(ArgSpec.optionalU32('t', "max-ttl", "max ttl", 30)),
+    adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
+    adv(ArgSpec.optionalBool('r', "resolve", "resolve hostname")),
+    adv(ArgSpec.optionalBool('v', "verbose", "display intermediary results")),
+};
+
+pub fn tool215Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool215_specs, null) catch unreachable;
+}
+
 /// 工具 216 参数表（对照 `000216.c` / `spec/netwox/files/216.md`）。
 const tool216_specs = [_]ArgSpec{
     ArgSpec.optionalBool('a', "alarm", "use several beeps"),
@@ -1717,6 +1748,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         191 => tool191Schema(),
         213 => tool213Schema(),
         214 => tool214Schema(),
+        215 => tool215Schema(),
         216 => tool216Schema(),
         219 => tool219Schema(),
         220 => tool220Schema(),
@@ -2119,6 +2151,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Discover a graph of network topology using ICMP, TCP and UDP traceroutes.",
             .example = "nz 214 --ips all",
             .usage = "nz 214|-|trace-map -i ips [-p ports] [-P ports] [-c|+c] [-s spoofip] [-T uint32] [-t uint32] [-m uint32] [-r|+r] [-v|+v]",
+        },
+        215 => .{
+            .help = "Discover a graph of network topology using explicit Ethernet/IP traceroutes.",
+            .example = "nz 215 --ips 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --dst-eth 0:b:b:b:b:b --src-ip 192.0.2.8",
+            .usage = "nz 215|-|trace-map-eth -i ips [-p ports] [-P ports] [-c|+c] [-d device] [-E eth] [-e eth] [-I ip] [-T uint32] [-t uint32] [-m uint32] [-r|+r] [-v|+v]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
