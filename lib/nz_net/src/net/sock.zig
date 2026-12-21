@@ -274,6 +274,161 @@ pub const TcpReadResult = union(enum) {
     timeout,
 };
 
+/// TCP 文本行读取结果。
+pub const LineReadResult = union(enum) {
+    /// 已移除行尾 CR/LF 的一行；切片在下一次读取或释放前有效。
+    line: []const u8,
+    /// 对端在新行前关闭。
+    ended,
+    /// 在总时限内未得到完整行。
+    timeout,
+};
+
+/// 通用 TCP 文本行读取器。
+///
+/// 对照 netwib `NETWIB_IO_INIT_DATA_TYPE_LINE`：识别 LF、CRLF 与裸 CR，
+/// 跨底层分片保留未消费数据，并在 EOF 时交付非空尾行。`Reader` 是拥有
+/// `read(buffer, ?u32) err.Error!TcpReadResult` 方法的指针类型。
+pub fn TcpLineReader(comptime Reader: type) type {
+    return struct {
+        allocator: std.mem.Allocator,
+        reader: Reader,
+        buffer: std.ArrayList(u8) = .empty,
+        start: usize = 0,
+        end_reached: bool = false,
+
+        /// 构造行读取器；缓冲由 allocator 管理。
+        pub fn init(allocator: std.mem.Allocator, reader: Reader) @This() {
+            return .{
+                .allocator = allocator,
+                .reader = reader,
+            };
+        }
+
+        /// 释放内部读取缓冲。
+        pub fn deinit(self: *@This()) void {
+            self.buffer.deinit(self.allocator);
+        }
+
+        /// 读取一行；`timeout_ms == null` 表示无限等待，否则整次调用共享
+        /// 同一 deadline。
+        pub fn readLine(
+            self: *@This(),
+            io: std.Io,
+            timeout_ms: ?u32,
+        ) err.Error!LineReadResult {
+            const deadline: ?std.Io.Clock.Timestamp = if (timeout_ms) |milliseconds|
+                std.Io.Clock.Timestamp.fromNow(io, .{
+                    .clock = .awake,
+                    .raw = std.Io.Duration.fromMilliseconds(
+                        @intCast(milliseconds),
+                    ),
+                })
+            else
+                null;
+            var first_read = true;
+
+            while (true) {
+                const data = self.buffer.items[self.start..];
+                if (findLineBoundary(data)) |boundary| {
+                    self.start += boundary.next_offset;
+                    return .{ .line = data[0..boundary.line_end] };
+                }
+                if (self.end_reached) {
+                    if (data.len == 0) return .ended;
+                    var end = data.len;
+                    while (end > 0) {
+                        if (data[end - 1] != '\r') break;
+                        end -= 1;
+                    }
+                    self.start += data.len;
+                    return .{ .line = data[0..end] };
+                }
+
+                self.compact();
+                const wait_ms: ?u32 = if (timeout_ms) |milliseconds| blk: {
+                    if (first_read) {
+                        if (milliseconds == 0) return .timeout;
+                        break :blk milliseconds;
+                    }
+                    const remaining = deadline.?.durationFromNow(io);
+                    if (remaining.raw.nanoseconds <= 0) return .timeout;
+                    const value = @divCeil(
+                        remaining.raw.nanoseconds,
+                        std.time.ns_per_ms,
+                    );
+                    break :blk @intCast(@min(
+                        value,
+                        @as(i96, std.math.maxInt(u32)),
+                    ));
+                } else null;
+                first_read = false;
+
+                var chunk: [4096]u8 = undefined;
+                const result = self.reader.read(
+                    &chunk,
+                    wait_ms,
+                ) catch |read_error| return read_error;
+                switch (result) {
+                    .data => |bytes| {
+                        self.buffer.appendSlice(
+                            self.allocator,
+                            bytes,
+                        ) catch return err.Error.OutOfMemory;
+                    },
+                    .ended => self.end_reached = true,
+                    .timeout => return .timeout,
+                }
+            }
+        }
+
+        fn compact(self: *@This()) void {
+            if (self.start == 0) return;
+            const remaining = self.buffer.items[self.start..];
+            if (remaining.len == 0) {
+                self.buffer.clearRetainingCapacity();
+                self.start = 0;
+                return;
+            }
+            std.mem.copyForwards(
+                u8,
+                self.buffer.items[0..remaining.len],
+                remaining,
+            );
+            self.buffer.shrinkRetainingCapacity(remaining.len);
+            self.start = 0;
+        }
+    };
+}
+
+const LineBoundary = struct {
+    line_end: usize,
+    next_offset: usize,
+};
+
+fn findLineBoundary(data: []const u8) ?LineBoundary {
+    var cr_index: ?usize = null;
+    for (data, 0..) |byte, index| {
+        if (byte == '\n') {
+            return .{
+                .line_end = cr_index orelse index,
+                .next_offset = index + 1,
+            };
+        }
+        if (byte == '\r') {
+            if (cr_index == null) cr_index = index;
+            continue;
+        }
+        if (cr_index) |position| {
+            return .{
+                .line_end = position,
+                .next_offset = index,
+            };
+        }
+    }
+    return null;
+}
+
 /// 系统 TCP 客户端通道。
 pub const TcpClient = struct {
     io: std.Io,
@@ -1067,4 +1222,78 @@ test "sock_fake_tcp_records_query_and_streams_replies" {
         err.Error.InvalidParameter,
         fake.read(&buffer, 0),
     );
+}
+
+fn expectLine(result: LineReadResult, expected: []const u8) !void {
+    switch (result) {
+        .line => |line| try std.testing.expectEqualStrings(expected, line),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "sock_tcp_line_reader_handles_lf_crlf_bare_cr_and_fragments" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{
+        .{ .data = "alpha\r" },
+        .{ .data = "\nbeta\rgamma\n" },
+        .ended,
+    };
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var reader = TcpLineReader(*FakeTcpClient).init(allocator, &fake);
+    defer reader.deinit();
+
+    try expectLine(try reader.readLine(io, 60000), "alpha");
+    try expectLine(try reader.readLine(io, 60000), "beta");
+    try expectLine(try reader.readLine(io, 60000), "gamma");
+    try std.testing.expect((try reader.readLine(io, 60000)) == .ended);
+    try std.testing.expect((try reader.readLine(io, 60000)) == .ended);
+    try std.testing.expectEqual(@as(?u32, 60000), fake.timeout_requests.items[0]);
+}
+
+test "sock_tcp_line_reader_strips_trailing_cr_at_eof" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{
+        .{ .data = "last\r\r" },
+        .ended,
+    };
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var reader = TcpLineReader(*FakeTcpClient).init(allocator, &fake);
+    defer reader.deinit();
+
+    try expectLine(try reader.readLine(io, null), "last");
+    try std.testing.expect((try reader.readLine(io, null)) == .ended);
+}
+
+test "sock_tcp_line_reader_timeout_zero_expires_immediately" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const allocator = std.testing.allocator;
+
+    const idle_events = [_]FakeTcpEvent{.{ .data = "unused\n" }};
+    var idle_fake = FakeTcpClient.init(allocator, &idle_events);
+    defer idle_fake.deinit();
+    var idle_reader = TcpLineReader(*FakeTcpClient).init(
+        allocator,
+        &idle_fake,
+    );
+    defer idle_reader.deinit();
+    try std.testing.expect((try idle_reader.readLine(io, 0)) == .timeout);
+    try std.testing.expectEqual(@as(usize, 0), idle_fake.timeout_requests.items.len);
+
+    const ready_events = [_]FakeTcpEvent{.{ .data = "one\ntwo\n" }};
+    var ready_fake = FakeTcpClient.init(allocator, &ready_events);
+    defer ready_fake.deinit();
+    var ready_reader = TcpLineReader(*FakeTcpClient).init(allocator, &ready_fake);
+    defer ready_reader.deinit();
+    try expectLine(try ready_reader.readLine(io, 60000), "one");
+    try expectLine(try ready_reader.readLine(io, 0), "two");
 }

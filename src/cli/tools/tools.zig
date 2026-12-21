@@ -440,6 +440,10 @@ pub const whois_guess = @import("whois_guess.zig");
 pub const runWhoisGuess = whois_guess.runWhoisGuess;
 pub const runWhoisGuessWith = whois_guess.runWhoisGuessWith;
 pub const WhoisGuessError = whois_guess.WhoisGuessError;
+pub const ident_query = @import("ident_query.zig");
+pub const runIdentQuery = ident_query.runIdentQuery;
+pub const runIdentQueryWith = ident_query.runIdentQueryWith;
+pub const IdentQueryError = ident_query.IdentQueryError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
 pub const runSntpClientWith = sntp_client.runSntpClientWith;
@@ -572,4 +576,5 @@ test {
     _ = @import("sniff_csum.zig");
     _ = @import("whois.zig");
     _ = @import("whois_guess.zig");
+    _ = @import("ident_query.zig");
 }

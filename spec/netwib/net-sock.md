@@ -39,6 +39,10 @@
   `NotImplemented`。
 - `FakeTcpClient` 记录每次写出与超时参数，按 `FakeTcpEvent` 脚本分片回放
   数据、EOF 或超时；超出调用方缓冲的数据保留到后续读取。
+- 新增 `TcpLineReader(Reader)` 与 `LineReadResult`：在任意具备
+  `read(buffer, ?u32)` 的 TCP 通道上提供文本行读取，识别 LF、CRLF 与裸
+  CR，跨分片保留未消费数据并在 EOF 时交付非空尾行；每次 `readLine` 的
+  多个底层读取共享同一 deadline。
 - 当前 VIRT、TCP 客户端本地绑定、IPv4/IPv6 选项注入与 TCP 服务端显式
   返回 `NotImplemented` 或保持后续切片，不静默降级。
 - 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
@@ -60,6 +64,9 @@
 - [x] `sock_fake_udp_server_records_reply_to_requester`：假服务端按来源回写
 - [x] `sock_tcp_client_rejects_virt_local_bind_and_options`：首期未实现的 TCP 路径与非法端点显式失败
 - [x] `sock_fake_tcp_records_query_and_streams_replies`：假 TCP 记录写出、按缓冲分片回放并报告超时/EOF
+- [x] `sock_tcp_line_reader_handles_lf_crlf_bare_cr_and_fragments`：跨分片文本行与三种行结束符
+- [x] `sock_tcp_line_reader_strips_trailing_cr_at_eof`：EOF 非空尾行清洗
+- [x] `sock_tcp_line_reader_timeout_zero_expires_immediately`：零超时立即到期与已缓冲完整行
 - [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
 - [ ] `sock_src_port_zero_system`：REAL 客户 `--src-port 0` 由假后端分配
