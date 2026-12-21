@@ -343,6 +343,9 @@ pub const HtmlAbsError = html_abs.HtmlAbsError;
 pub const html_unlink_local = @import("html_unlink_local.zig");
 pub const runHtmlUnlinkLocal = html_unlink_local.runHtmlUnlinkLocal;
 pub const HtmlUnlinkLocalError = html_unlink_local.HtmlUnlinkLocalError;
+pub const spider_conf_sample = @import("spider_conf_sample.zig");
+pub const runSpiderConfSample = spider_conf_sample.runSpiderConfSample;
+pub const SpiderConfSampleError = spider_conf_sample.SpiderConfSampleError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -505,6 +508,7 @@ test {
     _ = @import("html_urls.zig");
     _ = @import("html_abs.zig");
     _ = @import("html_unlink_local.zig");
+    _ = @import("spider_conf_sample.zig");
     _ = @import("chunk_files.zig");
     _ = @import("file_io.zig");
     _ = @import("dlt_compat.zig");

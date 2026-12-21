@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 106 |
-| 已登记未实现 | 99 |
+| 已实现 | 107 |
+| 已登记未实现 | 98 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **106 / 186（57.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **107 / 186（57.5%）** |
 
 ## 按族
 
@@ -32,7 +32,7 @@
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
-| client-tcp-http-spider | 6 | 0 | 6 | 0 |
+| client-tcp-http-spider | 6 | 1 | 5 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
@@ -150,6 +150,7 @@
 | 133 | `url-convert` | Convert an url/uri |
 | 134 | `html-urls` | Obtain urls/uris in a HTML file |
 | 135 | `html-abs` | Convert urls/uris in a HTML file to absolute urls |
+| 137 | `spider-conf-sample` | Create a sample configuration file for tool 138 |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
 | 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |
 | 142 | `spoof-eth-ip6-tcp` | Spoof EthernetIp6Tcp packet |

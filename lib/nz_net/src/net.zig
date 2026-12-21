@@ -13,6 +13,7 @@ pub const conf = @import("net/conf.zig");
 pub const system_inventory = @import("net/system_inventory.zig");
 pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
+pub const spider = @import("net/spider.zig");
 
 comptime {
     // 锚定：平台相关模块（真后端按 comptime 平台分支引用）的纯逻辑测试
@@ -41,6 +42,7 @@ pub const Route = conf.Route;
 pub const Reachability = conf.Reachability;
 pub const FakeLocalConfiguration = conf.FakeLocalConfiguration;
 pub const SystemLocalConfiguration = system_inventory.SystemLocalConfiguration;
+pub const SpiderConfig = spider.SpiderConfig;
 
 test {
     std.testing.refAllDecls(@This());
@@ -51,4 +53,5 @@ test {
     _ = @import("net/ip_set.zig");
     _ = @import("net/conf.zig");
     _ = @import("net/system_inventory.zig");
+    _ = @import("net/spider.zig");
 }

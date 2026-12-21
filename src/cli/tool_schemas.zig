@@ -1501,6 +1501,15 @@ pub fn tool135Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool135_specs, null) catch unreachable;
 }
 
+/// 工具 137 参数表（对照 `000137.c` / `spec/netwox/http/137.md`）。
+const tool137_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "conffile", "configuration file"),
+};
+
+pub fn tool137Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool137_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -1802,6 +1811,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         133 => tool133Schema(),
         134 => tool134Schema(),
         135 => tool135Schema(),
+        137 => tool137Schema(),
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
@@ -2298,6 +2308,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Convert URLs/URIs in an HTML file to absolute URLs.",
             .example = "nz 135 --src-file index.html --dst-file index2.html --url http://example.com/R/",
             .usage = "nz 135|-|html-abs -i file -o file -u uri",
+        },
+        137 => .{
+            .help = "Create a sample configuration file for tool 138.",
+            .example = "nz 137 --conffile spider.conf",
+            .usage = "nz 137|-|spider-conf-sample -f file",
         },
         186 => .{
             .help = "Sleep for a requested number of milliseconds.",

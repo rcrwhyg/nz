@@ -259,11 +259,14 @@
     未知 scheme 与 `base`、非单 URI 属性所在开始标签，保留远端与 `#`
     锚点并按 C 规则重写值；`proto-html` 库能力闭环；capability ledger
     更新为 106/186。
+91. **工具 137 落地**：新增 `net/spider.zig` 的 `SpiderConfig.writeSample`，
+    逐字生成 netwox spider 样例配置（帮助头、ACL 示例、83 条 MIME 映射）；
+    `spider-conf-sample` 完成配置写出；capability ledger 更新为 107/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、110、127–129、133–135、140–147、148–149、150–151、169、186–187、190–192、213–215、216、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、110、127–129、133–135、137、140–147、148–149、150–151、169、186–187、190–192、213–215、216、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。
