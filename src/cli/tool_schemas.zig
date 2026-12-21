@@ -1658,6 +1658,24 @@ pub fn tool181Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool181_specs, null) catch unreachable;
 }
 
+/// 工具 188 参数表（对照 `000188.c` / `spec/netwox/syslog/188.md`）。
+const tool188_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 514)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    boolWithDefault('s', "showscreen", "show data to screen", true),
+    ArgSpec.optionalString('l', "logfile", "log file", null),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool188Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool188_specs, null) catch unreachable;
+}
+
 /// 工具 186 参数表（对照 `000186.c` / `spec/netwox/files/186.md`）。
 const tool186_specs = [_]ArgSpec{
     ArgSpec.requiredU32('m', "millisecond", "number of milliseconds"),
@@ -1936,6 +1954,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         187 => tool187Schema(),
         180 => tool180Schema(),
         181 => tool181Schema(),
+        188 => tool188Schema(),
         190 => tool190Schema(),
         191 => tool191Schema(),
         213 => tool213Schema(),
@@ -2519,6 +2538,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Act as an SNTP server using the local clock.",
             .example = "nz 181 --src-port 123",
             .usage = "nz 181|-|sntp-server [-P port] [advanced]",
+        },
+        188 => .{
+            .help = "Receive SYSLOG messages, optionally displaying and logging them.",
+            .example = "nz 188 --logfile /tmp/syslog.log --src-port 1514",
+            .usage = "nz 188|-|syslog-server [-P port] [-s|+s] [-l file] [-c ips] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

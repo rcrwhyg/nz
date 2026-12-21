@@ -12,11 +12,13 @@
    `DateTime`，复用 `dat/time.zig` 的 syslog 时间格式；source 为 IPv4/IPv6
    文本；message 原样追加、不转义，空消息保留源地址后的空格。
 3. **测试确定性**：本模块不读取墙钟，由 CLI 注入真实或假时钟。
+4. **服务端行**（工具 188）：保留收到的原始消息字节，追加
+   ` [source_ip]\n`，不解析优先级或 RFC 3164 字段。
 
 ## Zig 形状
 
-`dat/syslog.zig` 的 `formatMessage(allocator, priority, date_time, source, message)`
-返回分配的 `[]u8`；禁止 `netwox_*`。本闸不加运行时依赖。
+`dat/syslog.zig` 的 `formatMessage` 与 `formatServerLine` 返回分配的 `[]u8`；
+禁止 `netwox_*`。本闸不加运行时依赖。
 
 ## 非目标
 
@@ -28,6 +30,7 @@
 
 - [x] `syslog_format_message`
 - [x] `syslog_format_ipv6_and_empty_message`
+- [x] `syslog_format_server_line`
 
 ## 覆盖率
 

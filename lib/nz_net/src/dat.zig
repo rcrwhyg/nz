@@ -47,6 +47,7 @@ pub const decodeUrlScheme = url.decodeScheme;
 pub const canonicalizeUrl = url.canonicalize;
 pub const resolveUrl = url.resolve;
 pub const formatSyslogMessage = syslog.formatMessage;
+pub const formatSyslogServerLine = syslog.formatServerLine;
 
 test {
     std.testing.refAllDecls(@This());

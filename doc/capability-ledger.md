@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 114 |
-| 已登记未实现 | 91 |
+| 已实现 | 115 |
+| 已登记未实现 | 90 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **114 / 186（61.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **115 / 186（61.8%）** |
 
 ## 按族
 
@@ -61,7 +61,7 @@
 | server-tcp-telnet | 1 | 0 | 1 | 0 |
 | client-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-ntp | 1 | 1 | 0 | 0 |
-| server-udp-syslog | 1 | 0 | 1 | 0 |
+| server-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-smtp | 1 | 0 | 1 | 0 |
 | server-tcp-ident | 1 | 0 | 1 | 0 |
 | server-tcp-smb | 1 | 0 | 1 | 0 |
@@ -171,6 +171,7 @@
 | 181 | `sntp-server` | SNTP server |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
+| 188 | `syslog-server` | SYSLOG server |
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |

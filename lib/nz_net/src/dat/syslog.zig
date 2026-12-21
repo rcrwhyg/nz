@@ -36,6 +36,36 @@ pub fn formatMessage(
     return output.toOwnedSlice() catch return err.Error.OutOfMemory;
 }
 
+/// 构造服务端显示/落盘行：原始消息后追加 ` [source_ip]\n`。
+///
+/// 对照工具 188 `t000188_core`：不尝试解码 syslog 文本，保留收到的全部原始
+/// 字节，仅追加来源 IP 标记和换行。
+pub fn formatServerLine(
+    allocator: std.mem.Allocator,
+    message: []const u8,
+    source: IpAddress,
+) err.Error![]u8 {
+    const source_text = try source.textAlloc(allocator);
+    defer allocator.free(source_text);
+    const suffix_length = std.math.add(usize, source_text.len, 4) catch
+        return err.Error.InvalidParameter;
+    const length = std.math.add(usize, message.len, suffix_length) catch
+        return err.Error.InvalidParameter;
+    const line = allocator.alloc(u8, length) catch return err.Error.OutOfMemory;
+    @memcpy(line[0..message.len], message);
+    var cursor = message.len;
+    line[cursor] = ' ';
+    cursor += 1;
+    line[cursor] = '[';
+    cursor += 1;
+    @memcpy(line[cursor .. cursor + source_text.len], source_text);
+    cursor += source_text.len;
+    line[cursor] = ']';
+    cursor += 1;
+    line[cursor] = '\n';
+    return line;
+}
+
 test "syslog_format_message" {
     const allocator = std.testing.allocator;
     const timestamp = time.fromUnixSeconds(1_703_462_400, 0);
@@ -63,5 +93,16 @@ test "syslog_format_ipv6_and_empty_message" {
     try std.testing.expectEqualStrings(
         "<13>Jan  1 00:00:00 2001:db8::1 ",
         message,
+    );
+}
+
+test "syslog_format_server_line" {
+    const allocator = std.testing.allocator;
+    const source = try IpAddress.parse("192.0.2.10");
+    const line = try formatServerLine(allocator, "<14>hello", source);
+    defer allocator.free(line);
+    try std.testing.expectEqualStrings(
+        "<14>hello [192.0.2.10]\n",
+        line,
     );
 }
