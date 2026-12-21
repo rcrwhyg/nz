@@ -608,6 +608,21 @@ pub fn formatPutFileHelp(
     );
 }
 
+/// 格式化递归目录下载工具帮助（207）。
+pub fn formatGetDirectoryHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -F|--remotedirname remote directory name (required)" ++
+            "\n  -f|--localdirname  local directory name (required)",
+        include_advanced,
+    );
+}
+
 fn formatSinglePathHelp(
     allocator: std.mem.Allocator,
     tool_id: u32,
@@ -692,6 +707,10 @@ pub fn failSmb(
             setNotImplemented(failure, "SMB client");
             return Error.NotImplemented;
         },
+        error.FileIo => {
+            setOperationFailure(failure, "SMB local file I/O");
+            return Error.FileIo;
+        },
     }
 }
 
@@ -751,6 +770,23 @@ pub const TcpSession = struct {
             self.transport,
             allocator,
             dirname,
+        );
+    }
+
+    /// 递归下载当前共享树中的目录。
+    pub fn getDirectoryRecursive(
+        self: *TcpSession,
+        allocator: std.mem.Allocator,
+        remote_dirname: []const u8,
+        local_dirname: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.getDirectoryRecursive(
+            self.ctx.io,
+            self.transport,
+            allocator,
+            remote_dirname,
+            local_dirname,
         );
     }
 

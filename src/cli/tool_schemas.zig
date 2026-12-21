@@ -1001,6 +1001,16 @@ pub fn tool206Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool206_specs, null) catch unreachable;
 }
 
+/// 工具 207 参数表（对照 `000207.c` / `spec/netwox/smb/207.md`）。
+const tool207_specs = smb_share_client_specs ++ [_]ArgSpec{
+    ArgSpec.requiredString('F', "remotedirname", "remote directory name"),
+    ArgSpec.requiredString('f', "localdirname", "local directory name"),
+};
+
+pub fn tool207Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool207_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -2165,6 +2175,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         204 => tool204Schema(),
         205 => tool205Schema(),
         206 => tool206Schema(),
+        207 => tool207Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2848,6 +2859,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Put a file on an SMB/CIFS share.",
             .example = "nz 206 --dst-ip 192.0.2.1 --share public --localfilename data.bin --remotefilename upload/data.bin",
             .usage = "nz 206|-|smb-put -i ip -s share -f local -F remote [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
+        },
+        207 => .{
+            .help = "Recursively get a directory from an SMB/CIFS share.",
+            .example = "nz 207 --dst-ip 192.0.2.1 --share public --remotedirname /pub --localdirname ./pub",
+            .usage = "nz 207|-|smb-get-dir -i ip -s share -F remote -f local [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

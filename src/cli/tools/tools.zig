@@ -486,6 +486,10 @@ pub const smb_put = @import("smb_put.zig");
 pub const runSmbPut = smb_put.runSmbPut;
 pub const runSmbPutWith = smb_put.runSmbPutWith;
 pub const SmbPutError = smb_put.SmbPutError;
+pub const smb_get_dir = @import("smb_get_dir.zig");
+pub const runSmbGetDir = smb_get_dir.runSmbGetDir;
+pub const runSmbGetDirWith = smb_get_dir.runSmbGetDirWith;
+pub const SmbGetDirError = smb_get_dir.SmbGetDirError;
 pub const IdentServerError = ident_server.IdentServerError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
@@ -632,4 +636,5 @@ test {
     _ = @import("smb_mv.zig");
     _ = @import("smb_get.zig");
     _ = @import("smb_put.zig");
+    _ = @import("smb_get_dir.zig");
 }
