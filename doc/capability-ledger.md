@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 99 |
-| 已登记未实现 | 106 |
+| 已实现 | 100 |
+| 已登记未实现 | 105 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **99 / 186（53.2%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **100 / 186（53.8%）** |
 
 ## 按族
 
@@ -29,7 +29,7 @@
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
-| traceroute | 10 | 8 | 2 | 0 |
+| traceroute | 10 | 9 | 1 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
@@ -165,6 +165,7 @@
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
 | 213 | `ip-list` | Display a list of IP addresses |
+| 214 | `trace-map` | Traceroute discovery: graph of network topology |
 | 216 | `beep` | Beep |
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |

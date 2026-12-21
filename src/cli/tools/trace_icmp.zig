@@ -96,8 +96,24 @@ pub const TraceMatch = struct {
     hop: IpAddress,
     /// 是否已到达最终目标。
     destination_reached: bool,
+    /// TCP/UDP 目标的端口状态；非端口探测为 null。
+    port_open: ?bool = null,
     /// 打印跳行前是否输出协议错误提示（工具 63 使用）。
     error_note: bool = false,
+};
+
+/// 一次 Traceroute 中记录的单跳结果。
+pub const TraceHopRecord = struct {
+    /// 本轮 TTL / hop limit。
+    ttl: u16,
+    /// 命中的跳地址。
+    hop: IpAddress,
+    /// 是否到达最终目标。
+    destination_reached: bool,
+    /// TCP/UDP 目标的端口状态；无端口语义为 null。
+    port_open: ?bool = null,
+    /// 达到 max-ttl 后补记的假终点。
+    is_fake: bool = false,
 };
 
 const NeverInterrupt = struct {
@@ -106,8 +122,10 @@ const NeverInterrupt = struct {
     }
 };
 
-const IcmpProbe = struct {
-    fn buildRequest(
+/// ICMP Echo Traceroute Probe 适配器。
+pub const IcmpProbe = struct {
+    /// 构造一次带指定 TTL 的 ICMP Echo Request。
+    pub fn buildRequest(
         _: *IcmpProbe,
         allocator: std.mem.Allocator,
         config: TraceConfig,
@@ -127,7 +145,8 @@ const IcmpProbe = struct {
         );
     }
 
-    fn matchesReply(
+    /// 判定嗅探帧是否为本轮 Echo 请求的 Time Exceeded 或 Echo Reply。
+    pub fn matchesReply(
         _: *const IcmpProbe,
         config: TraceConfig,
         id: u32,
@@ -387,6 +406,67 @@ pub fn runTraceLoopWithProbeInterruptible(
     interrupt: anytype,
     failure: ?*Fail,
 ) TraceIcmpError!void {
+    return runTraceLoopInternal(
+        Probe,
+        ctx,
+        options,
+        config,
+        probe,
+        sniff,
+        spoof,
+        random,
+        resolver,
+        null,
+        interrupt,
+        failure,
+    );
+}
+
+/// 执行逐跳循环并把每跳结果记录到调用方列表。
+pub fn runTraceLoopWithProbeRecorded(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    options: TraceLoopOptions,
+    config: TraceConfig,
+    probe: *Probe,
+    sniff: anytype,
+    spoof: anytype,
+    random: anytype,
+    resolver: anytype,
+    records: *std.ArrayList(TraceHopRecord),
+    failure: ?*Fail,
+) TraceIcmpError!void {
+    const never_interrupt = NeverInterrupt{};
+    return runTraceLoopInternal(
+        Probe,
+        ctx,
+        options,
+        config,
+        probe,
+        sniff,
+        spoof,
+        random,
+        resolver,
+        records,
+        &never_interrupt,
+        failure,
+    );
+}
+
+fn runTraceLoopInternal(
+    comptime Probe: type,
+    ctx: *RunCtx,
+    options: TraceLoopOptions,
+    config: TraceConfig,
+    probe: *Probe,
+    sniff: anytype,
+    spoof: anytype,
+    random: anytype,
+    resolver: anytype,
+    records: ?*std.ArrayList(TraceHopRecord),
+    interrupt: anytype,
+    failure: ?*Fail,
+) TraceIcmpError!void {
     if (!sameFamily(config.source, config.destination)) {
         setOperationFailure(failure, "source family");
         return TraceIcmpError.Encode;
@@ -478,6 +558,14 @@ pub fn runTraceLoopWithProbeInterruptible(
         }
 
         if (matched) |result| {
+            if (records) |record_list| {
+                record_list.append(ctx.allocator, .{
+                    .ttl = @intCast(ttl),
+                    .hop = result.hop,
+                    .destination_reached = result.destination_reached,
+                    .port_open = result.port_open,
+                }) catch return error.OutOfMemory;
+            }
             if (result.error_note) {
                 try printErrorNote(ctx, result.hop, failure);
             }
@@ -492,7 +580,21 @@ pub fn runTraceLoopWithProbeInterruptible(
             if (result.destination_reached) break;
         }
         ttl += 1;
-        if (ttl > options.max_ttl) break;
+        if (ttl > options.max_ttl) {
+            if (records) |record_list| {
+                const reached = record_list.items.len > 0 and
+                    record_list.items[record_list.items.len - 1].destination_reached;
+                if (!reached) {
+                    record_list.append(ctx.allocator, .{
+                        .ttl = @intCast(ttl),
+                        .hop = config.destination,
+                        .destination_reached = false,
+                        .is_fake = true,
+                    }) catch return error.OutOfMemory;
+                }
+            }
+            break;
+        }
     }
 }
 

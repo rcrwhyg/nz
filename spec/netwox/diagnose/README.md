@@ -44,5 +44,5 @@ CI 假通道，不对公网。偶数号为 EthIP spoof。
 `trace-ipproto`、64 `trace-ipproto-eth`、65 `scan-icmp`、66
 `scan-icmp-eth`、67 `scan-tcp`、68 `scan-tcp-eth`、69 `scan-udp`、70
 `scan-udp-eth`、71 `scan-arp`、72 `scan-arp-eth`、148 `ping-nsolic`、
-149 `ping-nsolic-eth`、150 `scan-nsolic`、151 `scan-nsolic-eth` 已实现；
-其余工具仍为 `draft`。
+149 `ping-nsolic-eth`、150 `scan-nsolic`、151 `scan-nsolic-eth`、214
+`trace-map` 已实现；其余工具仍为 `draft`。

@@ -102,10 +102,18 @@ pub const TcpProbe = struct {
         if (tcp.source_port != self.destination_port) return null;
         if (tcp.destination_port != self.source_port) return null;
         if (tcp.acknowledgement_number != id +% 1) return null;
-        if ((tcp.syn and tcp.ack) or (tcp.rst and tcp.ack)) {
+        if (tcp.syn and tcp.ack) {
             return .{
                 .hop = config.destination,
                 .destination_reached = true,
+                .port_open = true,
+            };
+        }
+        if (tcp.rst and tcp.ack) {
+            return .{
+                .hop = config.destination,
+                .destination_reached = true,
+                .port_open = false,
             };
         }
         return null;

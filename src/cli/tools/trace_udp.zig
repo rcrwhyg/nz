@@ -347,6 +347,7 @@ fn inspectPortUnreachableIp(
     return .{
         .hop = destination,
         .destination_reached = true,
+        .port_open = false,
     };
 }
 
