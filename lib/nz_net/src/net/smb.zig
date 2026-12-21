@@ -27,6 +27,7 @@ const command_transaction: u8 = 0x25;
 const command_transaction2: u8 = 0x32;
 const command_create_directory: u8 = 0x00;
 const command_delete_directory: u8 = 0x01;
+const command_delete_file: u8 = 0x06;
 const command_rename: u8 = 0x07;
 
 const flag_reply: u8 = 0x80;
@@ -52,6 +53,8 @@ const fileattr16_directory: u16 = 0x0010;
 const fileattr16_archive: u16 = 0x0020;
 const directory_search_attributes: u16 = fileattr16_directory |
     fileattr16_hidden | fileattr16_system | fileattr16_archive;
+const file_delete_attributes: u16 = fileattr16_hidden |
+    fileattr16_system | fileattr16_archive;
 const fileattr32_directory: u32 = 0x00000010;
 
 const security_mode_user_level: u8 = 0x01;
@@ -426,10 +429,11 @@ pub const Client = struct {
         transport: anytype,
         dirname: []const u8,
     ) Error!void {
-        return self.directoryCommand(
+        return self.pathCommand(
             io,
             transport,
             dirname,
+            null,
             command_create_directory,
             "netwox_smbcli_dir_create",
         );
@@ -442,12 +446,30 @@ pub const Client = struct {
         transport: anytype,
         dirname: []const u8,
     ) Error!void {
-        return self.directoryCommand(
+        return self.pathCommand(
             io,
             transport,
             dirname,
+            null,
             command_delete_directory,
             "netwox_smbcli_dir_delete",
+        );
+    }
+
+    /// 删除当前共享树中的文件。
+    pub fn deleteFile(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        filename: []const u8,
+    ) Error!void {
+        return self.pathCommand(
+            io,
+            transport,
+            filename,
+            file_delete_attributes,
+            command_delete_file,
+            "netwox_smbcli_file_delete",
         );
     }
 
@@ -511,18 +533,20 @@ pub const Client = struct {
         return entries.toOwnedSlice(allocator) catch return Error.OutOfMemory;
     }
 
-    fn directoryCommand(
+    fn pathCommand(
         self: *Client,
         io: std.Io,
         transport: anytype,
-        dirname: []const u8,
+        path: []const u8,
+        search_attributes: ?u16,
         command: u8,
         trace_name: []const u8,
     ) Error!void {
-        try self.tracePathPhase(trace_name, dirname);
+        try self.tracePathPhase(trace_name, path);
         const allocator = self.allocator;
         const unicode = (self.capabilities & capability_unicode) != 0;
-        const data_start = SMB_HEADER_LEN + 1 + 2;
+        const words_len: usize = if (search_attributes == null) 0 else 2;
+        const data_start = SMB_HEADER_LEN + 1 + words_len + 2;
 
         var data: std.ArrayList(u8) = .empty;
         defer data.deinit(allocator);
@@ -530,9 +554,15 @@ pub const Client = struct {
             allocator,
             &data,
             data_start,
-            dirname,
+            path,
             unicode,
         );
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        if (search_attributes) |attributes| {
+            try appendU16Le(&words, allocator, attributes);
+        }
 
         var request: std.ArrayList(u8) = .empty;
         defer request.deinit(allocator);
@@ -548,7 +578,7 @@ pub const Client = struct {
         try appendCommandBody(
             &request,
             allocator,
-            &.{},
+            words.items,
             data.items,
         );
         try self.writeFrame(transport, request.items);
@@ -3128,6 +3158,73 @@ test "smb_dir_ls_file_and_dir_lines" {
         u8,
         &.{ 2, 0 },
         find_next[65..67],
+    );
+}
+
+test "smb_file_delete" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_file,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.deleteFile(io, &fake, "todo.txt");
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
+    const request = fake.sent.items[3];
+    try std.testing.expectEqual(@as(usize, 60), request.len);
+    try std.testing.expectEqual(command_delete_file, request[8]);
+    try std.testing.expectEqual(@as(u8, 1), request[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x26, 0 },
+        request[37..39],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 19, 0 },
+        request[39..41],
+    );
+    try std.testing.expectEqual(smb_buffer_format_unicode, request[41]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            't', 0, 'o', 0, 'd', 0, 'o', 0, '.', 0,
+            't', 0, 'x', 0, 't', 0, 0,   0,
+        },
+        request[42..60],
     );
 }
 

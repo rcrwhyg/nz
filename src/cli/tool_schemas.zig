@@ -962,6 +962,15 @@ pub fn tool202Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool202_specs, null) catch unreachable;
 }
 
+/// 工具 203 参数表（对照 `000203.c` / `spec/netwox/smb/203.md`）。
+const tool203_specs = smb_share_client_specs ++ [_]ArgSpec{
+    ArgSpec.requiredString('f', "filename", "file name"),
+};
+
+pub fn tool203Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool203_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -2122,6 +2131,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         200 => tool200Schema(),
         201 => tool201Schema(),
         202 => tool202Schema(),
+        203 => tool203Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2785,6 +2795,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List the contents of a directory on an SMB/CIFS share.",
             .example = "nz 202 --dst-ip 192.0.2.1 --share public --dirname /",
             .usage = "nz 202|-|smb-ls -i ip -s share -f dirname [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
+        },
+        203 => .{
+            .help = "Delete a file on an SMB/CIFS share.",
+            .example = "nz 203 --dst-ip 192.0.2.1 --share public --filename todo.txt",
+            .usage = "nz 203|-|smb-rm -i ip -s share -f filename [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

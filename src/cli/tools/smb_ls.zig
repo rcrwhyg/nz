@@ -97,7 +97,7 @@ fn execute(
     };
     const entries = session.listDirectory(
         ctx.allocator,
-        options.dirname,
+        options.path,
     ) catch |session_error| {
         return smb_common.failSmb(
             session_error,

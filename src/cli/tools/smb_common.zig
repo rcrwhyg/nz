@@ -74,15 +74,15 @@ pub const Options = struct {
     netbios_name: []const u8,
 };
 
-/// 单目录路径类 SMB 工具参数。
+/// 单路径类 SMB 工具参数。
 pub const PathOptions = struct {
     /// SMB 客户共用字段。
     common: Options,
-    /// 远端目录名。
-    dirname: []const u8,
+    /// 远端路径（目录或文件）。
+    path: []const u8,
 };
 
-/// 单目录路径类工具解析结果。
+/// 单路径类工具解析结果。
 pub const PathParseOutcome = union(enum) {
     /// 请求帮助；值表示是否包含 Advanced。
     help: bool,
@@ -90,12 +90,14 @@ pub const PathParseOutcome = union(enum) {
     options: PathOptions,
 };
 
-/// 目录写操作类型。
+/// 单路径写操作类型。
 pub const PathOperation = enum {
     /// 创建远端目录。
     create_directory,
     /// 删除远端空目录。
     delete_directory,
+    /// 删除远端文件。
+    delete_file,
 };
 
 /// 同共享内双路径重命名工具参数。
@@ -202,7 +204,7 @@ pub fn parseOptions(
     };
 }
 
-/// 解析 share 模式和单个 `--dirname` 路径参数。
+/// 解析 share 模式和单个 `-f` 路径参数。
 pub fn parsePathOptions(
     ctx: *RunCtx,
     schema: *const nz_arg.ArgSchema,
@@ -220,7 +222,7 @@ pub fn parsePathOptions(
         .parsed => |*values| {
             return .{ .options = .{
                 .common = try parseOptions(values, true, failure),
-                .dirname = values.getString('f').?,
+                .path = values.getString('f').?,
             } };
         },
     }
@@ -343,7 +345,7 @@ pub fn buildConfig(
     };
 }
 
-/// 运行真实 TCP 上的单目录创建/删除工具。
+/// 运行真实 TCP 上的单路径创建/删除工具。
 pub fn runPathOperation(
     ctx: *RunCtx,
     options: PathOptions,
@@ -370,7 +372,7 @@ pub fn runPathOperation(
     );
 }
 
-/// 在注入的 SMB 会话上运行单目录创建/删除工具。
+/// 在注入的 SMB 会话上运行单路径创建/删除工具。
 pub fn runPathOperationWithSession(
     ctx: *RunCtx,
     options: PathOptions,
@@ -383,13 +385,15 @@ pub fn runPathOperationWithSession(
         return failSmb(session_error, failure, "SMB session");
     };
     const operation_result = switch (operation) {
-        .create_directory => session.createDirectory(options.dirname),
-        .delete_directory => session.deleteDirectory(options.dirname),
+        .create_directory => session.createDirectory(options.path),
+        .delete_directory => session.deleteDirectory(options.path),
+        .delete_file => session.deleteFile(options.path),
     };
     operation_result catch |session_error| {
         const subject: []const u8 = switch (operation) {
             .create_directory => "SMB directory creation",
             .delete_directory => "SMB directory deletion",
+            .delete_file => "SMB file deletion",
         };
         return failSmb(session_error, failure, subject);
     };
@@ -449,10 +453,38 @@ pub fn runDirectoryRenameWithSession(
     return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
 }
 
-/// 格式化 199/200 共用的单目录工具帮助。
+/// 格式化 199/200/202 共用的单目录工具帮助。
 pub fn formatPathHelp(
     allocator: std.mem.Allocator,
     tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--dirname       remote directory name (required)",
+        include_advanced,
+    );
+}
+
+/// 格式化单文件工具帮助（203 等）。
+pub fn formatFileHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--filename      remote file name (required)",
+        include_advanced,
+    );
+}
+
+fn formatSinglePathHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    path_option_line: []const u8,
     include_advanced: bool,
 ) ![]u8 {
     const meta = tool_schemas.textMetaForTool(tool_id).?;
@@ -462,7 +494,7 @@ pub fn formatPathHelp(
     try buf.writeAll("\n  -i|--dst-ip        server IP address (required)");
     try buf.writeAll("\n  -p|--dst-port      SMB port (advanced, default: 139)");
     try buf.writeAll("\n  -s|--share         share name (required)");
-    try buf.writeAll("\n  -f|--dirname       remote directory name (required)");
+    try buf.writeAll(path_option_line);
     try buf.writeAll("\n  -u|--user          username");
     try buf.writeAll("\n  -w|--password      password");
     try buf.writeAll(
@@ -592,6 +624,15 @@ pub const TcpSession = struct {
             allocator,
             dirname,
         );
+    }
+
+    /// 在当前共享树删除文件。
+    pub fn deleteFile(
+        self: *TcpSession,
+        filename: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.deleteFile(self.ctx.io, self.transport, filename);
     }
 
     /// 在当前共享树删除空目录。

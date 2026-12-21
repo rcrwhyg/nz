@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举；其余文件/目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除；其余文件/目录与服务端待续）
 
 ## 能力
 
@@ -19,8 +19,9 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 ## Zig 形状
 
 `net.smb.Client`（`begin` / `listShares` / `createDirectory` /
-`deleteDirectory` / `renameDirectory` / `listDirectory` / `end`）+
-`DirectoryEntry` + 后续 get/put/recursive_* + `SmbServer` 多客户端 serve。
+`deleteDirectory` / `renameDirectory` / `listDirectory` / `deleteFile` /
+`end`）+ `DirectoryEntry` + 后续 get/put/recursive_* + `SmbServer`
+多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -50,11 +51,15 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   parameter/data displacement 拼接、多页 `FIND_NEXT2`、搜索模式构造、
   `FIND_BOTH_DIRECTORY_INFO` 解析和 `.`/`..` 过滤；返回
   `DirectoryEntry` 数组。
+- `Client.deleteFile`（工具 203）：发送 `SMB_COM_DELETE`（`0x06`），
+  SearchAttributes 固定 `0x0026`（`HIDDEN | SYSTEM | ARCHIVE`），
+  复用单路径 ASCII/Unicode 编码与空成功响应校验；脚本回放覆盖路径
+  编码、属性字及收尾命令。
 
 ## 已知缺口
 
-- 除 199–202 创建、删除、重命名、列举目录外，其余文件/目录命令与
-  SMB 服务端（203–209、217）尚未接入。
+- 除 199–203 目录创建/删除/重命名/列举和文件删除外，其余文件/目录
+  命令与 SMB 服务端（204–209、217）尚未接入。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -74,6 +79,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_dir_delete`
 - [x] `smb_dir_rename`
 - [x] `smb_dir_ls_file_and_dir_lines`
+- [x] `smb_file_delete`
 - [ ] `smb_file_get_put_roundtrip`
 - [ ] `smb_dirrec_get_fake_tree`
 - [ ] `smb_server_allow_put_default_on`
