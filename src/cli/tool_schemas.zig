@@ -1510,6 +1510,16 @@ pub fn tool137Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool137_specs, null) catch unreachable;
 }
 
+/// 工具 211 参数表（对照 `000211.c` / `spec/netwox/http/211.md`）。
+const tool211_specs = [_]ArgSpec{
+    ArgSpec.requiredString('c', "conffile", "configuration file"),
+    ArgSpec.requiredString('f', "filename", "filename to convert"),
+};
+
+pub fn tool211Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool211_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -1812,6 +1822,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         134 => tool134Schema(),
         135 => tool135Schema(),
         137 => tool137Schema(),
+        211 => tool211Schema(),
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
@@ -2313,6 +2324,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Create a sample configuration file for tool 138.",
             .example = "nz 137 --conffile spider.conf",
             .usage = "nz 137|-|spider-conf-sample -f file",
+        },
+        211 => .{
+            .help = "Convert a local downloaded filename to its original URL.",
+            .example = "nz 211 --conffile spider.conf --filename files/02/f.html",
+            .usage = "nz 211|-|spider-file-to-url -c conffile -f filename",
         },
         186 => .{
             .help = "Sleep for a requested number of milliseconds.",

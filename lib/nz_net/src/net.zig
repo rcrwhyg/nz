@@ -43,6 +43,8 @@ pub const Reachability = conf.Reachability;
 pub const FakeLocalConfiguration = conf.FakeLocalConfiguration;
 pub const SystemLocalConfiguration = system_inventory.SystemLocalConfiguration;
 pub const SpiderConfig = spider.SpiderConfig;
+pub const localToUrl = spider.localToUrl;
+pub const urlToLocal = spider.urlToLocal;
 
 test {
     std.testing.refAllDecls(@This());

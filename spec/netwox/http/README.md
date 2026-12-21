@@ -29,4 +29,5 @@
 | [222.md](222.md) | 222 | `html-unlink-local` |
 
 状态：工具 133 `url-convert`、134 `html-urls`、135 `html-abs`、137
-`spider-conf-sample`、222 `html-unlink-local` 已实现；其余工具仍为 `draft`。
+`spider-conf-sample`、211 `spider-file-to-url`、222 `html-unlink-local`
+已实现；其余工具仍为 `draft`。

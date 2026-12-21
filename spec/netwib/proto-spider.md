@@ -2,7 +2,7 @@
 
 - 模块：net / webspider
 - 对照：`modules/webspider/`；工具 137–139、210–212
-- 状态：partial（webspidercf 样例写出已实现并由工具 137 接入；配置读取、路径映射与 spider 流水线待续）
+- 状态：partial（webspidercf 读写与 urllist 双向映射已实现并由工具 137/211 接入；212 与 spider 流水线待续）
 
 ## 能力
 
@@ -29,7 +29,7 @@ registry **backspace**：138、139、210（工具 0）。
 - [x] `spider_cf_write_sample`
 - [ ] `spider_139_full_recursive_fake`
 - [ ] `spider_210_rejects_outside_dir`
-- [ ] `spider_url_local_roundtrip`
+- [x] `spider_url_local_roundtrip`
 - [ ] `registry_backspace_138_139_210`
 
 ## 覆盖率

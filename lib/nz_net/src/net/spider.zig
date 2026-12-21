@@ -4,14 +4,323 @@
 //! 样例配置逐字包含帮助头、基础变量、ACL 示例块与 MIME 映射表。
 
 const std = @import("std");
+const err = @import("../err.zig");
 
 /// spider 配置。
 pub const SpiderConfig = struct {
+    /// 本地镜像根目录；默认 `./spider`。
+    localrootdir: []u8,
+
+    /// 构造缺省配置。
+    pub fn initDefault(allocator: std.mem.Allocator) error{OutOfMemory}!SpiderConfig {
+        return .{ .localrootdir = try allocator.dupe(u8, "./spider") };
+    }
+
+    /// 解析 conffile 文本；`localrootdir` 会按 netwib path_canon 规则折叠。
+    pub fn parse(
+        allocator: std.mem.Allocator,
+        input: []const u8,
+    ) err.Error!SpiderConfig {
+        var config = try initDefault(allocator);
+        errdefer config.deinit(allocator);
+
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+
+        var in_acl = false;
+        var in_mimetypes = false;
+        var lines = LineIterator{ .input = input };
+        while (lines.next()) |line| {
+            if (isConfigCommentOrEmpty(line)) continue;
+            const equals = std.mem.indexOfScalar(u8, line, '=') orelse
+                return err.Error.InvalidParameter;
+            const variable = try decodeConfigToken(arena, line[0..equals], true);
+            const value = try decodeConfigToken(arena, line[equals + 1 ..], false);
+
+            if (std.mem.eql(u8, variable, "acl")) {
+                in_acl = !in_acl;
+                continue;
+            }
+            if (std.mem.eql(u8, variable, "mimetypes")) {
+                in_mimetypes = !in_mimetypes;
+                continue;
+            }
+            if (in_acl or in_mimetypes) continue;
+
+            if (std.mem.eql(u8, variable, "localrootdir")) {
+                const canonical = try canonicalizeRootDir(arena, value);
+                const owned = try allocator.dupe(u8, canonical);
+                allocator.free(config.localrootdir);
+                config.localrootdir = owned;
+            } else if (isIntegerConfigVariable(variable)) {
+                _ = try parseConfigU32(value);
+            } else if (isStringConfigVariable(variable)) {
+                continue;
+            } else {
+                return err.Error.InvalidParameter;
+            }
+        }
+        return config;
+    }
+
+    /// 释放配置拥有的内存。
+    pub fn deinit(self: *SpiderConfig, allocator: std.mem.Allocator) void {
+        allocator.free(self.localrootdir);
+        self.* = undefined;
+    }
+
+    /// 返回本地根目录下的 `urllist.txt` 路径；调用方负责释放。
+    pub fn urllistPath(
+        self: *const SpiderConfig,
+        allocator: std.mem.Allocator,
+    ) error{OutOfMemory}![]u8 {
+        return std.fs.path.join(allocator, &.{ self.localrootdir, "urllist.txt" });
+    }
+
     /// 生成工具 138 使用的样例配置文本；调用方负责释放返回值。
     pub fn writeSample(allocator: std.mem.Allocator) error{OutOfMemory}![]u8 {
         return allocator.dupe(u8, sample_text);
     }
 };
+
+/// 在 `urllist.txt` 文本中按本地相对文件名查找原始 URL。
+///
+/// 返回的切片借用 `urllist`。每行必须包含一个 TAB 分隔符；无匹配返回
+/// `null`，格式错误返回 `InvalidParameter`。
+pub fn localToUrl(
+    urllist: []const u8,
+    local_filename: []const u8,
+) err.Error!?[]const u8 {
+    return lookupUrlList(urllist, local_filename, false);
+}
+
+/// 在 `urllist.txt` 文本中按原始 URL 查找本地相对文件名。
+pub fn urlToLocal(
+    urllist: []const u8,
+    url: []const u8,
+) err.Error!?[]const u8 {
+    return lookupUrlList(urllist, url, true);
+}
+
+fn lookupUrlList(
+    urllist: []const u8,
+    searched: []const u8,
+    search_first: bool,
+) err.Error!?[]const u8 {
+    var lines = LineIterator{ .input = urllist };
+    while (lines.next()) |line| {
+        const tab = std.mem.indexOfScalar(u8, line, '\t') orelse
+            return err.Error.InvalidParameter;
+        const field1 = line[0..tab];
+        const field2 = line[tab + 1 ..];
+        if (std.mem.eql(u8, searched, if (search_first) field1 else field2)) {
+            return if (search_first) field2 else field1;
+        }
+    }
+    return null;
+}
+
+const LineIterator = struct {
+    input: []const u8,
+    cursor: usize = 0,
+
+    fn next(self: *LineIterator) ?[]const u8 {
+        if (self.cursor >= self.input.len) return null;
+        const start = self.cursor;
+        var index = start;
+        while (index < self.input.len and
+            self.input[index] != '\n' and
+            self.input[index] != '\r') : (index += 1)
+        {}
+        const line = self.input[start..index];
+        if (index < self.input.len) {
+            if (self.input[index] == '\r' and
+                index + 1 < self.input.len and
+                self.input[index + 1] == '\n')
+            {
+                self.cursor = index + 2;
+            } else {
+                self.cursor = index + 1;
+            }
+        } else {
+            self.cursor = self.input.len;
+        }
+        return line;
+    }
+};
+
+fn isConfigCommentOrEmpty(line: []const u8) bool {
+    var index: usize = 0;
+    while (index < line.len and (line[index] == ' ' or line[index] == '\t')) : (index += 1) {}
+    return index == line.len or line[index] == '#';
+}
+
+fn decodeConfigToken(
+    allocator: std.mem.Allocator,
+    raw: []const u8,
+    require_end: bool,
+) err.Error![]const u8 {
+    var index: usize = 0;
+    while (index < raw.len and (raw[index] == ' ' or raw[index] == '\t')) : (index += 1) {}
+    if (index == raw.len) return err.Error.InvalidParameter;
+
+    if (raw[index] == '"') {
+        index += 1;
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        var closed = false;
+        while (index < raw.len) {
+            const byte = raw[index];
+            index += 1;
+            if (byte == '"') {
+                closed = true;
+                break;
+            }
+            if (byte != '\\') {
+                try out.append(allocator, byte);
+                continue;
+            }
+            if (index >= raw.len) return err.Error.InvalidParameter;
+            const escaped = raw[index];
+            index += 1;
+            switch (escaped) {
+                'a' => try out.append(allocator, 0x07),
+                'b' => try out.append(allocator, 0x08),
+                't' => try out.append(allocator, '\t'),
+                'n' => try out.append(allocator, '\n'),
+                'r' => try out.append(allocator, '\r'),
+                'x' => {
+                    if (raw.len - index < 2) return err.Error.InvalidParameter;
+                    const high = hexNibble(raw[index]) orelse
+                        return err.Error.InvalidParameter;
+                    const low = hexNibble(raw[index + 1]) orelse
+                        return err.Error.InvalidParameter;
+                    try out.append(allocator, (high << 4) | low);
+                    index += 2;
+                },
+                else => try out.append(allocator, escaped),
+            }
+        }
+        if (!closed) return err.Error.InvalidParameter;
+        while (index < raw.len and (raw[index] == ' ' or raw[index] == '\t')) : (index += 1) {}
+        if (require_end and index != raw.len) return err.Error.InvalidParameter;
+        return out.toOwnedSlice(allocator);
+    }
+
+    const start = index;
+    while (index < raw.len and raw[index] != ' ' and raw[index] != '\t') : (index += 1) {}
+    const token = raw[start..index];
+    while (index < raw.len and (raw[index] == ' ' or raw[index] == '\t')) : (index += 1) {}
+    if (require_end and index != raw.len) return err.Error.InvalidParameter;
+    return allocator.dupe(u8, token);
+}
+
+fn hexNibble(byte: u8) ?u8 {
+    return switch (byte) {
+        '0'...'9' => byte - '0',
+        'a'...'f' => byte - 'a' + 10,
+        'A'...'F' => byte - 'A' + 10,
+        else => null,
+    };
+}
+
+fn parseConfigU32(value: []const u8) err.Error!u32 {
+    var index: usize = 0;
+    if (index < value.len and value[index] == '+') index += 1;
+    if (index == value.len) return err.Error.InvalidParameter;
+    var parsed: u64 = 0;
+    while (index < value.len) : (index += 1) {
+        const byte = value[index];
+        if (byte < '0' or byte > '9') return err.Error.InvalidParameter;
+        parsed = parsed * 10 + (byte - '0');
+        if (parsed > std.math.maxInt(u32)) return err.Error.InvalidParameter;
+    }
+    return @intCast(parsed);
+}
+
+fn isIntegerConfigVariable(variable: []const u8) bool {
+    const names = [_][]const u8{
+        "proxyport",
+        "maxrecursion",
+        "maxthreads",
+        "millisleep",
+        "getimage",
+        "getmultimedia",
+        "getcode",
+        "linkconversion",
+        "loglevel",
+        "ftppassive",
+        "timeoutms",
+        "mimetypeswarn",
+    };
+    for (names) |name| {
+        if (std.mem.eql(u8, variable, name)) return true;
+    }
+    return false;
+}
+
+fn isStringConfigVariable(variable: []const u8) bool {
+    const names = [_][]const u8{
+        "urltodownload",
+        "proxyhost",
+        "proxyuser",
+        "proxypass",
+        "useragent",
+        "deletedextensions",
+    };
+    for (names) |name| {
+        if (std.mem.eql(u8, variable, name)) return true;
+    }
+    return false;
+}
+
+fn canonicalizeRootDir(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error![]const u8 {
+    if (input.len == 0) return err.Error.InvalidParameter;
+    const absolute = isPathSeparator(input[0]);
+    var segments: std.ArrayList([]const u8) = .empty;
+    defer segments.deinit(allocator);
+
+    var cursor: usize = 0;
+    while (cursor < input.len) {
+        while (cursor < input.len and isPathSeparator(input[cursor])) : (cursor += 1) {}
+        if (cursor == input.len) break;
+        const start = cursor;
+        while (cursor < input.len and !isPathSeparator(input[cursor])) : (cursor += 1) {}
+        const segment = input[start..cursor];
+        if (std.mem.eql(u8, segment, ".")) continue;
+        if (std.mem.eql(u8, segment, "..")) {
+            if (segments.items.len > 0 and
+                !std.mem.eql(u8, segments.items[segments.items.len - 1], ".."))
+            {
+                _ = segments.pop();
+            } else if (absolute) {
+                return err.Error.InvalidParameter;
+            } else {
+                try segments.append(allocator, segment);
+            }
+            continue;
+        }
+        try segments.append(allocator, segment);
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    if (absolute) try out.append(allocator, '/');
+    for (segments.items, 0..) |segment, index| {
+        if (index > 0) try out.append(allocator, '/');
+        try out.appendSlice(allocator, segment);
+    }
+    if (!absolute and segments.items.len == 0) try out.append(allocator, '.');
+    return out.toOwnedSlice(allocator);
+}
+
+fn isPathSeparator(byte: u8) bool {
+    return byte == '/' or byte == '\\';
+}
 
 const sample_text =
     \\#The format of this file is :
@@ -234,4 +543,69 @@ test "spider_cf_write_sample" {
         sample,
         "deletedextensions = \"asp,cgi,php,php3,phtml\"\n\n",
     ));
+
+    var config = try SpiderConfig.parse(allocator, sample);
+    defer config.deinit(allocator);
+    try std.testing.expectEqualStrings("mydir", config.localrootdir);
+}
+
+test "spider_config_parse_defaults_comments_and_quoted_values" {
+    const allocator = std.testing.allocator;
+
+    var default_config = try SpiderConfig.parse(
+        allocator,
+        "# comment only\n\n   # indented comment\n",
+    );
+    defer default_config.deinit(allocator);
+    try std.testing.expectEqualStrings("./spider", default_config.localrootdir);
+
+    var config = try SpiderConfig.parse(
+        allocator,
+        "  localrootdir = \".\\x2froot\\x2f\"  \r\n" ++
+            "maxthreads = +5\r" ++
+            "useragent = \"a\\tb\"\n" ++
+            "mimetypes = \"begin\"\n" ++
+            "  text/plain = \"txt\"\n" ++
+            "mimetypes = \"end\"\n",
+    );
+    defer config.deinit(allocator);
+    try std.testing.expectEqualStrings("root", config.localrootdir);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        SpiderConfig.parse(allocator, "unknown = \"value\"\n"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        SpiderConfig.parse(allocator, "maxthreads = \"not-a-number\"\n"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        SpiderConfig.parse(allocator, "localrootdir = \"\"\n"),
+    );
+}
+
+// spec `spider_url_local_roundtrip`
+test "spider_url_local_roundtrip" {
+    const urllist =
+        "http://s/f.php\tfiles/02/f.html\r\n" ++
+        "http://s/x.html\tfiles/03/x.html\r" ++
+        "http://s/last\tfiles/04/last.html";
+
+    try std.testing.expectEqualStrings(
+        "http://s/f.php",
+        (try localToUrl(urllist, "files/02/f.html")).?,
+    );
+    try std.testing.expectEqualStrings(
+        "files/04/last.html",
+        (try urlToLocal(urllist, "http://s/last")).?,
+    );
+    try std.testing.expectEqual(
+        @as(?[]const u8, null),
+        try localToUrl(urllist, "files/missing"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        localToUrl("malformed-line\n", "anything"),
+    );
 }

@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 107 |
-| 已登记未实现 | 98 |
+| 已实现 | 108 |
+| 已登记未实现 | 97 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **107 / 186（57.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **108 / 186（58.1%）** |
 
 ## 按族
 
@@ -32,7 +32,7 @@
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 0 | 7 | 0 |
-| client-tcp-http-spider | 6 | 1 | 5 | 0 |
+| client-tcp-http-spider | 6 | 2 | 4 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
@@ -169,6 +169,7 @@
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
+| 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
 | 213 | `ip-list` | Display a list of IP addresses |
 | 214 | `trace-map` | Traceroute discovery: graph of network topology |
 | 215 | `trace-map-eth` | Traceroute discovery (EthIp spoof) |
