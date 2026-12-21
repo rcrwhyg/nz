@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表；文件/目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、创建目录；其余文件/目录与服务端待续）
 
 ## 能力
 
@@ -18,8 +18,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 ## Zig 形状
 
-`net.smb.Client`（`begin` / `listShares` / `end`）+ 后续 share/ls/get/put/
-recursive_* + `SmbServer` 多客户端 serve。
+`net.smb.Client`（`begin` / `listShares` / `createDirectory` / `end`）+
+后续 ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -36,10 +36,15 @@ recursive_* + `SmbServer` 多客户端 serve。
   拼接，TreeDisconnect 与 LogoffAndX 收尾。
 - `FakeTcpClient` 脚本回放覆盖 7 个请求命令、2 个共享解析及分片
   Transaction 响应拼接；本机不访问外部 SMB 主机。
+- `Client.createDirectory`（工具 199）：发送
+  `SMB_COM_CREATE_DIRECTORY`，支持 ASCII `0x04` 与协商 Unicode
+  `0x05` 路径编码、`/`→`\` 转换、空成功响应校验和 `CommandFailed`
+  错误映射；脚本回放覆盖共享树创建目录及收尾命令。
 
 ## 已知缺口
 
-- 文件/目录命令与 SMB 服务端（199–209、217）尚未接入。
+- 除 199 创建目录外，其余文件/目录命令与 SMB 服务端（200–209、217）
+  尚未接入。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -55,6 +60,7 @@ recursive_* + `SmbServer` 多客户端 serve。
 
 - [x] `smb_client_authversion_default_2`
 - [x] `smb_ipc_lists_shares`
+- [x] `smb_dir_create`
 - [ ] `smb_dir_ls_file_and_dir_lines`
 - [ ] `smb_file_get_put_roundtrip`
 - [ ] `smb_dirrec_get_fake_tree`

@@ -454,6 +454,10 @@ pub const runIdentServerWith = ident_server.runIdentServerWith;
 pub const runSmbShares = @import("smb_shares.zig").runSmbShares;
 pub const runSmbSharesWith = @import("smb_shares.zig").runSmbSharesWith;
 pub const SmbSharesError = @import("smb_shares.zig").SmbSharesError;
+pub const smb_mkdir = @import("smb_mkdir.zig");
+pub const runSmbMkdir = smb_mkdir.runSmbMkdir;
+pub const runSmbMkdirWith = smb_mkdir.runSmbMkdirWith;
+pub const SmbMkdirError = smb_mkdir.SmbMkdirError;
 pub const IdentServerError = ident_server.IdentServerError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
@@ -590,5 +594,7 @@ test {
     _ = @import("ident_query.zig");
     _ = @import("ident_probe.zig");
     _ = @import("ident_server.zig");
+    _ = @import("smb_common.zig");
     _ = @import("smb_shares.zig");
+    _ = @import("smb_mkdir.zig");
 }

@@ -24,6 +24,7 @@ const command_logoff_andx: u8 = 0x74;
 const command_tree_connect_andx: u8 = 0x75;
 const command_tree_disconnect: u8 = 0x71;
 const command_transaction: u8 = 0x25;
+const command_create_directory: u8 = 0x00;
 
 const flag_reply: u8 = 0x80;
 const flag_case_insensitive_paths: u8 = 0x08;
@@ -47,6 +48,8 @@ const security_mode_user_level: u8 = 0x01;
 const transaction_name_pip_elanman = "\\PIPE\\LANMAN";
 const transport_name_ipc = "IPC";
 const negotiate_dialect = "NT LM 0.12";
+const smb_buffer_format_ascii: u8 = 0x04;
+const smb_buffer_format_unicode: u8 = 0x05;
 
 /// SMB 客户端认证版本。
 pub const AuthVersion = enum(u8) {
@@ -68,6 +71,8 @@ pub const Error = error{
     Protocol,
     /// 会话建立或树连接认证失败。
     Authentication,
+    /// 对端接受会话但命令返回非零状态。
+    CommandFailed,
     /// 等待响应超时。
     Timeout,
     /// 底层 TCP 通道失败。
@@ -318,6 +323,56 @@ pub const Client = struct {
         }
 
         return parseNetShareEnum(allocator, para.items, data.items);
+    }
+
+    /// 在当前共享树中创建目录。
+    pub fn createDirectory(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        dirname: []const u8,
+    ) Error!void {
+        try self.tracePathPhase("netwox_smbcli_dir_create", dirname);
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        const data_start = SMB_HEADER_LEN + 1 + 2;
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        try appendSmbPathData(
+            allocator,
+            &data,
+            data_start,
+            dirname,
+            unicode,
+        );
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_create_directory,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            &.{},
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_create_directory, false);
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != 0 or reply.data.len != 0) {
+            return Error.Protocol;
+        }
     }
 
     fn sessionInit(self: *Client, io: std.Io, transport: anytype) Error!void {
@@ -923,6 +978,18 @@ pub const Client = struct {
         }
     }
 
+    fn tracePathPhase(
+        self: *Client,
+        name: []const u8,
+        path: []const u8,
+    ) Error!void {
+        if (!self.config.verbose) return;
+        if (self.config.trace) |writer| {
+            writer.print("Function {s} of {s}\n", .{ name, path }) catch
+                return Error.Channel;
+        }
+    }
+
     fn tracePacket(
         self: *Client,
         direction: []const u8,
@@ -1079,6 +1146,37 @@ fn appendSmbString(
                 std.ascii.toUpper(byte)
             else
                 byte;
+            out.append(allocator, value) catch return Error.OutOfMemory;
+        }
+        out.append(allocator, 0) catch return Error.OutOfMemory;
+    }
+}
+
+fn appendSmbPathData(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    data_start_offset: usize,
+    path: []const u8,
+    unicode: bool,
+) Error!void {
+    if (unicode) {
+        out.append(allocator, smb_buffer_format_unicode) catch
+            return Error.OutOfMemory;
+        const string_offset = data_start_offset + out.items.len;
+        if ((string_offset % 2) != 0) {
+            out.append(allocator, 0) catch return Error.OutOfMemory;
+        }
+        for (path) |byte| {
+            const value = if (byte == '/') '\\' else byte;
+            out.append(allocator, value) catch return Error.OutOfMemory;
+            out.append(allocator, 0) catch return Error.OutOfMemory;
+        }
+        out.appendNTimes(allocator, 0, 2) catch return Error.OutOfMemory;
+    } else {
+        out.append(allocator, smb_buffer_format_ascii) catch
+            return Error.OutOfMemory;
+        for (path) |byte| {
+            const value = if (byte == '/') '\\' else byte;
             out.append(allocator, value) catch return Error.OutOfMemory;
         }
         out.append(allocator, 0) catch return Error.OutOfMemory;
@@ -1831,6 +1929,23 @@ fn appendTestTransactionChunk(
     );
 }
 
+fn appendTestCreateDirectoryResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_create_directory,
+        0x0042,
+        process_id,
+        0x1234,
+        &.{},
+        &.{},
+    );
+}
+
 fn appendTestDisconnectAndLogoff(
     stream: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
@@ -2012,6 +2127,60 @@ test "smb_ipc_lists_shares_multiresponse" {
     try std.testing.expectEqualStrings("ONE", shares[0].name);
     try std.testing.expectEqualStrings("hello", shares[0].comment);
     try std.testing.expectEqual(@as(u16, 0), shares[0].share_type);
+}
+
+test "smb_dir_create" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestCreateDirectoryResponse(&responses, allocator, 0x1234);
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.createDirectory(io, &fake, "new/dir");
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
+    const request = fake.sent.items[3];
+    try std.testing.expectEqual(@as(usize, 56), request.len);
+    try std.testing.expectEqual(command_create_directory, request[8]);
+    try std.testing.expectEqual(@as(u8, 0), request[36]);
+    try std.testing.expectEqual(@as(u8, 17), request[37]);
+    try std.testing.expectEqual(@as(u8, 0), request[38]);
+    try std.testing.expectEqual(smb_buffer_format_unicode, request[39]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            'n', 0, 'e', 0, 'w', 0, '\\', 0,
+            'd', 0, 'i', 0, 'r', 0, 0,    0,
+        },
+        request[40..56],
+    );
 }
 
 fn absoluteSlice(
