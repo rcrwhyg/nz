@@ -285,10 +285,35 @@ pub const IpAddress = union(enum) {
 
     /// 文本（分配返回；IPv6 用 RFC 5952 压缩形态）。
     pub fn textAlloc(self: IpAddress, allocator: std.mem.Allocator) ![]u8 {
-        return switch (self) {
-            .v4 => |address| address.textAlloc(allocator),
-            .v6 => |address| address.textAlloc(allocator),
-        };
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        try self.writeText(allocator, &out);
+        return out.toOwnedSlice(allocator);
+    }
+
+    /// 追加 IP 文本；IPv6 使用 RFC 5952 压缩形态。
+    pub fn writeText(
+        self: IpAddress,
+        allocator: std.mem.Allocator,
+        out: *std.ArrayList(u8),
+    ) !void {
+        switch (self) {
+            .v4 => |address| {
+                var buffer: [15]u8 = undefined;
+                const text = std.fmt.bufPrint(
+                    &buffer,
+                    "{d}.{d}.{d}.{d}",
+                    .{
+                        address.octets[0],
+                        address.octets[1],
+                        address.octets[2],
+                        address.octets[3],
+                    },
+                ) catch unreachable;
+                try out.appendSlice(allocator, text);
+            },
+            .v6 => |address| try address.writeText(allocator, out),
+        }
     }
 
     /// 是否 IPv4。

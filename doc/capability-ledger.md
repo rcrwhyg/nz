@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 119 |
-| 已登记未实现 | 86 |
+| 已实现 | 120 |
+| 已登记未实现 | 85 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **119 / 186（64.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **120 / 186（64.5%）** |
 
 ## 按族
 
@@ -63,7 +63,7 @@
 | server-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-smtp | 1 | 0 | 1 | 0 |
-| server-tcp-ident | 1 | 0 | 1 | 0 |
+| server-tcp-ident | 1 | 1 | 0 | 0 |
 | server-tcp-smb | 1 | 0 | 1 | 0 |
 
 ## 已实现工具
@@ -177,6 +177,7 @@
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
 | 193 | `ident-query` | IDENT client requesting info about an open session |
 | 194 | `ident-probe` | IDENT client creating a session and requesting its info |
+| 195 | `ident-server` | IDENT server |
 | 196 | `whois` | WHOIS client |
 | 197 | `whois-guess` | WHOIS client guessing server |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |

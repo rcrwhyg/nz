@@ -2,7 +2,7 @@
 
 - 模块：net / sock
 - 对照：`netwib-doc_html/` socket 段 + `net/sock*.h`；netwox `modules/sock.c`
-- 状态：partial（首期：UDP 客户端、UDP 服务端/多客户与 TCP 客户端远端连接 + 假通道 + 初始化路径分类；TCP 服务端、VIRT、本地绑定与 IP 选项注入待续）
+- 状态：partial（首期：UDP 客户端/服务端、TCP 客户端远端连接、TCP 监听服务端与对应假通道；VIRT、TCP 客户端本地绑定与 IP 选项注入待续）
 
 ## 能力
 
@@ -44,8 +44,13 @@
   `read(buffer, ?u32)` 的 TCP 通道上提供文本行读取，识别 LF、CRLF 与裸
   CR，跨分片保留未消费数据并在 EOF 时交付非空尾行；每次 `readLine` 的
   多个底层读取共享同一 deadline。
-- 当前 VIRT、TCP 客户端本地绑定、IPv4/IPv6 选项注入与 TCP 服务端显式
-  返回 `NotImplemented` 或保持后续切片，不静默降级。
+- 新增 `TcpServer`：基于 `std.Io.net.IpAddress.listen` 监听 IPv4/IPv6
+  TCP，`accept` 返回带真实对端地址与本地端口的 `TcpClient`，`localPort`
+  返回系统绑定端口，`close` 幂等；`FakeTcpServer` 按脚本交付
+  `FakeTcpConnection` 并在脚本耗尽时返回 `DataEnded`。
+- 当前 VIRT、TCP 客户端本地绑定与 IPv4/IPv6 选项注入显式返回
+  `NotImplemented` 或保持后续切片，不静默降级。TCP 多客户服务端首期按
+  顺序接受/处理连接，每连接线程化待后续切片。
 - 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
   仍只依赖假通道，不对公网、不依赖 root。
 
@@ -68,6 +73,9 @@
 - [x] `sock_tcp_line_reader_handles_lf_crlf_bare_cr_and_fragments`：跨分片文本行与三种行结束符
 - [x] `sock_tcp_line_reader_strips_trailing_cr_at_eof`：EOF 非空尾行清洗
 - [x] `sock_tcp_line_reader_timeout_zero_expires_immediately`：零超时立即到期与已缓冲完整行
+- [x] `sock_tcp_server_rejects_virt_options_and_wrong_type`：监听首期未实现路径与错误类型显式失败
+- [x] `sock_tcp_server_loopback_accept_roundtrip`：真实回环监听、接受、对端/本地端口与双向收发
+- [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
 - [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
 - [ ] `sock_src_port_zero_system`：REAL 客户 `--src-port 0` 由假后端分配
@@ -75,9 +83,9 @@
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 OS 套接字在 CI 可能测不到，仅假后端计入覆盖；
-TCP 本地绑定、TCP 服务端、VIRT 与 IP 选项尚待后续切片，Windows TCP
-读取超时也待迁移到 `std.Io` 可移植等待接口。
+库代码目标 ≥ 95%。缺口：特权网络路径在 CI 不计入覆盖；TCP 客户端本地
+绑定、每客户端线程化、VIRT 与 IP 选项尚待后续切片，Windows TCP 读取
+超时也待迁移到 `std.Io` 可移植等待接口。
 
 ## 依赖
 

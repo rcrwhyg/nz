@@ -434,6 +434,7 @@ pub const TcpClient = struct {
     io: std.Io,
     stream: std.Io.net.Stream,
     info: SockInfo,
+    local_port: u16,
     closed: bool = false,
 
     /// 打开 TCP 客户端；当前仅支持非虚拟远端连接，未支持本地绑定与
@@ -459,6 +460,7 @@ pub const TcpClient = struct {
             .io = io,
             .stream = stream,
             .info = info,
+            .local_port = stream.socket.address.getPort(),
         };
     }
 
@@ -506,7 +508,17 @@ pub const TcpClient = struct {
 
     /// 系统实际绑定的本地端口（便于 IDENT 探测查询会话端点）。
     pub fn localPort(self: *const TcpClient) u16 {
-        return self.stream.socket.address.getPort();
+        return self.local_port;
+    }
+
+    /// 目标或已接受对端的 IP；缺少对端地址时为 null。
+    pub fn remoteIp(self: *const TcpClient) ?IpAddress {
+        return self.info.remote_ip;
+    }
+
+    /// 目标或已接受对端的端口。
+    pub fn remotePort(self: *const TcpClient) u16 {
+        return self.info.remote_port;
     }
 
     /// 关闭连接；重复调用安全。
@@ -520,6 +532,81 @@ pub const TcpClient = struct {
 /// 打开 TCP 客户端（库入口别名）。
 pub fn openTcpClient(io: std.Io, info: SockInfo) err.Error!TcpClient {
     return TcpClient.open(io, info);
+}
+
+/// 系统 TCP 服务端/多客户监听通道。
+pub const TcpServer = struct {
+    io: std.Io,
+    listener: std.Io.net.Server,
+    info: SockInfo,
+    closed: bool = false,
+
+    /// 打开 TCP 监听；当前支持非虚拟 REAL/REALEASY 路径。
+    pub fn open(io: std.Io, info: SockInfo) err.Error!TcpServer {
+        if (info.socket_type != .tcp_server and
+            info.socket_type != .tcp_mulser)
+        {
+            return err.Error.InvalidParameter;
+        }
+        if (info.init_mode == .virt) return err.Error.NotImplemented;
+        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
+            return err.Error.NotImplemented;
+        }
+
+        const local_ip: IpAddress = info.local_ip orelse switch (info.address_family) {
+            .ip4 => IpAddress{ .v4 = Ipv4Address.unspecified() },
+            .ip6 => IpAddress{ .v6 = Ipv6Address.zero() },
+        };
+        const listen_address = toStdAddress(local_ip, info.local_port);
+        const listener = listen_address.listen(io, .{
+            .kernel_backlog = 16,
+            .reuse_address = true,
+            .mode = .stream,
+            .protocol = .tcp,
+        }) catch |listen_error| return mapListenError(listen_error);
+        return .{
+            .io = io,
+            .listener = listener,
+            .info = info,
+        };
+    }
+
+    /// 阻塞等待一个客户端并返回已连接通道。
+    pub fn accept(self: *TcpServer) err.Error!TcpClient {
+        if (self.closed) return err.Error.InvalidParameter;
+        const stream = self.listener.accept(self.io) catch |accept_error|
+            return mapAcceptError(accept_error);
+        const remote_address = stream.socket.address;
+        const remote_ip = fromStdAddress(remote_address);
+        return .{
+            .io = self.io,
+            .stream = stream,
+            .info = .{
+                .socket_type = .tcp_client,
+                .init_mode = .real_easy,
+                .remote_ip = remote_ip,
+                .remote_port = remote_address.getPort(),
+            },
+            .local_port = self.localPort(),
+        };
+    }
+
+    /// 系统实际监听的本地端口。
+    pub fn localPort(self: *const TcpServer) u16 {
+        return self.listener.socket.address.getPort();
+    }
+
+    /// 关闭监听；重复调用安全。
+    pub fn close(self: *TcpServer) void {
+        if (self.closed) return;
+        self.listener.deinit(self.io);
+        self.closed = true;
+    }
+};
+
+/// 打开 TCP 服务端/多客户监听（库入口别名）。
+pub fn openTcpServer(io: std.Io, info: SockInfo) err.Error!TcpServer {
+    return TcpServer.open(io, info);
 }
 
 /// 按对照 `netwox_sockinfo_init_arg` 选择客户端初始化路径。
@@ -738,6 +825,7 @@ pub const FakeTcpClient = struct {
     pending: []const u8 = &.{},
     event_index: usize = 0,
     local_port: u16 = 0,
+    peer_ip: ?IpAddress = null,
     closed: bool = false,
 
     /// 构造假客户端；事件切片由调用方持有。
@@ -797,8 +885,73 @@ pub const FakeTcpClient = struct {
         return self.local_port;
     }
 
+    /// 返回测试预置的对端 IP。
+    pub fn remoteIp(self: *const FakeTcpClient) ?IpAddress {
+        return self.peer_ip;
+    }
+
     /// 标记关闭。
     pub fn close(self: *FakeTcpClient) void {
+        self.closed = true;
+    }
+};
+
+/// 假 TCP 服务端接受的连接值；委托到预置假客户端。
+pub const FakeTcpConnection = struct {
+    state: *FakeTcpClient,
+
+    /// 记录写出内容。
+    pub fn write(self: *FakeTcpConnection, data: []const u8) err.Error!void {
+        return self.state.write(data);
+    }
+
+    /// 按脚本返回读取事件。
+    pub fn read(
+        self: *FakeTcpConnection,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) err.Error!TcpReadResult {
+        return self.state.read(buffer, timeout_ms);
+    }
+
+    /// 返回预置对端 IP。
+    pub fn remoteIp(self: *const FakeTcpConnection) ?IpAddress {
+        return self.state.remoteIp();
+    }
+
+    /// 返回预置本地端口。
+    pub fn localPort(self: *const FakeTcpConnection) u16 {
+        return self.state.localPort();
+    }
+
+    /// 标记连接关闭。
+    pub fn close(self: *FakeTcpConnection) void {
+        self.state.close();
+    }
+};
+
+/// 假 TCP 服务端：按序交付预置连接，耗尽后返回 `DataEnded`。
+pub const FakeTcpServer = struct {
+    connections: []const *FakeTcpClient,
+    index: usize = 0,
+    closed: bool = false,
+
+    /// 构造假服务端；连接切片由调用方持有。
+    pub fn init(connections: []const *FakeTcpClient) FakeTcpServer {
+        return .{ .connections = connections };
+    }
+
+    /// 返回下一条预置连接；脚本耗尽时返回 `DataEnded`。
+    pub fn accept(self: *FakeTcpServer) err.Error!FakeTcpConnection {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (self.index >= self.connections.len) return err.Error.DataEnded;
+        const state = self.connections[self.index];
+        self.index += 1;
+        return .{ .state = state };
+    }
+
+    /// 标记服务端关闭。
+    pub fn close(self: *FakeTcpServer) void {
         self.closed = true;
     }
 };
@@ -903,6 +1056,39 @@ fn mapReceiveTimeoutError(value: anyerror) ?err.Error {
         error.PortUnreachable,
         error.ConnectionTimedOut,
         => error.NotAvailable,
+        else => error.System,
+    };
+}
+
+fn mapListenError(value: anyerror) err.Error {
+    return switch (value) {
+        error.AddressFamilyUnsupported,
+        error.ProtocolUnsupportedBySystem,
+        error.ProtocolUnsupportedByAddressFamily,
+        error.SocketModeUnsupported,
+        error.OptionUnsupported,
+        => error.InvalidParameter,
+        error.AddressInUse,
+        error.AddressUnavailable,
+        error.AccessDenied,
+        error.NetworkDown,
+        error.SystemResources,
+        error.ProcessFdQuotaExceeded,
+        error.SystemFdQuotaExceeded,
+        => error.NotAvailable,
+        else => error.System,
+    };
+}
+
+fn mapAcceptError(value: anyerror) err.Error {
+    return switch (value) {
+        error.ConnectionAborted,
+        error.WouldBlock,
+        error.BlockedByFirewall,
+        => error.NotAvailable,
+        error.SocketNotListening,
+        error.ProtocolFailure,
+        => error.InvalidParameter,
         else => error.System,
     };
 }
@@ -1198,6 +1384,78 @@ test "sock_tcp_client_rejects_virt_local_bind_and_options" {
     );
 }
 
+test "sock_tcp_server_rejects_virt_options_and_wrong_type" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        TcpServer.open(io, .{
+            .socket_type = .udp_server,
+            .local_port = 0,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpServer.open(io, .{
+            .socket_type = .tcp_mulser,
+            .init_mode = .virt,
+            .local_port = 0,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpServer.open(io, .{
+            .socket_type = .tcp_mulser,
+            .local_port = 0,
+            .ip4_options = &.{1},
+        }),
+    );
+}
+
+test "sock_tcp_server_loopback_accept_roundtrip" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const loopback = try IpAddress.parse("127.0.0.1");
+
+    var server = try TcpServer.open(io, .{
+        .socket_type = .tcp_mulser,
+        .local_ip = loopback,
+        .local_port = 0,
+        .address_family = .ip4,
+    });
+    defer server.close();
+    const server_port = server.localPort();
+    try std.testing.expect(server_port != 0);
+
+    var client = try TcpClient.open(io, .{
+        .socket_type = .tcp_client,
+        .remote_ip = loopback,
+        .remote_port = server_port,
+    });
+    defer client.close();
+    var accepted = try server.accept();
+    defer accepted.close();
+
+    try std.testing.expect(accepted.remoteIp().?.eql(loopback));
+    try std.testing.expectEqual(server_port, accepted.localPort());
+    try client.write("ping");
+    var buffer: [16]u8 = undefined;
+    const ping = try accepted.read(&buffer, 2000);
+    switch (ping) {
+        .data => |bytes| try std.testing.expectEqualStrings("ping", bytes),
+        else => return error.TestUnexpectedResult,
+    }
+    try accepted.write("pong");
+    const pong = try client.read(&buffer, 2000);
+    switch (pong) {
+        .data => |bytes| try std.testing.expectEqualStrings("pong", bytes),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
 test "sock_fake_tcp_records_query_and_streams_replies" {
     const allocator = std.testing.allocator;
     const events = [_]FakeTcpEvent{
@@ -1235,6 +1493,33 @@ test "sock_fake_tcp_records_query_and_streams_replies" {
         err.Error.InvalidParameter,
         fake.read(&buffer, 0),
     );
+}
+
+test "sock_fake_tcp_server_yields_scripted_clients" {
+    const allocator = std.testing.allocator;
+    const peer = try IpAddress.parse("192.0.2.10");
+    const events = [_]FakeTcpEvent{.{ .data = "hello\n" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    fake.peer_ip = peer;
+    fake.local_port = 113;
+    var connection_list = [_]*FakeTcpClient{&fake};
+    var server = FakeTcpServer.init(connection_list[0..]);
+
+    var connection = try server.accept();
+    try std.testing.expect(connection.remoteIp().?.eql(peer));
+    try std.testing.expectEqual(@as(u16, 113), connection.localPort());
+    try connection.write("reply");
+    try std.testing.expectEqualStrings("reply", fake.sent.items[0]);
+    var buffer: [16]u8 = undefined;
+    const read_result = try connection.read(&buffer, 1000);
+    try std.testing.expectEqualStrings("hello\n", read_result.data);
+    connection.close();
+    try std.testing.expect(fake.closed);
+
+    try std.testing.expectError(err.Error.DataEnded, server.accept());
+    server.close();
+    try std.testing.expectError(err.Error.InvalidParameter, server.accept());
 }
 
 fn expectLine(result: LineReadResult, expected: []const u8) !void {
