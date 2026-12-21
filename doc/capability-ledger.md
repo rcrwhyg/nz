@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 128 |
-| 已登记未实现 | 77 |
+| 已实现 | 129 |
+| 已登记未实现 | 76 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **128 / 186（68.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **129 / 186（69.4%）** |
 
 ## 按族
 
@@ -24,7 +24,7 @@
 | spoof-ip | 16 | 16 | 0 | 0 |
 | notnet | 15 | 15 | 0 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
-| client-tcp-smb | 12 | 8 | 4 | 0 |
+| client-tcp-smb | 12 | 9 | 3 | 0 |
 | scan | 11 | 11 | 0 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
@@ -188,6 +188,7 @@
 | 203 | `smb-rm` | SMB/CIFS client: delete a file |
 | 204 | `smb-mv` | SMB/CIFS client: rename a file |
 | 205 | `smb-get` | SMB/CIFS client: get a file |
+| 206 | `smb-put` | SMB/CIFS client: put a file |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
 | 212 | `spider-url-to-file` | Web spider : converts an url to its local downloaded filename |
 | 213 | `ip-list` | Display a list of IP addresses |

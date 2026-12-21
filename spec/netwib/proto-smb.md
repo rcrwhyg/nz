@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读取；其余文件/目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写；其余文件/目录与服务端待续）
 
 ## 能力
 
@@ -20,9 +20,9 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 `net.smb.Client`（`begin` / `listShares` / `createDirectory` /
 `deleteDirectory` / `renameDirectory` / `listDirectory` / `deleteFile` /
-`renameFile` / `openFileForRead` / `readFile` / `closeFile` / `end`）+
-`RemoteFile` + `DirectoryEntry` + 后续 put/recursive_* + `SmbServer`
-多客户端 serve。
+`renameFile` / `openFileForRead` / `openFileForWrite` / `readFile` /
+`writeFile` / `closeFile` / `end`）+ `RemoteFile` + `DirectoryEntry` +
+后续 recursive_* + `SmbServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -65,11 +65,16 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   `SMB_COM_READ_ANDX`（`0x2e`）读取至零长度 EOF，再用
   `SMB_COM_CLOSE`（`0x04`）关闭；覆盖 64 位偏移、AndX 帧头、数据
   偏移/对齐、CreateAction 校验和两数据块回放。
+- `Client.openFileForWrite` / `writeFile`（工具 206）：复用
+  `SMB_COM_OPEN_ANDX` 写模式创建或截断远端文件，按 1024 字节循环
+  `SMB_COM_WRITE_ANDX`（`0x2f`）上传并按 WrittenSize 校验；覆盖
+  `DesiredAccess=1`、`OpenFunction=0x12`、64 位偏移、数据区对齐及
+  CLOSE 收尾。
 
 ## 已知缺口
 
-- 除 199–205 目录创建/删除/重命名/列举和文件删除/重命名/读取外，
-  其余文件/目录命令与 SMB 服务端（206–209、217）尚未接入。
+- 除 199–206 目录创建/删除/重命名/列举和文件删除/重命名/读写外，
+  其余文件/目录命令与 SMB 服务端（207–209、217）尚未接入。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -92,6 +97,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_file_delete`
 - [x] `smb_file_rename`
 - [x] `smb_file_get`
+- [x] `smb_file_put`
 - [ ] `smb_file_get_put_roundtrip`
 - [ ] `smb_dirrec_get_fake_tree`
 - [ ] `smb_server_allow_put_default_on`

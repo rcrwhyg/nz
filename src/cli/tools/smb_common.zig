@@ -593,6 +593,21 @@ pub fn formatGetFileHelp(
     );
 }
 
+/// 格式化文件上传工具帮助（206）。
+pub fn formatPutFileHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--localfilename  local file name (required)" ++
+            "\n  -F|--remotefilename remote file name (required)",
+        include_advanced,
+    );
+}
+
 fn formatSinglePathHelp(
     allocator: std.mem.Allocator,
     tool_id: u32,
@@ -804,6 +819,21 @@ pub const TcpSession = struct {
         );
     }
 
+    /// 在当前共享树创建或截断远端文件供写入。
+    pub fn openFileForWrite(
+        self: *TcpSession,
+        filename: []const u8,
+        creation_time: u32,
+    ) smb.Error!smb.RemoteFile {
+        const client = try self.activeClient();
+        return client.openFileForWrite(
+            self.ctx.io,
+            self.transport,
+            filename,
+            creation_time,
+        );
+    }
+
     /// 读取已打开远端文件的下一块。
     pub fn readFile(
         self: *TcpSession,
@@ -816,6 +846,21 @@ pub const TcpSession = struct {
             self.transport,
             allocator,
             file,
+        );
+    }
+
+    /// 向已打开远端文件写入一块数据。
+    pub fn writeFile(
+        self: *TcpSession,
+        file: *smb.RemoteFile,
+        data: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.writeFile(
+            self.ctx.io,
+            self.transport,
+            file,
+            data,
         );
     }
 

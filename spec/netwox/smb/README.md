@@ -20,6 +20,6 @@ CI 假通道，不对公网。
 | [209.md](209.md) | 209 | `smb-rm-dir` |
 | [217.md](217.md) | 217 | `smb-server` |
 
-198–205（`smb-shares`、`smb-mkdir`、`smb-rmdir`、`smb-mv-dir`、
-`smb-ls`、`smb-rm`、`smb-mv`、`smb-get`）为 `implemented`；其余为
-`draft`。
+198–206（`smb-shares`、`smb-mkdir`、`smb-rmdir`、`smb-mv-dir`、
+`smb-ls`、`smb-rm`、`smb-mv`、`smb-get`、`smb-put`）为 `implemented`；
+其余为 `draft`。
