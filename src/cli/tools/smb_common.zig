@@ -579,6 +579,21 @@ pub const TcpSession = struct {
         return client.createDirectory(self.ctx.io, self.transport, dirname);
     }
 
+    /// 列举当前共享树中的目录内容。
+    pub fn listDirectory(
+        self: *TcpSession,
+        allocator: std.mem.Allocator,
+        dirname: []const u8,
+    ) smb.Error![]smb.DirectoryEntry {
+        const client = try self.activeClient();
+        return client.listDirectory(
+            self.ctx.io,
+            self.transport,
+            allocator,
+            dirname,
+        );
+    }
+
     /// 在当前共享树删除空目录。
     pub fn deleteDirectory(
         self: *TcpSession,

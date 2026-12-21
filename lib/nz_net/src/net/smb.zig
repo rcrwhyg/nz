@@ -24,6 +24,7 @@ const command_logoff_andx: u8 = 0x74;
 const command_tree_connect_andx: u8 = 0x75;
 const command_tree_disconnect: u8 = 0x71;
 const command_transaction: u8 = 0x25;
+const command_transaction2: u8 = 0x32;
 const command_create_directory: u8 = 0x00;
 const command_delete_directory: u8 = 0x01;
 const command_rename: u8 = 0x07;
@@ -49,8 +50,9 @@ const fileattr16_hidden: u16 = 0x0002;
 const fileattr16_system: u16 = 0x0004;
 const fileattr16_directory: u16 = 0x0010;
 const fileattr16_archive: u16 = 0x0020;
-const directory_rename_attributes: u16 = fileattr16_directory |
+const directory_search_attributes: u16 = fileattr16_directory |
     fileattr16_hidden | fileattr16_system | fileattr16_archive;
+const fileattr32_directory: u32 = 0x00000010;
 
 const security_mode_user_level: u8 = 0x01;
 
@@ -59,6 +61,28 @@ const transport_name_ipc = "IPC";
 const negotiate_dialect = "NT LM 0.12";
 const smb_buffer_format_ascii: u8 = 0x04;
 const smb_buffer_format_unicode: u8 = 0x05;
+const transaction2_query_words_len: usize = 30;
+const transaction2_param_base_abs: usize = SMB_HEADER_LEN + 1 +
+    transaction2_query_words_len + 2 + 1;
+const transaction2_max_parameter_size: u16 = 1024;
+const transaction2_max_data_size: u16 = 16384;
+const transaction2_max_setup_count: u8 = 16;
+const transaction2_subcommand_find_first2: u16 = 1;
+const transaction2_subcommand_find_next2: u16 = 2;
+const find2_flag_close_on_eos: u16 = 0x0002;
+const find_info_both_directory: u16 = 260;
+const find_max_entries: u16 = 100;
+const max_find_pages: usize = 65_535;
+const find_entry_header_len: usize = 66;
+const find_short_name_storage_len: usize = 24;
+const find_name_field_offset: usize =
+    find_entry_header_len + find_short_name_storage_len;
+const find_entry_padding_max: usize = 7;
+const find_next_entry_offset_size: usize = 4;
+const find_entry_file_size_offset: usize = 36;
+const find_entry_attributes_offset: usize = 52;
+const find_entry_name_length_offset: usize = 56;
+const find_entry_short_name_length_offset: usize = 64;
 
 /// SMB 客户端认证版本。
 pub const AuthVersion = enum(u8) {
@@ -134,6 +158,21 @@ pub const Share = struct {
     share_type: u16,
 };
 
+/// 目录项。
+pub const DirectoryEntry = struct {
+    /// 文件名（解码为单字节 ASCII 风格，`\` 归一化为 `/`）。
+    name: []u8,
+    /// SMB 32 位文件属性。
+    attributes: u32,
+    /// EndOfFile 大小。
+    file_size: u64,
+
+    /// 是否为目录。
+    pub fn isDirectory(self: *const DirectoryEntry) bool {
+        return (self.attributes & fileattr32_directory) != 0;
+    }
+};
+
 /// 同共享内重命名的源路径与目标路径。
 pub const RenameNames = struct {
     /// 原路径。
@@ -149,6 +188,15 @@ pub fn freeShares(allocator: std.mem.Allocator, shares: []Share) void {
         allocator.free(share.comment);
     }
     allocator.free(shares);
+}
+
+/// 释放目录项数组及其字符串。
+pub fn freeDirectoryEntries(
+    allocator: std.mem.Allocator,
+    entries: []DirectoryEntry,
+) void {
+    for (entries) |entry| allocator.free(entry.name);
+    allocator.free(entries);
 }
 
 /// 默认认证顺序：未指定时先试 NTLMv2。
@@ -179,6 +227,35 @@ const ParsedMessage = struct {
     fn deinit(self: *ParsedMessage, allocator: std.mem.Allocator) void {
         allocator.free(self.frame);
         self.* = undefined;
+    }
+};
+
+const Transaction2Reply = struct {
+    para: []u8,
+    data: []u8,
+    is_unicode: bool,
+
+    fn deinit(
+        self: *Transaction2Reply,
+        allocator: std.mem.Allocator,
+    ) void {
+        allocator.free(self.para);
+        allocator.free(self.data);
+        self.* = undefined;
+    }
+};
+
+const FindResult = struct {
+    search_id: u16 = 0,
+    end_of_search: bool = false,
+    last_name: ?[]u8 = null,
+
+    fn deinit(
+        self: *FindResult,
+        allocator: std.mem.Allocator,
+    ) void {
+        if (self.last_name) |last_name| allocator.free(last_name);
+        self.last_name = null;
     }
 };
 
@@ -385,9 +462,53 @@ pub const Client = struct {
             io,
             transport,
             names,
-            directory_rename_attributes,
+            directory_search_attributes,
             "netwox_smbcli_dir_rename",
         );
+    }
+
+    /// 列举当前共享树中的目录内容；过滤 `.` 与 `..`。
+    pub fn listDirectory(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        dirname: []const u8,
+    ) Error![]DirectoryEntry {
+        try self.tracePathPhase("netwox_smbcli_dir_ls", dirname);
+        var entries: std.ArrayList(DirectoryEntry) = .empty;
+        errdefer {
+            for (entries.items) |entry| allocator.free(entry.name);
+            entries.deinit(allocator);
+        }
+
+        var current: ?FindResult = try self.findFirst2(
+            io,
+            transport,
+            allocator,
+            dirname,
+            &entries,
+        );
+        defer if (current) |*result| result.deinit(allocator);
+
+        var page_count: usize = 0;
+        while (current) |*result| {
+            if (result.end_of_search) break;
+            const last_name = result.last_name orelse break;
+            if (page_count >= max_find_pages) return Error.Protocol;
+            page_count += 1;
+            const next_page = try self.findNext2(
+                io,
+                transport,
+                allocator,
+                result.search_id,
+                last_name,
+                &entries,
+            );
+            result.deinit(allocator);
+            current = next_page;
+        }
+        return entries.toOwnedSlice(allocator) catch return Error.OutOfMemory;
     }
 
     fn directoryCommand(
@@ -501,6 +622,317 @@ pub const Client = struct {
         if (reply.words.len != 0 or reply.data.len != 0) {
             return Error.Protocol;
         }
+    }
+
+    fn findFirst2(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        dirname: []const u8,
+        entries: *std.ArrayList(DirectoryEntry),
+    ) Error!FindResult {
+        const query_allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        var parameter: std.ArrayList(u8) = .empty;
+        defer parameter.deinit(query_allocator);
+        try appendU16Le(
+            &parameter,
+            query_allocator,
+            directory_search_attributes,
+        );
+        try appendU16Le(&parameter, query_allocator, find_max_entries);
+        try appendU16Le(
+            &parameter,
+            query_allocator,
+            find2_flag_close_on_eos,
+        );
+        try appendU16Le(
+            &parameter,
+            query_allocator,
+            find_info_both_directory,
+        );
+        try appendU32Le(&parameter, query_allocator, 0);
+
+        var pattern: std.ArrayList(u8) = .empty;
+        defer pattern.deinit(query_allocator);
+        for (dirname) |byte| {
+            pattern.append(
+                query_allocator,
+                if (byte == '/') '\\' else byte,
+            ) catch return Error.OutOfMemory;
+        }
+        if (dirname.len != 0) {
+            const last = dirname[dirname.len - 1];
+            if (last == '/' or last == '\\') {
+                pattern.append(query_allocator, '*') catch
+                    return Error.OutOfMemory;
+            } else {
+                pattern.appendSlice(query_allocator, "\\*") catch
+                    return Error.OutOfMemory;
+            }
+        } else {
+            pattern.appendSlice(query_allocator, "\\*") catch
+                return Error.OutOfMemory;
+        }
+        try appendSmbString(
+            query_allocator,
+            &parameter,
+            transaction2_param_base_abs,
+            pattern.items,
+            unicode,
+            false,
+        );
+        return self.findPage(
+            io,
+            transport,
+            allocator,
+            transaction2_subcommand_find_first2,
+            parameter.items,
+            true,
+            entries,
+        );
+    }
+
+    fn findNext2(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        search_id: u16,
+        last_name: []const u8,
+        entries: *std.ArrayList(DirectoryEntry),
+    ) Error!FindResult {
+        const query_allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        var parameter: std.ArrayList(u8) = .empty;
+        defer parameter.deinit(query_allocator);
+        try appendU16Le(&parameter, query_allocator, search_id);
+        try appendU16Le(&parameter, query_allocator, find_max_entries);
+        try appendU16Le(
+            &parameter,
+            query_allocator,
+            find_info_both_directory,
+        );
+        try appendU32Le(&parameter, query_allocator, 0);
+        try appendU16Le(
+            &parameter,
+            query_allocator,
+            find2_flag_close_on_eos,
+        );
+        try appendSmbString(
+            query_allocator,
+            &parameter,
+            transaction2_param_base_abs,
+            last_name,
+            unicode,
+            false,
+        );
+        return self.findPage(
+            io,
+            transport,
+            allocator,
+            transaction2_subcommand_find_next2,
+            parameter.items,
+            false,
+            entries,
+        );
+    }
+
+    fn findPage(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        subcommand: u16,
+        parameter: []const u8,
+        is_first: bool,
+        entries: *std.ArrayList(DirectoryEntry),
+    ) Error!FindResult {
+        try self.sendTransaction2Query(transport, subcommand, parameter);
+        var reply = try self.collectTransaction2Reply(
+            io,
+            transport,
+            self.allocator,
+        );
+        defer reply.deinit(self.allocator);
+        return parseFindPage(
+            allocator,
+            reply.para,
+            reply.data,
+            reply.is_unicode,
+            is_first,
+            entries,
+        );
+    }
+
+    fn sendTransaction2Query(
+        self: *Client,
+        transport: anytype,
+        subcommand: u16,
+        parameter: []const u8,
+    ) Error!void {
+        const data_offset_abs = transaction2_param_base_abs + parameter.len;
+        if (data_offset_abs > std.math.maxInt(u16)) {
+            return Error.InvalidParameter;
+        }
+        const allocator = self.allocator;
+        const parameter_offset: u16 = @intCast(transaction2_param_base_abs);
+        const data_offset: u16 = @intCast(data_offset_abs);
+        const parameter_len: u16 = @intCast(parameter.len);
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendU16Le(&words, allocator, parameter_len);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(
+            &words,
+            allocator,
+            transaction2_max_parameter_size,
+        );
+        try appendU16Le(&words, allocator, transaction2_max_data_size);
+        words.append(
+            allocator,
+            transaction2_max_setup_count,
+        ) catch return Error.OutOfMemory;
+        words.append(allocator, 0) catch return Error.OutOfMemory;
+        try appendU16Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, self.config.timeout_ms);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, parameter_len);
+        try appendU16Le(&words, allocator, parameter_offset);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, data_offset);
+        words.append(allocator, 1) catch return Error.OutOfMemory;
+        words.append(allocator, 0) catch return Error.OutOfMemory;
+        try appendU16Le(&words, allocator, subcommand);
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        data.append(allocator, 0) catch return Error.OutOfMemory;
+        data.appendSlice(allocator, parameter) catch
+            return Error.OutOfMemory;
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_transaction2,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+    }
+
+    fn collectTransaction2Reply(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+    ) Error!Transaction2Reply {
+        var para: std.ArrayList(u8) = .empty;
+        defer para.deinit(allocator);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        var total_para: ?usize = null;
+        var total_data: ?usize = null;
+        var is_unicode = false;
+
+        while (true) {
+            var reply = try self.readMessage(io, transport, allocator);
+            defer reply.deinit(allocator);
+            try self.validateReply(&reply, command_transaction2, false);
+            if (reply.header.status != 0) return Error.CommandFailed;
+            is_unicode = (reply.header.flags2 & flag2_unicode) != 0;
+
+            const words = reply.words;
+            if (words.len < 20) return Error.Protocol;
+            const setup_count = words[18];
+            if (setup_count != 0) return Error.Protocol;
+            if (words.len != 20 + @as(usize, setup_count) * 2) {
+                return Error.Protocol;
+            }
+
+            const reply_total_para = readU16Le(words, 0);
+            const reply_total_data = readU16Le(words, 2);
+            const para_size = readU16Le(words, 6);
+            const para_offset_abs = readU16Le(words, 8);
+            const para_disp = readU16Le(words, 10);
+            const data_size = readU16Le(words, 12);
+            const data_offset_abs = readU16Le(words, 14);
+            const data_disp = readU16Le(words, 16);
+            const base_abs = SMB_HEADER_LEN + 1 + words.len + 2;
+
+            const para_chunk = try absoluteSlice(
+                reply.data,
+                base_abs,
+                para_offset_abs,
+                para_size,
+            );
+            const data_chunk = try absoluteSlice(
+                reply.data,
+                base_abs,
+                data_offset_abs,
+                data_size,
+            );
+
+            const is_first = para_disp == 0 and data_disp == 0;
+            if (is_first) {
+                if (total_para != null) return Error.Protocol;
+                total_para = reply_total_para;
+                total_data = reply_total_data;
+            } else {
+                if (total_para == null) return Error.Protocol;
+                if (para_chunk.len != 0 and para_disp != para.items.len) {
+                    return Error.Protocol;
+                }
+                if (data_chunk.len != 0 and data_disp != data.items.len) {
+                    return Error.Protocol;
+                }
+            }
+            if (para.items.len + para_chunk.len > total_para.?) {
+                return Error.Protocol;
+            }
+            if (data.items.len + data_chunk.len > total_data.?) {
+                return Error.Protocol;
+            }
+            const para_len_before = para.items.len;
+            const data_len_before = data.items.len;
+            para.appendSlice(allocator, para_chunk) catch
+                return Error.OutOfMemory;
+            data.appendSlice(allocator, data_chunk) catch
+                return Error.OutOfMemory;
+            if (para.items.len == total_para.? and
+                data.items.len == total_data.?)
+            {
+                break;
+            }
+            if (para.items.len == para_len_before and
+                data.items.len == data_len_before)
+            {
+                return Error.Protocol;
+            }
+        }
+
+        const owned_para = para.toOwnedSlice(allocator) catch
+            return Error.OutOfMemory;
+        errdefer allocator.free(owned_para);
+        const owned_data = data.toOwnedSlice(allocator) catch
+            return Error.OutOfMemory;
+        return .{
+            .para = owned_para,
+            .data = owned_data,
+            .is_unicode = is_unicode,
+        };
     }
 
     fn sessionInit(self: *Client, io: std.Io, transport: anytype) Error!void {
@@ -1857,12 +2289,36 @@ fn appendTestSmbMessage(
     words: []const u8,
     data: []const u8,
 ) !void {
+    return appendTestSmbMessageWithFlags(
+        stream,
+        allocator,
+        command,
+        tree_id,
+        process_id,
+        user_id,
+        0x4001,
+        words,
+        data,
+    );
+}
+
+fn appendTestSmbMessageWithFlags(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    command: u8,
+    tree_id: u16,
+    process_id: u32,
+    user_id: u16,
+    flags2: u16,
+    words: []const u8,
+    data: []const u8,
+) !void {
     var message: std.ArrayList(u8) = .empty;
     defer message.deinit(allocator);
     try message.appendSlice(allocator, &.{ 0xff, 'S', 'M', 'B', command });
     try appendU32Be(&message, allocator, 0);
     try message.append(allocator, 0x98);
-    try appendU16Le(&message, allocator, 0x4001);
+    try appendU16Le(&message, allocator, flags2);
     try appendU16Le(&message, allocator, @truncate(process_id >> 16));
     try message.appendNTimes(allocator, 0, 8);
     try appendU16Le(&message, allocator, 0);
@@ -2066,6 +2522,120 @@ fn appendTestTransactionChunk(
         0x0042,
         process_id,
         0x1234,
+        words.items,
+        body_data.items,
+    );
+}
+
+const TestFindEntry = struct {
+    name: []const u8,
+    attributes: u32 = 0,
+    file_size: u64 = 0,
+};
+
+const TestFindData = struct {
+    bytes: []u8,
+    last_name_offset: u16,
+};
+
+fn buildTestFindData(
+    allocator: std.mem.Allocator,
+    entries: []const TestFindEntry,
+) !TestFindData {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    var last_name_offset: u16 = 0;
+    for (entries, 0..) |entry, index| {
+        const entry_start = output.items.len;
+        const is_last = index + 1 == entries.len;
+        if (is_last) last_name_offset = @intCast(entry_start);
+
+        var raw: std.ArrayList(u8) = .empty;
+        defer raw.deinit(allocator);
+        try appendU32Le(&raw, allocator, 0);
+        try appendU32Le(&raw, allocator, @intCast(index));
+        for (0..4) |_| try appendU64Le(&raw, allocator, 0);
+        try appendU64Le(&raw, allocator, entry.file_size);
+        try appendU64Le(&raw, allocator, entry.file_size);
+        try appendU32Le(&raw, allocator, entry.attributes);
+        try appendU32Le(
+            &raw,
+            allocator,
+            @intCast(entry.name.len * 2),
+        );
+        try appendU32Le(&raw, allocator, 0);
+        try raw.append(allocator, 0);
+        try raw.append(allocator, 0);
+        try raw.appendNTimes(allocator, 0, find_short_name_storage_len);
+        for (entry.name) |byte| {
+            try raw.append(allocator, byte);
+            try raw.append(allocator, 0);
+        }
+        if (!is_last) {
+            while ((raw.items.len % 4) != 0) try raw.append(allocator, 0);
+            std.mem.writeInt(
+                u32,
+                raw.items[0..4],
+                @intCast(raw.items.len),
+                .little,
+            );
+        }
+        try output.appendSlice(allocator, raw.items);
+    }
+    return .{
+        .bytes = try output.toOwnedSlice(allocator),
+        .last_name_offset = last_name_offset,
+    };
+}
+
+fn appendTestTransaction2Chunk(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+    para: []const u8,
+    data: []const u8,
+    total_para: u16,
+    total_data: u16,
+    para_disp: u16,
+    data_disp: u16,
+) !void {
+    const data_area_abs = SMB_HEADER_LEN + 1 + 20 + 2;
+    const para_offset: u16 = if (para.len == 0)
+        0
+    else
+        @intCast(data_area_abs + 1);
+    const data_offset: u16 = if (data.len == 0)
+        0
+    else
+        @intCast(data_area_abs + 1 + para.len);
+
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendU16Le(&words, allocator, total_para);
+    try appendU16Le(&words, allocator, total_data);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, @intCast(para.len));
+    try appendU16Le(&words, allocator, para_offset);
+    try appendU16Le(&words, allocator, para_disp);
+    try appendU16Le(&words, allocator, @intCast(data.len));
+    try appendU16Le(&words, allocator, data_offset);
+    try appendU16Le(&words, allocator, data_disp);
+    try words.append(allocator, 0);
+    try words.append(allocator, 0);
+
+    var body_data: std.ArrayList(u8) = .empty;
+    defer body_data.deinit(allocator);
+    try body_data.append(allocator, 0);
+    try body_data.appendSlice(allocator, para);
+    try body_data.appendSlice(allocator, data);
+    try appendTestSmbMessageWithFlags(
+        stream,
+        allocator,
+        command_transaction2,
+        0x0042,
+        process_id,
+        0x1234,
+        0x4001 | flag2_unicode,
         words.items,
         body_data.items,
     );
@@ -2432,6 +3002,289 @@ test "smb_dir_rename" {
     );
 }
 
+test "smb_dir_ls_file_and_dir_lines" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const first_entries = [_]TestFindEntry{
+        .{ .name = ".", .attributes = fileattr32_directory },
+        .{ .name = "..", .attributes = fileattr32_directory },
+        .{ .name = "docs", .attributes = fileattr32_directory },
+        .{ .name = "readme.txt", .file_size = 123 },
+    };
+    const first_data = try buildTestFindData(allocator, &first_entries);
+    var first_para: std.ArrayList(u8) = .empty;
+    try appendU16Le(&first_para, allocator, 0x2345);
+    try appendU16Le(&first_para, allocator, first_entries.len);
+    try appendU16Le(&first_para, allocator, 0);
+    try appendU16Le(&first_para, allocator, 0);
+    try appendU16Le(
+        &first_para,
+        allocator,
+        first_data.last_name_offset,
+    );
+
+    const second_entries = [_]TestFindEntry{
+        .{ .name = "..", .attributes = fileattr32_directory },
+    };
+    const second_data = try buildTestFindData(allocator, &second_entries);
+    var second_para: std.ArrayList(u8) = .empty;
+    try appendU16Le(&second_para, allocator, second_entries.len);
+    try appendU16Le(&second_para, allocator, 1);
+    try appendU16Le(&second_para, allocator, 0);
+    try appendU16Le(&second_para, allocator, 0);
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    const first_data_split = first_data.bytes.len / 2;
+    try appendTestTransaction2Chunk(
+        &responses,
+        allocator,
+        0x1234,
+        first_para.items,
+        first_data.bytes[0..first_data_split],
+        @intCast(first_para.items.len),
+        @intCast(first_data.bytes.len),
+        0,
+        0,
+    );
+    try appendTestTransaction2Chunk(
+        &responses,
+        allocator,
+        0x1234,
+        &.{},
+        first_data.bytes[first_data_split..],
+        @intCast(first_para.items.len),
+        @intCast(first_data.bytes.len),
+        0,
+        @intCast(first_data_split),
+    );
+    try appendTestTransaction2Chunk(
+        &responses,
+        allocator,
+        0x1234,
+        second_para.items,
+        second_data.bytes,
+        @intCast(second_para.items.len),
+        @intCast(second_data.bytes.len),
+        0,
+        0,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    const entries = try client.listDirectory(
+        io,
+        &fake,
+        allocator,
+        "docs",
+    );
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 2), entries.len);
+    try std.testing.expectEqualStrings("docs", entries[0].name);
+    try std.testing.expect(entries[0].isDirectory());
+    try std.testing.expectEqual(@as(u64, 0), entries[0].file_size);
+    try std.testing.expectEqualStrings("readme.txt", entries[1].name);
+    try std.testing.expect(!entries[1].isDirectory());
+    try std.testing.expectEqual(@as(u64, 123), entries[1].file_size);
+
+    try std.testing.expectEqual(@as(usize, 7), fake.sent.items.len);
+    const find_first = fake.sent.items[3];
+    const find_next = fake.sent.items[4];
+    try std.testing.expectEqual(command_transaction2, find_first[8]);
+    try std.testing.expectEqual(command_transaction2, find_next[8]);
+    try std.testing.expectEqual(@as(u8, 15), find_first[36]);
+    try std.testing.expectEqual(@as(u8, 1), find_first[63]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 1, 0 },
+        find_first[65..67],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 2, 0 },
+        find_next[65..67],
+    );
+}
+
+fn parseFindPage(
+    allocator: std.mem.Allocator,
+    para: []const u8,
+    data: []const u8,
+    is_unicode: bool,
+    is_first: bool,
+    entries: *std.ArrayList(DirectoryEntry),
+) Error!FindResult {
+    var result: FindResult = .{};
+    errdefer result.deinit(allocator);
+    var count: usize = undefined;
+    var last_name_offset: usize = undefined;
+    if (is_first) {
+        if (para.len != 10) return Error.Protocol;
+        result.search_id = readU16Le(para, 0);
+        count = readU16Le(para, 2);
+        result.end_of_search = readU16Le(para, 4) != 0;
+        last_name_offset = readU16Le(para, 8);
+    } else {
+        if (para.len != 8) return Error.Protocol;
+        count = readU16Le(para, 0);
+        result.end_of_search = readU16Le(para, 2) != 0;
+        last_name_offset = readU16Le(para, 6);
+    }
+
+    if (count == 0) {
+        if (data.len > find_entry_padding_max) return Error.Protocol;
+        if (last_name_offset != 0) {
+            if (is_unicode) return Error.Protocol;
+            if (last_name_offset != find_next_entry_offset_size +
+                find_name_field_offset)
+            {
+                return Error.Protocol;
+            }
+        }
+        result.end_of_search = true;
+        return result;
+    }
+
+    var offset: usize = 0;
+    var last_entry_offset: usize = 0;
+    for (0..count) |index| {
+        if (offset > data.len or
+            data.len - offset < find_next_entry_offset_size)
+        {
+            return Error.Protocol;
+        }
+        const remaining = data.len - offset;
+        const next_offset = readU32Le(data, offset);
+        const is_last = index + 1 == count;
+        const entry_len: usize = if (is_last)
+            remaining
+        else if (next_offset < find_next_entry_offset_size or
+            next_offset > remaining)
+            return Error.Protocol
+        else
+            next_offset;
+
+        const entry_info = data[offset + find_next_entry_offset_size .. offset + entry_len];
+        if (entry_info.len < find_name_field_offset) {
+            return Error.Protocol;
+        }
+        if (entry_info[find_entry_short_name_length_offset] >
+            find_short_name_storage_len)
+        {
+            return Error.Protocol;
+        }
+        const long_name_len: usize = readU32Le(
+            entry_info,
+            find_entry_name_length_offset,
+        );
+        if (long_name_len > entry_info.len - find_name_field_offset) {
+            return Error.Protocol;
+        }
+        const padding_len =
+            entry_info.len - find_name_field_offset - long_name_len;
+        if (padding_len > find_entry_padding_max) return Error.Protocol;
+
+        const name_bytes = entry_info[find_name_field_offset..][0..long_name_len];
+        const name = try decodeFindName(allocator, name_bytes, is_unicode);
+        const is_dot = std.mem.eql(u8, name, ".") or
+            std.mem.eql(u8, name, "..");
+        if (is_last) {
+            result.last_name = allocator.dupe(u8, name) catch {
+                allocator.free(name);
+                return Error.OutOfMemory;
+            };
+        }
+        if (is_dot) {
+            allocator.free(name);
+        } else {
+            entries.append(allocator, .{
+                .name = name,
+                .attributes = readU32Le(
+                    entry_info,
+                    find_entry_attributes_offset,
+                ),
+                .file_size = readU64Le(
+                    entry_info,
+                    find_entry_file_size_offset,
+                ),
+            }) catch {
+                allocator.free(name);
+                return Error.OutOfMemory;
+            };
+        }
+
+        last_entry_offset = offset;
+        offset = if (is_last) data.len else offset + entry_len;
+    }
+
+    if (offset != data.len) return Error.Protocol;
+    if (is_unicode) {
+        if (last_name_offset != last_entry_offset) return Error.Protocol;
+    } else if (last_name_offset != last_entry_offset and
+        last_name_offset != last_entry_offset +
+            find_next_entry_offset_size + find_name_field_offset)
+    {
+        return Error.Protocol;
+    }
+    return result;
+}
+
+fn decodeFindName(
+    allocator: std.mem.Allocator,
+    raw: []const u8,
+    is_unicode: bool,
+) Error![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    if (is_unicode) {
+        if ((raw.len % 2) != 0) return Error.Protocol;
+        var index: usize = 0;
+        while (index < raw.len) : (index += 2) {
+            if (raw[index + 1] != 0) return Error.Protocol;
+            const byte = raw[index];
+            if (byte == 0) break;
+            output.append(
+                allocator,
+                if (byte == '\\') '/' else byte,
+            ) catch return Error.OutOfMemory;
+        }
+    } else {
+        for (raw) |byte| {
+            if (byte == 0) break;
+            output.append(
+                allocator,
+                if (byte == '\\') '/' else byte,
+            ) catch return Error.OutOfMemory;
+        }
+    }
+    return output.toOwnedSlice(allocator) catch return Error.OutOfMemory;
+}
+
 fn absoluteSlice(
     data: []const u8,
     base_abs: usize,
@@ -2503,6 +3356,10 @@ fn readU16Le(data: []const u8, offset: usize) u16 {
     return std.mem.readInt(u16, data[offset..][0..2], .little);
 }
 
+fn readU64Le(data: []const u8, offset: usize) u64 {
+    return std.mem.readInt(u64, data[offset..][0..8], .little);
+}
+
 fn appendU16Le(
     list: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
@@ -2530,6 +3387,16 @@ fn appendU32Be(
 ) Error!void {
     var buffer: [4]u8 = undefined;
     std.mem.writeInt(u32, &buffer, value, .big);
+    list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
+}
+
+fn appendU64Le(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    value: u64,
+) Error!void {
+    var buffer: [8]u8 = undefined;
+    std.mem.writeInt(u64, &buffer, value, .little);
     list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
 }
 

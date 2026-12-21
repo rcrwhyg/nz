@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、创建/删除/重命名目录；其余文件/目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举；其余文件/目录与服务端待续）
 
 ## 能力
 
@@ -19,8 +19,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 ## Zig 形状
 
 `net.smb.Client`（`begin` / `listShares` / `createDirectory` /
-`deleteDirectory` / `renameDirectory` / `end`）+ 后续
-ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
+`deleteDirectory` / `renameDirectory` / `listDirectory` / `end`）+
+`DirectoryEntry` + 后续 get/put/recursive_* + `SmbServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -45,11 +45,16 @@ ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
 - `Client.renameDirectory`（工具 201）：发送 `SMB_COM_RENAME`（`0x07`），
   SearchAttributes 固定 `0x0036`，依次编码旧/新路径并校验空成功响应；
   脚本回放覆盖路径归一化、第二路径 Unicode 对齐、属性字及收尾命令。
+- `Client.listDirectory`（工具 202）：通过 Transaction2
+  `FIND_FIRST2` / `FIND_NEXT2` 列举目录，支持跨 SMB 消息的
+  parameter/data displacement 拼接、多页 `FIND_NEXT2`、搜索模式构造、
+  `FIND_BOTH_DIRECTORY_INFO` 解析和 `.`/`..` 过滤；返回
+  `DirectoryEntry` 数组。
 
 ## 已知缺口
 
-- 除 199–201 创建、删除、重命名目录外，其余文件/目录命令与 SMB 服务端
-  （202–209、217）尚未接入。
+- 除 199–202 创建、删除、重命名、列举目录外，其余文件/目录命令与
+  SMB 服务端（203–209、217）尚未接入。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -68,7 +73,7 @@ ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
 - [x] `smb_dir_create`
 - [x] `smb_dir_delete`
 - [x] `smb_dir_rename`
-- [ ] `smb_dir_ls_file_and_dir_lines`
+- [x] `smb_dir_ls_file_and_dir_lines`
 - [ ] `smb_file_get_put_roundtrip`
 - [ ] `smb_dirrec_get_fake_tree`
 - [ ] `smb_server_allow_put_default_on`
