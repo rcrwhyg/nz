@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 102 |
-| 已登记未实现 | 103 |
+| 已实现 | 103 |
+| 已登记未实现 | 102 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **102 / 186（54.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **103 / 186（55.4%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 16 | 0 | 0 |
-| notnet | 15 | 11 | 4 | 0 |
+| notnet | 15 | 12 | 3 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 11 | 0 | 0 |
@@ -147,6 +147,7 @@
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
+| 133 | `url-convert` | Convert an url/uri |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
 | 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |
 | 142 | `spoof-eth-ip6-tcp` | Spoof EthernetIp6Tcp packet |

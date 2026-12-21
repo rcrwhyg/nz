@@ -12,6 +12,7 @@ pub const encode = @import("dat/encode.zig");
 pub const hash = @import("dat/hash.zig");
 pub const regexp = @import("dat/regexp.zig");
 pub const time = @import("dat/time.zig");
+pub const url = @import("dat/url.zig");
 pub const xor = @import("dat/xor.zig");
 
 pub const ByteBuffer = buffer.ByteBuffer;
@@ -31,6 +32,10 @@ pub const hexDigest = hash.hexDigest;
 pub const DateTime = time.DateTime;
 pub const fromUnixSeconds = time.fromUnixSeconds;
 pub const Regex = regexp.Regex;
+pub const UrlScheme = url.Scheme;
+pub const UrlSchemeInfo = url.SchemeInfo;
+pub const decodeUrlScheme = url.decodeScheme;
+pub const canonicalizeUrl = url.canonicalize;
 
 test {
     std.testing.refAllDecls(@This());
@@ -41,5 +46,6 @@ test {
     _ = @import("dat/hash.zig");
     _ = @import("dat/regexp.zig");
     _ = @import("dat/time.zig");
+    _ = @import("dat/url.zig");
     _ = @import("dat/xor.zig");
 }

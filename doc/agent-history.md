@@ -244,11 +244,15 @@
 86. **工具 110 落地**：`eth-bridge` 建立双 Sniff/LinkSpoof 交叉通道，完成
     MAC 学习过滤、双向 FIFO 限速状态机、POSIX 双 fd 轮询与假通道驱动；
     capability ledger 更新为 102/186。
+87. **工具 133 落地**：新增 `dat/url.zig` 补齐 scheme 分类、authority 与
+    IPv4/IPv6 主机、路径折叠、query 变量和 fragment 规范化；`url-convert`
+    完成单行 canonical URL 输出与未知/非法 URI 失败映射；capability ledger
+    更新为 103/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、110、127–129、140–147、148–149、150–151、169、186–187、190–192、213–215、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、110、127–129、133、140–147、148–149、150–151、169、186–187、190–192、213–215、216、219–221；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

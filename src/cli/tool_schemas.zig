@@ -1467,6 +1467,15 @@ pub fn tool129Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool129_specs, null) catch unreachable;
 }
 
+/// 工具 133 参数表（对照 `000133.c` / `spec/netwox/http/133.md`）。
+const tool133_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "uri to convert"),
+};
+
+pub fn tool133Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool133_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -1755,6 +1764,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
+        133 => tool133Schema(),
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
@@ -2235,6 +2245,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Reassemble numbered chunks (.1, .2, ...) into the original file.",
             .example = "nz 129 -f big.bin",
             .usage = "nz 129|-|file-join -f file",
+        },
+        133 => .{
+            .help = "Normalize an URL/URI.",
+            .example = "nz 133 --uri \"http://server/path/../foo\"",
+            .usage = "nz 133|-|url-convert -u uri",
         },
         186 => .{
             .help = "Sleep for a requested number of milliseconds.",

@@ -2,7 +2,7 @@
 
 - 模块：dat / html + url
 - 对照：`modules/html/`、`modules/url/urlcanon.c`；工具 133–135、222
-- 状态：draft
+- 状态：partial（urlcanon 已实现并由工具 133 接入；HTML 提取、绝对化与 unlink 待续）
 
 ## 能力
 
@@ -23,7 +23,7 @@
 
 ## 验收
 
-- [ ] `url_canon_collapses_dotdot`
+- [x] `url_canon_collapses_dotdot`
 - [ ] `html_urls_all_when_no_filter`
 - [ ] `html_abs_rewrites_relative`
 - [ ] `html_unlink_local_keeps_http`
