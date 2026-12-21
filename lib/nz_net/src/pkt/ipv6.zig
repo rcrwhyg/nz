@@ -90,6 +90,8 @@ pub const ExtensionScan = struct {
     payload_offset: usize,
     /// 最后一个已识别扩展的 next-header 字节偏移；无扩展时为 null。
     last_next_header_offset: ?usize,
+    /// 扩展链是否含 Fragment 头；调用方需据此拒绝未重组分片。
+    has_fragment_header: bool,
 };
 
 /// 扫描 0/43/44/51/60 扩展头链。
@@ -104,6 +106,7 @@ pub fn scanExtensions(
     var protocol = first_next_header;
     var offset: usize = 0;
     var last_offset: ?usize = null;
+    var has_fragment_header = false;
     while (isExtensionHeader(protocol)) {
         if (offset >= bytes.len) return err.Error.InvalidParameter;
         const header_len = try extensionHeaderLength(
@@ -116,6 +119,7 @@ pub fn scanExtensions(
         offset += header_len;
         protocol = next_protocol;
         if (extension_protocol == 44) {
+            has_fragment_header = true;
             // Fragment headers with a nonzero offset terminate the parsed chain.
             const flag_offset = std.mem.readInt(
                 u16,
@@ -131,6 +135,7 @@ pub fn scanExtensions(
         .next_protocol = protocol,
         .payload_offset = offset,
         .last_next_header_offset = last_offset,
+        .has_fragment_header = has_fragment_header,
     };
 }
 
@@ -144,6 +149,7 @@ pub fn locateUpperLayer(
             .next_protocol = first_next_header,
             .payload_offset = 0,
             .last_next_header_offset = null,
+            .has_fragment_header = false,
         };
     }
     return scanExtensions(first_next_header, payload);
@@ -275,10 +281,20 @@ test "ipv6_extension_scan_and_upper_protocol" {
     try std.testing.expectEqual(@as(u8, 17), scan.next_protocol);
     try std.testing.expectEqual(@as(usize, 16), scan.payload_offset);
     try std.testing.expectEqual(@as(?usize, 8), scan.last_next_header_offset);
+    try std.testing.expect(!scan.has_fragment_header);
 
     try setUpperProtocol(&first_next_header, &extensions, 6);
     try std.testing.expectEqual(@as(u8, 0), first_next_header);
     try std.testing.expectEqual(@as(u8, 6), extensions[8]);
+}
+
+test "ipv6_extension_scan_marks_fragment_header" {
+    const extensions = [_]u8{
+        17, 0, 0, 1, 0, 0, 0, 1,
+    };
+    const scan = try scanExtensions(44, &extensions);
+    try std.testing.expect(scan.has_fragment_header);
+    try std.testing.expectEqual(@as(u8, 17), scan.next_protocol);
 }
 
 test "ipv6_extension_scan_rejects_truncated_and_unknown_chain" {

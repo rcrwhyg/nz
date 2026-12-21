@@ -2,7 +2,7 @@
 
 - 模块：pkt / dns
 - 对照：`netwib-doc_html/` DNS 段 + `modules/dns/`；工具 102–105
-- 状态：draft
+- 状态：partial（首期：DNS 头/查询编解码、安全压缩名称解码、A/NS/PTR/MX 固定应答、NOTIMP/ignore 与 array 展示；UDP/TCP 查询收发待 `net/sock` 接入工具 102/103）
 
 ## 能力
 
@@ -17,7 +17,9 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
 
 ## Zig 形状
 
-`DnsQuestion` + `encodeQuestion` / `decodePacket` + `queryUdp` / `queryTcp` + `buildFixedAnswer`。禁止 `netwib_*`。本闸不加运行时依赖。
+`DnsQuestion` + `encodeQuestion` / `decodeQuestion` / `DecodedPacket.decode` /
+`buildFixedAnswer`；`queryUdp` / `queryTcp` 待续。禁止 `netwib_*`。本闸不加运行时依赖。
+
 ## 非目标
 
 - 不做 DNSSEC（进 `spec/modern/`）
@@ -26,16 +28,34 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
 
 ## 验收
 
-- [ ] `dns_ptr_inaddrarpa_from_ip4`
+- [x] `dns_ptr_inaddrarpa_from_ip4`
 - [ ] `dns_query_matches_id_udp`
-- [ ] `dns_fixed_answer_a_uses_hostnameip`
-- [ ] `dns_fixed_answer_ptr_uses_hostname`
-- [ ] `dns_fixed_answer_mx_pref_10`
-- [ ] `dns_unimplemented_class_ch_not_in_fixed`
+- [x] `dns_fixed_answer_a_uses_hostnameip`
+- [x] `dns_fixed_answer_ptr_uses_hostname`
+- [x] `dns_fixed_answer_mx_pref_10`
+- [x] `dns_unimplemented_class_ch_not_in_fixed`
+
+## 首期实现（2026-12-10）
+
+- 新增 `pkt/dns.zig`：`DnsHeader` / `DnsQuestion` / `encodeQuestion` /
+  `decodeQuestion` / `DecodedPacket` / `buildFixedAnswer` / `formatPacket`。
+- 名称解码支持 RFC 1035 压缩指针，拒绝 pointer-to-pointer、越界、循环
+  膨胀与截断；名称分配记入报文所有权并在 `deinit` 统一释放。
+- 固定应答对齐 `dnspktex_answer`：A/NS/PTR/MX 的 question、answer、
+  authority、additional 布局与压缩策略；A/AAAA 类型随 IP 家族选择，
+  MX preference 固定 10，NOTIMP 与 ignore 分支由 `ignore_unimplemented`
+  控制。
+- `ptrNameFromIp` 对齐 `dns_inaddrarpa`：IPv4 生成 `in-addr.arpa.`，
+  IPv6 生成历史 `ip6.int.`。
+
+额外测试：NS 应答 AAAA 附加与压缩往返、A 查询配 IPv6 地址时生成 AAAA
+应答、恶意名字指针/循环/截断拒绝、部分解码失败所有权释放、固定报文
+array 展示。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 UDP/TCP 53 在 CI 不测，仅假 IO 计入。
+库代码目标 ≥ 95%。缺口：`queryUdp` / `queryTcp` 与 DNS ID 匹配待
+`net/sock` 首期后实现；真 UDP/TCP 53 在 CI 不测，仅假 IO 计入。
 
 ## 依赖
 

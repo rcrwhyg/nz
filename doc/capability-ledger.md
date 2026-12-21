@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 109 |
-| 已登记未实现 | 96 |
+| 已实现 | 110 |
+| 已登记未实现 | 95 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **109 / 186（58.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **110 / 186（59.1%）** |
 
 ## 按族
 
@@ -49,7 +49,7 @@
 | client-udp-generic | 2 | 0 | 2 | 0 |
 | client-tcp-telnet | 2 | 0 | 2 | 0 |
 | client-udp-dns | 2 | 0 | 2 | 0 |
-| server-udp-dns | 2 | 0 | 2 | 0 |
+| server-udp-dns | 2 | 1 | 1 | 0 |
 | client-udp-dhcp | 2 | 0 | 2 | 0 |
 | client-tcp-ident | 2 | 0 | 2 | 0 |
 | client-tcp-whois | 2 | 0 | 2 | 0 |
@@ -143,6 +143,7 @@
 | 70 | `scan-udp-eth` | Scan UDP (EthIp spoof) |
 | 71 | `scan-arp` | Scan ARP |
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
+| 105 | `dns-answer` | Sniff and send DNS answers |
 | 110 | `eth-bridge` | Ethernet bridge limiting flow |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |

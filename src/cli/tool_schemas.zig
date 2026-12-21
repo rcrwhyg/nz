@@ -183,6 +183,22 @@ pub fn tool11Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool11_specs, null) catch unreachable;
 }
 
+/// 工具 105 参数表（对照 `000105.c` / `spec/netwox/dns/105.md`）。
+const tool105_specs = [_]ArgSpec{
+    ArgSpec.requiredString('h', "hostname", "hostname used for PTR/MX answers"),
+    ArgSpec.requiredString('H', "hostnameip", "IP address returned for A queries"),
+    ArgSpec.requiredString('a', "authns", "authoritative name server"),
+    ArgSpec.requiredString('A', "authnsip", "authoritative name server IP"),
+    adv(ArgSpec.optionalU32('T', "ttl", "ttl in seconds", 10)),
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", null),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
+};
+
+pub fn tool105Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool105_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -1750,6 +1766,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         9 => tool9Schema(),
         10 => tool10Schema(),
         11 => tool11Schema(),
+        105 => tool105Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         14 => tool14Schema(),
@@ -1913,6 +1930,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and verify IP/UDP/TCP/ICMP checksums.",
             .example = "nz 11",
             .usage = "nz 11|-|sniff-csum [-d device] [-f filter] [advanced]",
+        },
+        105 => .{
+            .help = "Sniff and reply to DNS requests with fixed answers.",
+            .example = "nz 105 --hostname www.example.com --hostnameip 192.0.2.10 --authns ns.example.com --authnsip 192.0.2.11 --device eth0",
+            .usage = "nz 105|-|dns-answer -h hostname -H ip -a hostname -A ip [-T uint32] [-d device] [-f data] [-s spoofip]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",

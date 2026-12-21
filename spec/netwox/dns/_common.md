@@ -15,13 +15,16 @@
 
 ## 固定应答 server（104、105）
 
-| 长名 | 短 | 默认 | 含义 |
-|------|-----|------|------|
-| `--hostname` | `-h` | `www.example.com` | A/MX 应答名；PTR 应答字符串 |
-| `--hostnameip` | `-H` | `1.2.3.4` | A 记录 IP |
+以下四个主机/IP 参数在 C 与 nz 中均为**必填**；值列仅保留 HTML 展示示例，
+不会在命令行缺失时自动填入。
+
+| 长名 | 短 | HTML 示例 | 含义 |
+|------|-----|------------|------|
+| `--hostname` | `-h` | `www.example.com` | MX 应答名；PTR 应答字符串 |
+| `--hostnameip` | `-H` | `1.2.3.4` | A（IPv6 时 AAAA）记录 IP |
 | `--authns` | `-a` | `ns.example.com` | 权威 NS 名 |
-| `--authnsip` | `-A` | `1.2.3.5` | 权威 NS A 附加 |
-| `--ttl` | `-T` | `10` | TTL（**秒**） |
+| `--authnsip` | `-A` | `1.2.3.5` | 权威 NS A（或 AAAA）附加 |
+| `--ttl` | `-T` | `10` | TTL（**秒**，默认 10） |
 
 105 专用：`--device`、`--filter`、`--spoofip`（缺省 `best`）；嗅探 filter 自动 AND `udp and port 53`。A 查询**不用** `--hostname`；PTR **不用** `--hostnameip`（C 描述与 `dnspktex_answer` 一致）。
 

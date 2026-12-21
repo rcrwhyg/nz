@@ -415,6 +415,11 @@ pub const sniff_csum = @import("sniff_csum.zig");
 pub const runSniffCsum = sniff_csum.runSniffCsum;
 pub const runSniffCsumWith = sniff_csum.runSniffCsumWith;
 pub const SniffCsumError = sniff_csum.SniffCsumError;
+pub const dns_answer = @import("dns_answer.zig");
+pub const runDnsAnswer = dns_answer.runDnsAnswer;
+pub const runDnsAnswerWith = dns_answer.runDnsAnswerWith;
+pub const DnsAnswerSystemSpoofFactory = dns_answer.SystemSpoofFactory;
+pub const DnsAnswerError = dns_answer.DnsAnswerError;
 
 test {
     std.testing.refAllDecls(@This());
