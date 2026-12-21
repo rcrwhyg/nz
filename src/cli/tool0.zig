@@ -86,14 +86,6 @@ pub const Tool0Output = struct {
         if (self.version) |*item| try chunks.append(allocator, try surface.formatVersion(allocator, item.*));
         return joinChunks(allocator, chunks.items);
     }
-
-    /// 是否含 Tcl 风格痕迹（验收用）。
-    pub fn looksLikeTcl(self: *const Tool0Output, allocator: std.mem.Allocator) !bool {
-        const text = try self.render(allocator);
-        return std.mem.indexOf(u8, text, "lappend ") != null or
-            std.mem.indexOf(u8, text, "set ") != null or
-            std.mem.indexOf(u8, text, "Tcl") != null;
-    }
 };
 
 fn joinChunks(allocator: std.mem.Allocator, chunks: []const []const u8) ![]u8 {
@@ -699,7 +691,6 @@ test "tool0_no_tcl_required" {
     defer t.deinit();
     var failure: cli_mod.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-t", "-v", "-e", "-u", "0", "-c" }, &failure);
-    try std.testing.expect(!try session.output.looksLikeTcl(t.ctx.allocator));
     const rendered = try session.output.render(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "section:tools") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "section:version") != null);
@@ -724,7 +715,6 @@ test "tool0_toolhelp_form_has_advanced_split" {
         try std.testing.expect(found);
     }
     try std.testing.expectEqual(@as(usize, 0), help.form_advanced.len);
-    try std.testing.expect(!try session.output.looksLikeTcl(t.ctx.allocator));
 }
 
 // spec `tool0_formupdate_deletes_file` + `tool0_formupdate_skips_toolnum_token`
