@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 105 |
-| 已登记未实现 | 100 |
+| 已实现 | 106 |
+| 已登记未实现 | 99 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **105 / 186（56.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **106 / 186（57.0%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 16 | 0 | 0 |
-| notnet | 15 | 14 | 1 | 0 |
+| notnet | 15 | 15 | 0 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 11 | 0 | 0 |
@@ -175,6 +175,7 @@
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
 | 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |
+| 222 | `html-unlink-local` | In a HTML file, suppress links pointing to local urls |
 
 ## 后续推进
 

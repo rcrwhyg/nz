@@ -2,7 +2,7 @@
 
 - 模块：dat / html + url
 - 对照：`modules/html/`、`modules/url/urlcanon.c`；工具 133–135、222
-- 状态：partial（urlcanon、htmlfile_urllist 与 htmlfile 绝对化已实现并由工具 133–135 接入；unlink 待续）
+- 状态：implemented（urlcanon、htmlfile_urllist、绝对化与 unlink 均已实现并由工具 133–135、222 接入）
 
 ## 能力
 
@@ -26,7 +26,7 @@
 - [x] `url_canon_collapses_dotdot`
 - [x] `html_urls_all_when_no_filter`
 - [x] `html_abs_rewrites_relative`
-- [ ] `html_unlink_local_keeps_http`
+- [x] `html_unlink_local_keeps_http`
 
 ## 覆盖率
 

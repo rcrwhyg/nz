@@ -397,6 +397,67 @@ pub fn makeAbsolute(
     return out.toOwnedSlice(allocator);
 }
 
+/// 删除 HTML 中指向本地或未知 scheme 的 URL 属性所在开始标签，返回新 HTML。
+///
+/// 对照 `t000222_suppress_local` 与 `htmlfile_urllist_file_write`：`base`、
+/// 非单 URI 格式、空值、无 scheme 或未知 scheme 触发删除整个开始标签；
+/// `http`/`https`/`ftp` 与 `#` 开头锚点保留，并按 `html_data_encode` 重写值。
+pub fn unlinkLocal(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error![]u8 {
+    var extracted = try extractUrls(allocator, input);
+    defer extracted.deinit(allocator);
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var cursor: usize = 0;
+    var index: usize = 0;
+
+    while (index < extracted.items.len) {
+        const tag_begin = extracted.items[index].tag_begin;
+        const tag_end = extracted.items[index].tag_end;
+        var group_end = index + 1;
+        while (group_end < extracted.items.len and
+            extracted.items[group_end].tag_begin == tag_begin)
+        {
+            group_end += 1;
+        }
+
+        var suppress_tag = false;
+        for (extracted.items[index..group_end]) |item| {
+            if (shouldSuppressLocal(item)) {
+                suppress_tag = true;
+                break;
+            }
+        }
+
+        if (suppress_tag) {
+            try out.appendSlice(allocator, input[cursor..tag_begin]);
+            cursor = tag_end;
+        } else {
+            for (extracted.items[index..group_end]) |item| {
+                try replaceValue(allocator, &out, input, &cursor, item, item.value);
+            }
+        }
+        index = group_end;
+    }
+
+    try out.appendSlice(allocator, input[cursor..]);
+    return out.toOwnedSlice(allocator);
+}
+
+fn shouldSuppressLocal(item: UrlItem) bool {
+    if (item.kind == .base_href) return true;
+    if (item.kind.urlFormat() != .one) return true;
+    if (item.value.len == 0) return true;
+    if (item.value[0] == '#') return false;
+    return switch (url_mod.decodeScheme(item.value).scheme) {
+        .http, .https, .ftp => false,
+        .none, .unknown => true,
+    };
+}
+
 const ParsedRefresh = struct {
     seconds: u32,
     target: []const u8,
@@ -1022,6 +1083,58 @@ test "html_make_absolute_encodes_ampersands_in_replacement" {
     const input = "<a href=\"/p?a=1&amp;b=2\"></a>";
     const expected = "<a href=\"http://srv/p?a=1&#38;b=2\"></a>";
     const output = try makeAbsolute(allocator, input, "http://srv/R/index.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+// spec `html_unlink_local_keeps_http`
+test "html_unlink_local_keeps_http" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<a href='http://s/?a=1&amp;b=2'>keep</a>\n" ++
+        "<img src=\"mailto:a@a\">\n" ++
+        "<img src=\"dir/file\">\n" ++
+        "<img src=\"//host/file\">\n" ++
+        "<a href=\"#top\">top</a>";
+    const expected =
+        "<a href=\"http://s/?a=1&#38;b=2\">keep</a>\n" ++
+        "\n\n\n" ++
+        "<a href=\"#top\">top</a>";
+    const output = try unlinkLocal(allocator, input);
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_unlink_local_removes_opening_tag_and_non_single_uri_tags" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<a href=\"local\">text</a>" ++
+        "<base href=\"http://base.test/\">" ++
+        "<object data=\"http://s/movie.swf\"></object>" ++
+        "<meta http-equiv=\"refresh\" content=\"0;url=http://s/\">";
+    const expected = "text</a></object>";
+    const output = try unlinkLocal(allocator, input);
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_unlink_local_suppresses_mixed_tag_when_any_url_is_local" {
+    const allocator = std.testing.allocator;
+    const input = "<img alt=\"a>b\" src=\"http://s/a.png\" longdesc=\"local.html\">";
+    const output = try unlinkLocal(allocator, input);
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings("", output);
+}
+
+test "html_unlink_local_keeps_https_and_ftp" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<img src=\"https://s/i.png\">" ++
+        "<form action=ftp://s/up></form>";
+    const expected =
+        "<img src=\"https://s/i.png\">" ++
+        "<form action=\"ftp://s/up\"></form>";
+    const output = try unlinkLocal(allocator, input);
     defer allocator.free(output);
     try std.testing.expectEqualStrings(expected, output);
 }

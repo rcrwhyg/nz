@@ -1692,6 +1692,16 @@ pub fn tool221Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool221_specs, null) catch unreachable;
 }
 
+/// 工具 222 参数表（对照 `000222.c` / `spec/netwox/http/222.md`）。
+const tool222_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "input HTML file"),
+    ArgSpec.requiredString('o', "dst-file", "output HTML file"),
+};
+
+pub fn tool222Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool222_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -1804,6 +1814,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         219 => tool219Schema(),
         220 => tool220Schema(),
         221 => tool221Schema(),
+        222 => tool222Schema(),
         else => null,
     };
 }
@@ -2322,6 +2333,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Decode a Base64 text file back to binary.",
             .example = "nz 221 -i a.b64 -o a.bin",
             .usage = "nz 221|-|file-b64-dec -i file -o file",
+        },
+        222 => .{
+            .help = "Suppress links pointing to local URLs in an HTML file.",
+            .example = "nz 222 --src-file in.htm --dst-file out.htm",
+            .usage = "nz 222|-|html-unlink-local -i file -o file",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",

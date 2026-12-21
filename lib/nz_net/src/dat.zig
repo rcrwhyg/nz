@@ -36,6 +36,7 @@ pub const HtmlExtractedUrls = html.ExtractedUrls;
 pub const decodeHtmlData = html.decodeData;
 pub const extractHtmlUrls = html.extractUrls;
 pub const htmlMakeAbsolute = html.makeAbsolute;
+pub const htmlUnlinkLocal = html.unlinkLocal;
 pub const DateTime = time.DateTime;
 pub const fromUnixSeconds = time.fromUnixSeconds;
 pub const Regex = regexp.Regex;
