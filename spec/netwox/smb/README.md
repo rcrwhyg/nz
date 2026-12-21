@@ -22,4 +22,4 @@ CI 假通道，不对公网。
 
 198–209（`smb-shares`、`smb-mkdir`、`smb-rmdir`、`smb-mv-dir`、
 `smb-ls`、`smb-rm`、`smb-mv`、`smb-get`、`smb-put`、`smb-get-dir`、
-`smb-put-dir`、`smb-rm-dir`）为 `implemented`；217 仍为 `draft`。
+`smb-put-dir`、`smb-rm-dir`）与 217（`smb-server`）均为 `implemented`。

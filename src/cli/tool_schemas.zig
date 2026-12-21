@@ -1028,6 +1028,30 @@ pub fn tool209Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool209_specs, null) catch unreachable;
 }
 
+/// 工具 217 参数表（对照 `000217.c` / `spec/netwox/smb/217.md`）。
+const tool217_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 139)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('s', "share", "share name", "share"),
+    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('u', "user", "username needed to access", null),
+    ArgSpec.optionalString('w', "password", "password needed to access", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 600000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    boolWithDefault('U', "allow-put", "allow put/write on server", true),
+    ArgSpec.optionalBool('V', "verbose", "display SMB trace"),
+    ArgSpec.optionalBool('D', "debug", "display SMB packets"),
+};
+
+pub fn tool217Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool217_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -2195,6 +2219,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         207 => tool207Schema(),
         208 => tool208Schema(),
         209 => tool209Schema(),
+        217 => tool217Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2893,6 +2918,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Recursively delete a directory on an SMB/CIFS share.",
             .example = "nz 209 --dst-ip 192.0.2.1 --share public --dirname /tmp/tree",
             .usage = "nz 209|-|smb-rm-dir -i ip -s share -f dirname [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
+        },
+        217 => .{
+            .help = "Serve SMB/CIFS v1 shares from a local root directory.",
+            .example = "nz 217 --rootdir /tmp/smbroot --share lab",
+            .usage = "nz 217|-|smb-server [-P 139] [-s share] [-r rootdir] [-u user] [-w pass] [-T uint32] [-c ips] [-U|+U] [-V|+V] [-D|+D]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

@@ -15,6 +15,7 @@ pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
 pub const sock = @import("net/sock.zig");
 pub const smb = @import("net/smb.zig");
+pub const smb_server = @import("net/smb_server.zig");
 pub const spider = @import("net/spider.zig");
 
 comptime {
@@ -26,6 +27,7 @@ comptime {
     _ = @import("net/spoof.zig");
     _ = @import("net/sock.zig");
     _ = @import("net/smb.zig");
+    _ = @import("net/smb_server.zig");
 }
 
 pub const IpAddress = ip.IpAddress;
@@ -74,5 +76,6 @@ test {
     _ = @import("net/conf.zig");
     _ = @import("net/system_inventory.zig");
     _ = @import("net/host.zig");
+    _ = @import("net/smb_server.zig");
     _ = @import("net/spider.zig");
 }

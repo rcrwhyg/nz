@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归上下传与删除；服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归上下传与删除；SMBv1 服务端核心命令已实现）
 
 ## 能力
 
@@ -23,7 +23,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 `renameFile` / `openFileForRead` / `openFileForWrite` / `readFile` /
 `writeFile` / `closeFile` / `getDirectoryRecursive` /
 `putDirectoryRecursive` / `deleteDirectoryRecursive` / `end`）+
-`RemoteFile` + `DirectoryEntry` + `SmbServer` 多客户端 serve。
+`RemoteFile` + `DirectoryEntry` + `nz_net.net.smb_server.Server` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -84,14 +84,25 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   `deleteFile` 与 `deleteDirectory` 后序删除目录树；任一子项失败即
   停止，共享根 `/` 或 `\` 仅清空内容，脚本回放覆盖嵌套文件、空目录、
   后序删除和根目录保护。
+- 服务端 `smb_server.Server`（工具 217）：NetBIOS 会话请求或非 139
+  裸长度前缀；Negotiate `NT LM 0.12`、Lanman/NTLMv1/NTLMv2 会话认证、
+  TreeConnect/TreeDisconnect、Logoff、Echo、IPC$ NetShareEnum；
+  `OPEN_ANDX` / `READ_ANDX` / `WRITE_ANDX` / `CLOSE` / `FLUSH`；
+  QueryInformation/SetInformation、文件与目录创建/删除/重命名；
+  Transaction2 FIND_FIRST2/FIND_NEXT2、QueryPathInformation、
+  QueryFsInformation。假 FS 元数据保持 `smbser.h` 固定值；路径拒绝
+  `..` 与符号链接组件，`--allow-put` 缺省开，关闭时写命令返回
+  `DEVICEWRITEPROTECTED`。
 
 ## 已知缺口
 
-- 客户端 198–209 能力已接入；SMB 服务端（217）尚未实现。
+- 服务端 217 首期覆盖 SMBv1 核心命令；Windows/Samba 完整客户端互操作、
+  锁定、安全描述符、命名管道与非核心 SMBv1 命令尚未覆盖。
+- 服务端每会话跟踪一个活动共享树，并按顺序处理连接；多树与并发连接待扩展。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
-- 真实 TCP 139/445 冒烟不在 CI；依赖 `net/sock` 当前平台能力。
+- 真实 TCP 139 与 Windows/Samba 冒烟不在 CI；依赖 `net/sock` 当前平台能力。
 
 ## 非目标
 
@@ -115,12 +126,12 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_dirrec_get_fake_tree`
 - [x] `smb_dirrec_put_fake_tree`
 - [x] `smb_dirrec_delete_fake_tree`
-- [ ] `smb_server_allow_put_default_on`
-- [ ] `smb_server_allowed_clients_reject`
+- [x] `smb_server_allow_put_default_on`
+- [x] `smb_server_allowed_clients_reject`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 TCP 139 在 CI 不测。
+库代码目标 ≥ 95%。缺口：真 TCP 139 与 Windows/Samba 客户端互操作在 CI 不测。
 
 ## 依赖
 

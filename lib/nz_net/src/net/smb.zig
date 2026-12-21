@@ -2549,12 +2549,12 @@ fn readU32Le(data: []const u8, offset: usize) u32 {
     return std.mem.readInt(u32, data[offset..][0..4], .little);
 }
 
-const NtlmV2Result = struct {
+pub const NtlmV2Result = struct {
     ntlm_response: []u8,
     lm_response: [24]u8,
 };
 
-fn lmHash(password: []const u8) [16]u8 {
+pub fn lmHash(password: []const u8) [16]u8 {
     var padded: [14]u8 = @splat(0);
     const length = @min(password.len, padded.len);
     for (password[0..length], 0..) |byte, index| {
@@ -2567,7 +2567,7 @@ fn lmHash(password: []const u8) [16]u8 {
     return result;
 }
 
-fn challengeResponse(
+pub fn challengeResponse(
     challenge: [8]u8,
     password_hash: [16]u8,
 ) [24]u8 {
@@ -2587,7 +2587,7 @@ fn challengeResponse(
     return result;
 }
 
-fn ntlmV1Hash(password: []const u8) [16]u8 {
+pub fn ntlmV1Hash(password: []const u8) [16]u8 {
     const length: usize = @min(password.len, 14);
     var utf16: [28]u8 = @splat(0);
     for (password[0..length], 0..) |byte, index| {
@@ -2650,7 +2650,7 @@ fn ntlmV2Responses(
     );
 }
 
-fn ntlmV2ResponsesWithBlob(
+pub fn ntlmV2ResponsesWithBlob(
     allocator: std.mem.Allocator,
     challenge: [8]u8,
     username: []const u8,

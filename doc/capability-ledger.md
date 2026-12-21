@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 132 |
-| 已登记未实现 | 73 |
+| 已实现 | 133 |
+| 已登记未实现 | 72 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **132 / 186（71.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **133 / 186（71.5%）** |
 
 ## 按族
 
@@ -64,7 +64,7 @@
 | server-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-smtp | 1 | 0 | 1 | 0 |
 | server-tcp-ident | 1 | 1 | 0 | 0 |
-| server-tcp-smb | 1 | 0 | 1 | 0 |
+| server-tcp-smb | 1 | 1 | 0 | 0 |
 
 ## 已实现工具
 
@@ -198,6 +198,7 @@
 | 214 | `trace-map` | Traceroute discovery: graph of network topology |
 | 215 | `trace-map-eth` | Traceroute discovery (EthIp spoof) |
 | 216 | `beep` | Beep |
+| 217 | `smb-server` | SMB/CIFS server |
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
 | 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |
