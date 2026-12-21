@@ -11,39 +11,18 @@ const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
+const ftp_common = @import("ftp_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
-const IpAddress = nz_net.net.ip.IpAddress;
-const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
-const ParsedArgs = nz_arg.ParsedArgs;
-const client_socket = nz_net.net.sock;
-const SockInfo = client_socket.SockInfo;
 const ftp = nz_net.net.ftp;
 
 /// 工具 111 失败。
-pub const FtpLsError = ftp.Error || error{
-    /// 参数解析失败。
-    Parse,
-    /// 终端输出失败。
-    Output,
-};
+pub const FtpLsError = ftp_common.Error;
 
 const Options = struct {
-    destination_ip: IpAddress,
-    destination_port: u16,
-    source_ip: ?IpAddress,
-    source_port: u16,
-    device: ?[]const u8,
-    source_ethernet: ?EthernetAddress,
-    destination_ethernet: ?EthernetAddress,
-    ip4_options: []const u8,
-    ip6_extensions: []const u8,
-    user: []const u8,
-    password: []const u8,
-    passive: bool,
+    common: ftp_common.Options,
     dirname: []const u8,
-    timeout_ms: u32,
 };
 
 const ParseOutcome = union(enum) {
@@ -63,27 +42,17 @@ pub fn runFtpLs(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
-            var control = client_socket.openTcpClient(
-                ctx.io,
-                buildSockInfo(options),
-            ) catch |open_error| switch (open_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.InvalidParameter => {
-                    setInvalid(failure, "TCP endpoint", "invalid");
-                    return FtpLsError.Parse;
-                },
-                error.NotImplemented => {
-                    setNotImplemented(failure, "TCP client");
-                    return FtpLsError.NotImplemented;
-                },
-                else => {
-                    setOpenFailure(failure, "TCP FTP control socket", null);
-                    return FtpLsError.Channel;
-                },
-            };
+            try ftp_common.ensureTransportSupported(
+                options.common,
+                failure,
+            );
+            var control = try ftp_common.openControl(
+                ctx,
+                options.common,
+                failure,
+            );
             defer control.close();
-            var data_backend = RealDataBackend{ .io = ctx.io };
+            var data_backend = ftp_common.RealDataBackend{ .io = ctx.io };
             try execute(
                 ctx,
                 options,
@@ -110,7 +79,10 @@ pub fn runFtpLsWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
+            try ftp_common.ensureTransportSupported(
+                options.common,
+                failure,
+            );
             try execute(ctx, options, control, data_backend, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -124,34 +96,33 @@ fn execute(
     data_backend: anytype,
     failure: ?*Fail,
 ) FtpLsError!void {
-    const config = ftp.Config{
-        .destination_ip = options.destination_ip,
-        .destination_port = options.destination_port,
-        .user = options.user,
-        .password = options.password,
-        .passive = options.passive,
-        .timeout_ms = options.timeout_ms,
-    };
     var session = ftp.Session(@TypeOf(control)).init(
         ctx.allocator,
         ctx.io,
         control,
-        config,
+        ftp_common.buildConfig(options.common),
     );
     defer session.deinit();
     session.begin() catch |session_error| {
-        return failFtp(session_error, failure, "FTP greeting");
+        return ftp_common.failFtp(
+            session_error,
+            failure,
+            "FTP greeting",
+        );
     };
     session.login() catch |session_error| {
-        return failFtp(session_error, failure, "FTP login");
+        return ftp_common.failFtp(session_error, failure, "FTP login");
     };
     defer session.quit();
 
-    const entries = if (options.passive)
+    const entries = if (options.common.passive)
         try listPassive(ctx, options, &session, data_backend, failure)
     else blk: {
         const local_ip = control.localIp() orelse {
-            setOperationFailure(failure, "FTP local address");
+            ftp_common.setOperationFailure(
+                failure,
+                "FTP local address",
+            );
             return FtpLsError.Channel;
         };
         break :blk try listActive(
@@ -167,7 +138,7 @@ fn execute(
 
     try renderEntries(ctx, entries, failure);
     ctx.stdout.flush() catch {
-        setOperationFailure(failure, "FTP output");
+        ftp_common.setOperationFailure(failure, "FTP output");
         return FtpLsError.Output;
     };
 }
@@ -180,26 +151,42 @@ fn listPassive(
     failure: ?*Fail,
 ) FtpLsError![]ftp.DirectoryEntry {
     const endpoint = session.enterPassive() catch |session_error| {
-        return failFtp(session_error, failure, "FTP passive mode");
+        return ftp_common.failFtp(
+            session_error,
+            failure,
+            "FTP passive mode",
+        );
     };
     const data = data_backend.connectPassive(endpoint) catch |data_error| {
-        return failFtp(data_error, failure, "FTP data connection");
+        return ftp_common.failFtp(
+            data_error,
+            failure,
+            "FTP data connection",
+        );
     };
     defer data.close();
     session.startList(options.dirname) catch |session_error| {
-        return failFtp(session_error, failure, "FTP LIST");
+        return ftp_common.failFtp(session_error, failure, "FTP LIST");
     };
     const entries = ftp.readDirectoryEntries(
         ctx.allocator,
         ctx.io,
         data,
-        options.timeout_ms,
+        options.common.timeout_ms,
     ) catch |read_error| {
-        return failFtp(read_error, failure, "FTP directory data");
+        return ftp_common.failFtp(
+            read_error,
+            failure,
+            "FTP directory data",
+        );
     };
     errdefer ftp.freeDirectoryEntries(ctx.allocator, entries);
     session.finishData() catch |session_error| {
-        return failFtp(session_error, failure, "FTP transfer end");
+        return ftp_common.failFtp(
+            session_error,
+            failure,
+            "FTP transfer end",
+        );
     };
     return entries;
 }
@@ -208,38 +195,58 @@ fn listActive(
     ctx: *RunCtx,
     options: Options,
     session: anytype,
-    local_ip: IpAddress,
+    local_ip: nz_net.net.ip.IpAddress,
     data_backend: anytype,
     failure: ?*Fail,
 ) FtpLsError![]ftp.DirectoryEntry {
     var listener = data_backend.openActive(local_ip) catch |listen_error| {
-        return failFtp(listen_error, failure, "FTP active listener");
+        return ftp_common.failFtp(
+            listen_error,
+            failure,
+            "FTP active listener",
+        );
     };
     defer listener.close();
     session.enterActive(
         local_ip,
         listener.localPort(),
     ) catch |session_error| {
-        return failFtp(session_error, failure, "FTP active mode");
+        return ftp_common.failFtp(
+            session_error,
+            failure,
+            "FTP active mode",
+        );
     };
     session.startList(options.dirname) catch |session_error| {
-        return failFtp(session_error, failure, "FTP LIST");
+        return ftp_common.failFtp(session_error, failure, "FTP LIST");
     };
     const data = listener.accept() catch |accept_error| {
-        return failFtp(accept_error, failure, "FTP active accept");
+        return ftp_common.failFtp(
+            accept_error,
+            failure,
+            "FTP active accept",
+        );
     };
     defer data.close();
     const entries = ftp.readDirectoryEntries(
         ctx.allocator,
         ctx.io,
         data,
-        options.timeout_ms,
+        options.common.timeout_ms,
     ) catch |read_error| {
-        return failFtp(read_error, failure, "FTP directory data");
+        return ftp_common.failFtp(
+            read_error,
+            failure,
+            "FTP directory data",
+        );
     };
     errdefer ftp.freeDirectoryEntries(ctx.allocator, entries);
     session.finishData() catch |session_error| {
-        return failFtp(session_error, failure, "FTP transfer end");
+        return ftp_common.failFtp(
+            session_error,
+            failure,
+            "FTP transfer end",
+        );
     };
     return entries;
 }
@@ -255,28 +262,28 @@ fn renderEntries(
                 "{s} (file of size {d})\n",
                 .{ entry.name, entry.file_size },
             ) catch {
-                setOperationFailure(failure, "FTP output");
+                ftp_common.setOperationFailure(failure, "FTP output");
                 return FtpLsError.Output;
             },
             .directory => ctx.stdout.print(
                 "{s} (dir)\n",
                 .{entry.name},
             ) catch {
-                setOperationFailure(failure, "FTP output");
+                ftp_common.setOperationFailure(failure, "FTP output");
                 return FtpLsError.Output;
             },
             .link => ctx.stdout.print(
                 "{s} (link to {s})\n",
                 .{ entry.name, entry.link_target orelse "" },
             ) catch {
-                setOperationFailure(failure, "FTP output");
+                ftp_common.setOperationFailure(failure, "FTP output");
                 return FtpLsError.Output;
             },
             else => ctx.stdout.print(
                 "{s}\n",
                 .{entry.name},
             ) catch {
-                setOperationFailure(failure, "FTP output");
+                ftp_common.setOperationFailure(failure, "FTP output");
                 return FtpLsError.Output;
             },
         }
@@ -304,234 +311,15 @@ fn parseOptions(
     switch (outcome) {
         .help => |help| return .{ .help = help.include_advanced },
         .parsed => |*values| {
-            const destination_text = values.getString('i').?;
-            const destination_ip = IpAddress.parse(destination_text) catch {
-                setInvalid(failure, "dst-ip", destination_text);
-                return FtpLsError.Parse;
-            };
-            const destination_port = try parsePortOption(
-                values,
-                'p',
-                "dst-port",
-                ftp.default_port,
-                failure,
-            );
-            const source_port = try parsePortOption(
-                values,
-                'P',
-                "src-port",
-                0,
-                failure,
-            );
-            const source_ip = try parseOptionalIp(
-                values,
-                'I',
-                "src-ip",
-                failure,
-            );
-            const source_ethernet = try parseOptionalEthernet(
-                values,
-                'E',
-                "src-eth",
-                failure,
-            );
-            const destination_ethernet = try parseOptionalEthernet(
-                values,
-                'e',
-                "dst-eth",
-                failure,
-            );
-
             return .{ .options = .{
-                .destination_ip = destination_ip,
-                .destination_port = destination_port,
-                .source_ip = source_ip,
-                .source_port = source_port,
-                .device = optionalNonEmpty(values.getString('d')),
-                .source_ethernet = source_ethernet,
-                .destination_ethernet = destination_ethernet,
-                .ip4_options = values.getString('o') orelse "",
-                .ip6_extensions = values.getString('O') orelse "",
-                .user = values.getString('u') orelse ftp.default_user,
-                .password = values.getString('a') orelse
-                    ftp.default_password,
-                .passive = values.getBool('V') orelse false,
+                .common = try ftp_common.parseBaseOptions(
+                    values,
+                    failure,
+                ),
                 .dirname = values.getString('D').?,
-                .timeout_ms = values.getU32('T') orelse
-                    ftp.default_timeout_ms,
             } };
         },
     }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) FtpLsError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return FtpLsError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return FtpLsError.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return FtpLsError.NotImplemented;
-    }
-}
-
-fn buildSockInfo(options: Options) SockInfo {
-    return .{
-        .socket_type = .tcp_client,
-        .init_mode = client_socket.clientInitMode(
-            options.device != null,
-            options.source_ethernet != null,
-            options.destination_ethernet != null,
-        ),
-        .local_ip = options.source_ip,
-        .local_port = options.source_port,
-        .remote_ip = options.destination_ip,
-        .remote_port = options.destination_port,
-        .address_family = addressFamily(options.destination_ip),
-        .device = options.device,
-        .source_ethernet = options.source_ethernet,
-        .destination_ethernet = options.destination_ethernet,
-        .ip4_options = options.ip4_options,
-        .ip6_extensions = options.ip6_extensions,
-    };
-}
-
-fn addressFamily(address: IpAddress) client_socket.AddressFamily {
-    return switch (address) {
-        .v4 => .ip4,
-        .v6 => .ip6,
-    };
-}
-
-fn failFtp(
-    value: ftp.Error,
-    failure: ?*Fail,
-    operation: []const u8,
-) FtpLsError {
-    switch (value) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidParameter => {
-            setOperationFailure(failure, operation);
-            return FtpLsError.InvalidParameter;
-        },
-        error.Protocol => {
-            setOperationFailure(failure, operation);
-            return FtpLsError.Protocol;
-        },
-        error.Authentication => {
-            setOperationFailure(failure, "FTP authentication");
-            return FtpLsError.Authentication;
-        },
-        error.CommandFailed => {
-            setOperationFailure(failure, operation);
-            return FtpLsError.CommandFailed;
-        },
-        error.Timeout => {
-            setOperationFailure(failure, "FTP timeout");
-            return FtpLsError.Timeout;
-        },
-        error.Channel => {
-            setOperationFailure(failure, "FTP channel");
-            return FtpLsError.Channel;
-        },
-        error.NotImplemented => {
-            setNotImplemented(failure, "FTP client");
-            return FtpLsError.NotImplemented;
-        },
-    }
-}
-
-fn parsePortOption(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    fallback_port: u16,
-    failure: ?*Fail,
-) FtpLsError!u16 {
-    if (!values.isset(key)) return fallback_port;
-    const raw = values.getU32(key).?;
-    if (raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 0-65535");
-        return FtpLsError.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalIp(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) FtpLsError!?IpAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return IpAddress.parse(text) catch {
-        setInvalid(failure, field, text);
-        return FtpLsError.Parse;
-    };
-}
-
-fn parseOptionalEthernet(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) FtpLsError!?EthernetAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return nz_net.net.ethernet.parseEthernetAddress(text) catch {
-        setInvalid(failure, field, text);
-        return FtpLsError.Parse;
-    };
-}
-
-fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
-    const value = text orelse return null;
-    return if (value.len == 0) null else value;
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
-    }
-}
-
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
-}
-
-fn setOpenFailure(
-    failure: ?*Fail,
-    subject: []const u8,
-    path: ?[]const u8,
-) void {
-    if (failure) |f| {
-        f.* = .{
-            .io_failure = .{
-                .operation = .open,
-                .subject = subject,
-                .path = path,
-            },
-        };
-    }
-}
-
-fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
-    if (failure) |f| f.* = .{ .operation_failed = operation };
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
@@ -563,124 +351,11 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     return buf.toOwned();
 }
 
-const RealDataBackend = struct {
-    io: std.Io,
-    passive_client: client_socket.TcpClient = undefined,
-
-    fn connectPassive(
-        self: *RealDataBackend,
-        endpoint: ftp.DataEndpoint,
-    ) ftp.Error!*client_socket.TcpClient {
-        self.passive_client = client_socket.openTcpClient(
-            self.io,
-            .{
-                .socket_type = .tcp_client,
-                .init_mode = .real_easy,
-                .remote_ip = endpoint.ip,
-                .remote_port = endpoint.port,
-                .address_family = addressFamily(endpoint.ip),
-            },
-        ) catch |open_error| return mapSocketError(open_error);
-        return &self.passive_client;
-    }
-
-    fn openActive(
-        self: *RealDataBackend,
-        local_ip: IpAddress,
-    ) ftp.Error!RealActiveListener {
-        const server = client_socket.openTcpServer(
-            self.io,
-            .{
-                .socket_type = .tcp_server,
-                .init_mode = .real_easy,
-                .local_ip = local_ip,
-                .local_port = 0,
-                .address_family = addressFamily(local_ip),
-            },
-        ) catch |open_error| return mapSocketError(open_error);
-        return .{ .server = server };
-    }
-};
-
-const RealActiveListener = struct {
-    server: client_socket.TcpServer,
-    accepted: client_socket.TcpClient = undefined,
-    has_accepted: bool = false,
-
-    fn localPort(self: *const RealActiveListener) u16 {
-        return self.server.localPort();
-    }
-
-    fn accept(
-        self: *RealActiveListener,
-    ) ftp.Error!*client_socket.TcpClient {
-        self.accepted = self.server.accept() catch |accept_error|
-            return mapSocketError(accept_error);
-        self.has_accepted = true;
-        return &self.accepted;
-    }
-
-    fn close(self: *RealActiveListener) void {
-        if (self.has_accepted) self.accepted.close();
-        self.server.close();
-    }
-};
-
-fn mapSocketError(value: anyerror) ftp.Error {
-    if (value == error.OutOfMemory) return error.OutOfMemory;
-    if (value == error.InvalidParameter) return error.InvalidParameter;
-    if (value == error.NotImplemented) return error.NotImplemented;
-    return error.Channel;
-}
-
 const harness = @import("../test_harness.zig");
-const FakeTcpClient = client_socket.FakeTcpClient;
-const FakeTcpEvent = client_socket.FakeTcpEvent;
-
-const FakeActiveListener = struct {
-    client: *FakeTcpClient,
-    local_port: u16,
-    closed: bool = false,
-
-    fn localPort(self: *const FakeActiveListener) u16 {
-        return self.local_port;
-    }
-
-    fn accept(self: *FakeActiveListener) ftp.Error!*FakeTcpClient {
-        return self.client;
-    }
-
-    fn close(self: *FakeActiveListener) void {
-        self.closed = true;
-    }
-};
-
-const FakeDataBackend = struct {
-    passive_client: ?*FakeTcpClient = null,
-    active_client: ?*FakeTcpClient = null,
-    active_port: u16 = 50_000,
-    passive_endpoint: ?ftp.DataEndpoint = null,
-    active_local_ip: ?IpAddress = null,
-
-    fn connectPassive(
-        self: *FakeDataBackend,
-        endpoint: ftp.DataEndpoint,
-    ) ftp.Error!*FakeTcpClient {
-        self.passive_endpoint = endpoint;
-        return self.passive_client orelse error.Channel;
-    }
-
-    fn openActive(
-        self: *FakeDataBackend,
-        local_ip: IpAddress,
-    ) ftp.Error!FakeActiveListener {
-        self.active_local_ip = local_ip;
-        return .{
-            .client = self.active_client orelse return error.Channel,
-            .local_port = self.active_port,
-        };
-    }
-};
+const test_backend = @import("ftp_test_backend.zig");
+const FakeTcpClient = nz_net.net.sock.FakeTcpClient;
+const FakeTcpEvent = nz_net.net.sock.FakeTcpEvent;
+const IpAddress = nz_net.net.ip.IpAddress;
 
 // spec `t111_help_parses`
 test "t111_help_parses" {
@@ -688,7 +363,7 @@ test "t111_help_parses" {
     defer t.deinit();
     var control = FakeTcpClient.init(t.ctx.allocator, &.{});
     defer control.deinit();
-    var backend = FakeDataBackend{};
+    var backend = test_backend.FakeDataBackend{};
 
     const output = try runFtpLsWith(
         &t.ctx,
@@ -721,7 +396,7 @@ test "t111_lists_remote_dir" {
     defer control.deinit();
     var data = FakeTcpClient.init(t.ctx.allocator, &data_events);
     defer data.deinit();
-    var backend = FakeDataBackend{ .passive_client = &data };
+    var backend = test_backend.FakeDataBackend{ .passive_client = &data };
 
     _ = try runFtpLsWith(
         &t.ctx,
@@ -782,7 +457,7 @@ test "t111_anonymous_defaults" {
     control.local_ip = try IpAddress.parse("192.0.2.20");
     var data = FakeTcpClient.init(t.ctx.allocator, &data_events);
     defer data.deinit();
-    var backend = FakeDataBackend{ .active_client = &data };
+    var backend = test_backend.FakeDataBackend{ .active_client = &data };
 
     _ = try runFtpLsWith(
         &t.ctx,
@@ -823,7 +498,7 @@ test "t111_rejects_unsupported_transport_and_invalid_values" {
     defer t.deinit();
     var control = FakeTcpClient.init(t.ctx.allocator, &.{});
     defer control.deinit();
-    var backend = FakeDataBackend{};
+    var backend = test_backend.FakeDataBackend{};
     var failure: Fail = .none;
 
     try std.testing.expectError(

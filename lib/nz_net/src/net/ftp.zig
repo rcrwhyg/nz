@@ -29,6 +29,8 @@ pub const Error = error{
     Protocol,
     /// 服务器拒绝用户名或密码。
     Authentication,
+    /// 远端文件或目录不存在。
+    NotFound,
     /// 命令返回非预期状态。
     CommandFailed,
     /// 在时限内未读到完整应答或数据行。
@@ -37,6 +39,8 @@ pub const Error = error{
     Channel,
     /// 当前路径未实现。
     NotImplemented,
+    /// 本地文件读写失败。
+    FileIo,
     /// 内存不足。
     OutOfMemory,
 };
@@ -254,6 +258,27 @@ pub fn Session(comptime Transport: type) type {
             if (reply.code != 150) return error.Protocol;
         }
 
+        /// 切换为二进制传输模式（TYPE I）。
+        pub fn binary(self: *@This()) Error!void {
+            try self.sendCommand("TYPE", "I");
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code != 200) return error.Protocol;
+        }
+
+        /// 发送 RETR 并确认进入数据阶段；550 映射为 NotFound。
+        pub fn startRetr(
+            self: *@This(),
+            remote_file: []const u8,
+        ) Error!void {
+            try self.sendCommand("RETR", remote_file);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code == 150) return;
+            if (reply.code == 550) return error.NotFound;
+            return error.Protocol;
+        }
+
         /// 读取数据阶段结束后的 226 回复。
         pub fn finishData(self: *@This()) Error!void {
             var reply = try self.readReply();
@@ -426,6 +451,33 @@ pub fn readDirectoryEntries(
         }
     }
     return entries.toOwnedSlice(allocator) catch return error.OutOfMemory;
+}
+
+/// 从 FTP 数据通道接收原始字节并顺序写入本地文件。
+pub fn receiveFileData(
+    io: std.Io,
+    reader: anytype,
+    file: std.Io.File,
+    timeout_ms: u32,
+) Error!u64 {
+    var buffer: [8192]u8 = undefined;
+    var total: u64 = 0;
+    while (true) {
+        const result = reader.read(
+            &buffer,
+            if (timeout_ms == 0) null else timeout_ms,
+        ) catch |read_error| return mapSocketError(read_error);
+        switch (result) {
+            .data => |bytes| {
+                if (bytes.len == 0) return error.Channel;
+                file.writeStreamingAll(io, bytes) catch
+                    return error.FileIo;
+                total += bytes.len;
+            },
+            .ended => return total,
+            .timeout => return error.Timeout,
+        }
+    }
 }
 
 /// 解析一条 Unix `ls -l` 风格的 FTP LIST 行。
@@ -694,6 +746,103 @@ test "ftp_multiline_reply_and_commands" {
     try std.testing.expectEqualStrings("PASV\r\n", fake.sent.items[2]);
     try std.testing.expectEqualStrings("LIST /pub\r\n", fake.sent.items[3]);
     try std.testing.expectEqualStrings("QUIT\r\n", fake.sent.items[4]);
+}
+
+test "ftp_get_writes_local_file" {
+    const allocator = std.testing.allocator;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "download.bin" },
+    );
+    defer allocator.free(local_path);
+
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening binary data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "221 Goodbye\r\n" }};
+    const data_events = [_]sock.FakeTcpEvent{.{ .data = "ab\x00cd" }};
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var data = sock.FakeTcpClient.init(allocator, &data_events);
+    defer data.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.binary();
+    const endpoint = try session.enterPassive();
+    try std.testing.expectEqual(@as(u16, 50_000), endpoint.port);
+    var file = try std.Io.Dir.cwd().createFile(
+        std.testing.io,
+        local_path,
+        .{ .truncate = true },
+    );
+    var file_open = true;
+    defer if (file_open) file.close(std.testing.io);
+    try session.startRetr("/pub/download.bin");
+    const written = try receiveFileData(
+        std.testing.io,
+        &data,
+        file,
+        60_000,
+    );
+    file.close(std.testing.io);
+    file_open = false;
+    try session.finishData();
+    session.quit();
+    try std.testing.expectEqual(@as(u64, 5), written);
+
+    const contents = try std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        local_path,
+        allocator,
+        .limited(16),
+    );
+    defer allocator.free(contents);
+    try std.testing.expectEqualStrings("ab\x00cd", contents);
+    try std.testing.expectEqualStrings("TYPE I\r\n", control.sent.items[2]);
+    try std.testing.expectEqualStrings(
+        "RETR /pub/download.bin\r\n",
+        control.sent.items[4],
+    );
+}
+
+test "ftp_retr_not_found" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{ .data = "550 No such file or directory\r\n" }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{ .destination_ip = try IpAddress.parse("192.0.2.10") },
+    );
+    defer session.deinit();
+
+    try std.testing.expectError(
+        error.NotFound,
+        session.startRetr("/missing"),
+    );
+    try std.testing.expectEqualStrings(
+        "RETR /missing\r\n",
+        fake.sent.items[0],
+    );
 }
 
 test "ftp_active_ipv4_and_ipv6_commands" {
