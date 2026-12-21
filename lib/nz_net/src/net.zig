@@ -13,6 +13,7 @@ pub const conf = @import("net/conf.zig");
 pub const system_inventory = @import("net/system_inventory.zig");
 pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
+pub const sock = @import("net/sock.zig");
 pub const spider = @import("net/spider.zig");
 
 comptime {
@@ -22,6 +23,7 @@ comptime {
     _ = @import("net/bpf.zig");
     _ = @import("net/sniff.zig");
     _ = @import("net/spoof.zig");
+    _ = @import("net/sock.zig");
 }
 
 pub const IpAddress = ip.IpAddress;
@@ -43,6 +45,9 @@ pub const Reachability = conf.Reachability;
 pub const FakeLocalConfiguration = conf.FakeLocalConfiguration;
 pub const SystemLocalConfiguration = system_inventory.SystemLocalConfiguration;
 pub const SpiderConfig = spider.SpiderConfig;
+pub const SockInfo = sock.SockInfo;
+pub const UdpClient = sock.UdpClient;
+pub const FakeUdpClient = sock.FakeUdpClient;
 pub const localToUrl = spider.localToUrl;
 pub const urlToLocal = spider.urlToLocal;
 

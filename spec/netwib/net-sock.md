@@ -2,7 +2,7 @@
 
 - 模块：net / sock
 - 对照：`netwib-doc_html/` socket 段 + `net/sock*.h`；netwox `modules/sock.c`
-- 状态：draft
+- 状态：partial（首期：UDP 客户端 REAL/REALEASY + 假通道 + 初始化路径分类；TCP、服务端/多客户服务、VIRT 与 IP 选项注入待续）
 
 ## 能力
 
@@ -19,6 +19,20 @@
 ## Zig 形状
 
 `SockInfo`（类型、init 路径、地址、opts）+ `openClient` / `openServer` / `acceptMulser` + `Io` 接口（read/write/wait，comptime 约定）。禁止 `netwib_*`。本闸不加运行时依赖。
+
+## 首期实现（2026-12-10）
+
+- 新增 `net/sock.zig`：`SockInfo`、`SocketType`、`InitMode`、
+  `clientInitMode` / `serverInitMode` 纯分类、`UdpClient` 与 `FakeUdpClient`。
+- `UdpClient` 基于 `std.Io.net.Socket`：按远端地址族绑定未指定/显式本地地址，
+  `send` 发数据报，`receive` 以 `std.Io.Timeout` 等待，`close` 幂等关闭；
+  保存系统分配的实际本地端口。Linux 由 `std.posix` 路由到裸 syscall，
+  macOS 走既有 libSystem 路径。
+- 当前 VIRT、IPv4/IPv6 选项注入、TCP、服务端/多客户通道显式返回
+  `NotImplemented` 或保持后续切片，不静默降级。
+- 本机一次性回环冒烟验证真实 UDP 收发与端口匹配；CI 仍只依赖
+  `FakeUdpClient`，不对公网、不依赖 root。
+
 ## 非目标
 
 - 不在本 spec 定义 perf 消息格式（见 [transport/_common.md](../netwox/transport/_common.md)）
@@ -27,6 +41,10 @@
 
 ## 验收
 
+- [x] `sock_udp_init_mode_routing`：REAL/REALEASY/VIRT 分类
+- [x] `sock_udp_client_rejects_virt_options_and_family_mismatch`：未实现路径与地址族冲突显式失败
+- [x] `sock_fake_udp_records_send_and_replies`：假客户端记录发送、超时并回放响应
+- [x] `sock_std_address_mapping_preserves_family_and_port`：地址族与端口映射
 - [ ] `sock_tcp_cli_fake_connects`：假通道记下目的 IP/端口
 - [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
@@ -35,7 +53,8 @@
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 OS 套接字在 CI 可能测不到，缺口写「仅假后端计入覆盖」。
+库代码目标 ≥ 95%。缺口：真 OS 套接字在 CI 可能测不到，仅假后端计入覆盖；
+TCP、服务端/多客户、VIRT 与 IP 选项尚待后续切片。
 
 ## 依赖
 

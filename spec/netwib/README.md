@@ -18,6 +18,7 @@
 | [net-spoof.md](net-spoof.md) | 伪造发送通道与假后端（相位 7） |
 | [net-sock.md](net-sock.md) | TCP/UDP 套接字与虚拟 sockv（相位 9） |
 | [pkt-dns.md](pkt-dns.md) | DNS 编解码、查询与固定应答（相位 10） |
+| [pkt-ntp.md](pkt-ntp.md) | NTP/SNTP 头与时间戳编解码（相位 10） |
 | [proto-http.md](proto-http.md) | HTTP 客户端/服务端与 URL 下载（相位 10） |
 | [proto-html.md](proto-html.md) | 离线 HTML/URL 处理（相位 10） |
 | [proto-spider.md](proto-spider.md) | Web spider 与本地映射（相位 10） |

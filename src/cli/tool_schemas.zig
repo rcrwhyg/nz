@@ -1580,6 +1580,30 @@ pub fn tool187Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool187_specs, null) catch unreachable;
 }
 
+/// 工具 180 参数表（对照 `000180.c` / `spec/netwox/sntp/180.md`）。
+const tool180_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 123)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalU32('V', "version", "protocol version", 3)),
+    boolWithDefault('r', "disp-rfc822", "display rfc822 date", true),
+    ArgSpec.optionalBool('u', "disp-unixdate", "display unix date(1) format"),
+    ArgSpec.optionalBool('h', "disp-human", "display human readable time"),
+    ArgSpec.optionalBool('s', "disp-sec", "display seconds"),
+    ArgSpec.optionalBool('n', "disp-secnsec", "display seconds and nanoseconds"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 2000)),
+};
+
+pub fn tool180Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool180_specs, null) catch unreachable;
+}
+
 /// 工具 186 参数表（对照 `000186.c` / `spec/netwox/files/186.md`）。
 const tool186_specs = [_]ArgSpec{
     ArgSpec.requiredU32('m', "millisecond", "number of milliseconds"),
@@ -1854,6 +1878,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
+        180 => tool180Schema(),
         190 => tool190Schema(),
         191 => tool191Schema(),
         213 => tool213Schema(),
@@ -2417,6 +2442,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display date and time.",
             .example = "nz 187",
             .usage = "nz 187|-|datetime [-t uint32] [-r|+r] [-u|+u] [-h|+h] [-s|+s] [-n|+n]",
+        },
+        180 => .{
+            .help = "Query an SNTP server and display its transmit timestamp.",
+            .example = "nz 180 --dst-ip 192.0.2.123",
+            .usage = "nz 180|-|sntp-client -i ip [-p port] [-P port] [-I ip] [-V uint32] [-r|-u|-h|-s|-n] [-T uint32] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

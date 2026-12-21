@@ -420,6 +420,10 @@ pub const runDnsAnswer = dns_answer.runDnsAnswer;
 pub const runDnsAnswerWith = dns_answer.runDnsAnswerWith;
 pub const DnsAnswerSystemSpoofFactory = dns_answer.SystemSpoofFactory;
 pub const DnsAnswerError = dns_answer.DnsAnswerError;
+pub const sntp_client = @import("sntp_client.zig");
+pub const runSntpClient = sntp_client.runSntpClient;
+pub const runSntpClientWith = sntp_client.runSntpClientWith;
+pub const SntpClientError = sntp_client.SntpClientError;
 
 test {
     std.testing.refAllDecls(@This());
