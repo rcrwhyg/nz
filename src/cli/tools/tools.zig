@@ -349,6 +349,9 @@ pub const SpiderConfSampleError = spider_conf_sample.SpiderConfSampleError;
 pub const spider_file_to_url = @import("spider_file_to_url.zig");
 pub const runSpiderFileToUrl = spider_file_to_url.runSpiderFileToUrl;
 pub const SpiderFileToUrlError = spider_file_to_url.SpiderFileToUrlError;
+pub const spider_url_to_file = @import("spider_url_to_file.zig");
+pub const runSpiderUrlToFile = spider_url_to_file.runSpiderUrlToFile;
+pub const SpiderUrlToFileError = spider_url_to_file.SpiderUrlToFileError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -513,6 +516,7 @@ test {
     _ = @import("html_unlink_local.zig");
     _ = @import("spider_conf_sample.zig");
     _ = @import("spider_file_to_url.zig");
+    _ = @import("spider_url_to_file.zig");
     _ = @import("chunk_files.zig");
     _ = @import("file_io.zig");
     _ = @import("dlt_compat.zig");

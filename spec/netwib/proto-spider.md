@@ -2,7 +2,7 @@
 
 - 模块：net / webspider
 - 对照：`modules/webspider/`；工具 137–139、210–212
-- 状态：partial（webspidercf 读写与 urllist 双向映射已实现并由工具 137/211 接入；212 与 spider 流水线待续）
+- 状态：partial（webspidercf 读写与 urllist 双向映射已实现并由工具 137/211/212 接入；138/139/210 spider 流水线待续）
 
 ## 能力
 
