@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归上下传；其余目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归上下传与删除；服务端待续）
 
 ## 能力
 
@@ -22,8 +22,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 `deleteDirectory` / `renameDirectory` / `listDirectory` / `deleteFile` /
 `renameFile` / `openFileForRead` / `openFileForWrite` / `readFile` /
 `writeFile` / `closeFile` / `getDirectoryRecursive` /
-`putDirectoryRecursive` / `end`）+ `RemoteFile` + `DirectoryEntry` +
-后续 recursive delete + `SmbServer` 多客户端 serve。
+`putDirectoryRecursive` / `deleteDirectoryRecursive` / `end`）+
+`RemoteFile` + `DirectoryEntry` + `SmbServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -80,11 +80,14 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   `createDirectory`；普通文件复用 1024 字节写打开/写入/关闭链路，
   跳过符号链接与特殊项并拒绝含路径分隔符的项名；脚本回放覆盖根目录
   创建、嵌套文件上传与空目录创建。
+- `Client.deleteDirectoryRecursive`（工具 209）：复用目录列举、
+  `deleteFile` 与 `deleteDirectory` 后序删除目录树；任一子项失败即
+  停止，共享根 `/` 或 `\` 仅清空内容，脚本回放覆盖嵌套文件、空目录、
+  后序删除和根目录保护。
 
 ## 已知缺口
 
-- 除 199–208 目录创建/删除/重命名/列举、文件删除/重命名/读写与
-  递归上下传外，其余目录命令与 SMB 服务端（209、217）尚未接入。
+- 客户端 198–209 能力已接入；SMB 服务端（217）尚未实现。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -111,6 +114,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [ ] `smb_file_get_put_roundtrip`
 - [x] `smb_dirrec_get_fake_tree`
 - [x] `smb_dirrec_put_fake_tree`
+- [x] `smb_dirrec_delete_fake_tree`
 - [ ] `smb_server_allow_put_default_on`
 - [ ] `smb_server_allowed_clients_reject`
 

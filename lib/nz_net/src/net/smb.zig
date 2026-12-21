@@ -921,6 +921,48 @@ pub const Client = struct {
         return entries.toOwnedSlice(allocator) catch return Error.OutOfMemory;
     }
 
+    /// 递归删除远端目录及其内容；共享根路径仅清空内容。
+    pub fn deleteDirectoryRecursive(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        dirname: []const u8,
+    ) Error!void {
+        try self.tracePathPhase("netwox_smbcli_dirrec_del", dirname);
+        const entries = try self.listDirectory(
+            io,
+            transport,
+            allocator,
+            dirname,
+        );
+        defer freeDirectoryEntries(allocator, entries);
+
+        for (entries) |entry| {
+            if (!isSafeChildName(entry.name)) return Error.Protocol;
+            const child = std.fmt.allocPrint(
+                allocator,
+                "{s}/{s}",
+                .{ dirname, entry.name },
+            ) catch return Error.OutOfMemory;
+            defer allocator.free(child);
+
+            if (entry.isDirectory()) {
+                try self.deleteDirectoryRecursive(
+                    io,
+                    transport,
+                    allocator,
+                    child,
+                );
+            } else {
+                try self.deleteFile(io, transport, child);
+            }
+        }
+        if (!isSmbShareRoot(dirname)) {
+            try self.deleteDirectory(io, transport, dirname);
+        }
+    }
+
     /// 递归下载远端目录到本地目录。
     pub fn getDirectoryRecursive(
         self: *Client,
@@ -4710,6 +4752,221 @@ test "smb_dirrec_put_empty_directory" {
     );
 }
 
+test "smb_dirrec_delete_fake_tree" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const root_entries = [_]TestFindEntry{
+        .{ .name = "a.txt", .file_size = 5 },
+        .{ .name = "sub", .attributes = fileattr32_directory },
+    };
+    const sub_entries = [_]TestFindEntry{
+        .{ .name = "b.txt", .file_size = 4 },
+        .{ .name = "empty", .attributes = fileattr32_directory },
+    };
+    const empty_entries: [0]TestFindEntry = .{};
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestFindFirst2Page(
+        &responses,
+        allocator,
+        0x1234,
+        &root_entries,
+        true,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_file,
+    );
+    try appendTestFindFirst2Page(
+        &responses,
+        allocator,
+        0x1234,
+        &sub_entries,
+        true,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_file,
+    );
+    try appendTestFindFirst2Page(
+        &responses,
+        allocator,
+        0x1234,
+        &empty_entries,
+        true,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_directory,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_directory,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_directory,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.deleteDirectoryRecursive(
+        io,
+        &fake,
+        std.testing.allocator,
+        "remote/tree",
+    );
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 13), fake.sent.items.len);
+    try std.testing.expectEqual(
+        command_transaction2,
+        fake.sent.items[3][8],
+    );
+    try std.testing.expectEqual(
+        command_delete_file,
+        fake.sent.items[4][8],
+    );
+    try std.testing.expectEqual(
+        command_transaction2,
+        fake.sent.items[5][8],
+    );
+    try std.testing.expectEqual(
+        command_delete_file,
+        fake.sent.items[6][8],
+    );
+    try std.testing.expectEqual(
+        command_transaction2,
+        fake.sent.items[7][8],
+    );
+    const delete_commands = [_]u8{
+        fake.sent.items[8][8],
+        fake.sent.items[9][8],
+        fake.sent.items[10][8],
+    };
+    for (delete_commands) |command| {
+        try std.testing.expectEqual(command_delete_directory, command);
+    }
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[8], "e\x00m\x00p\x00t\x00y\x00") !=
+            null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[9], "s\x00u\x00b\x00") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[10], "t\x00r\x00e\x00e\x00") !=
+            null,
+    );
+}
+
+test "smb_dirrec_delete_root_keeps_directory" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const root_entries = [_]TestFindEntry{
+        .{ .name = "a.txt", .file_size = 5 },
+    };
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestFindFirst2Page(
+        &responses,
+        allocator,
+        0x1234,
+        &root_entries,
+        true,
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_delete_file,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.deleteDirectoryRecursive(
+        io,
+        &fake,
+        std.testing.allocator,
+        "/",
+    );
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 7), fake.sent.items.len);
+    try std.testing.expectEqual(
+        command_transaction2,
+        fake.sent.items[3][8],
+    );
+    try std.testing.expectEqual(
+        command_delete_file,
+        fake.sent.items[4][8],
+    );
+    for (fake.sent.items) |frame| {
+        try std.testing.expect(frame[8] != command_delete_directory);
+    }
+}
+
 test "smb_dir_ls_file_and_dir_lines" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
@@ -5071,6 +5328,10 @@ fn isSafeChildName(name: []const u8) bool {
         if (byte == 0 or byte == '/' or byte == '\\') return false;
     }
     return true;
+}
+
+fn isSmbShareRoot(path: []const u8) bool {
+    return path.len == 1 and (path[0] == '/' or path[0] == '\\');
 }
 
 fn unixSeconds(io: std.Io) u32 {

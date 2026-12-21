@@ -100,6 +100,8 @@ pub const PathOperation = enum {
     delete_directory,
     /// 删除远端文件。
     delete_file,
+    /// 递归删除远端目录及其内容。
+    delete_directory_recursive,
 };
 
 /// 同共享内双路径重命名工具参数。
@@ -441,12 +443,17 @@ pub fn runPathOperationWithSession(
         .create_directory => session.createDirectory(options.path),
         .delete_directory => session.deleteDirectory(options.path),
         .delete_file => session.deleteFile(options.path),
+        .delete_directory_recursive => session.deleteDirectoryRecursive(
+            std.heap.page_allocator,
+            options.path,
+        ),
     };
     operation_result catch |session_error| {
         const subject: []const u8 = switch (operation) {
             .create_directory => "SMB directory creation",
             .delete_directory => "SMB directory deletion",
             .delete_file => "SMB file deletion",
+            .delete_directory_recursive => "SMB recursive directory deletion",
         };
         return failSmb(session_error, failure, subject);
     };
@@ -838,6 +845,21 @@ pub const TcpSession = struct {
     ) smb.Error!void {
         const client = try self.activeClient();
         return client.deleteDirectory(self.ctx.io, self.transport, dirname);
+    }
+
+    /// 递归删除当前共享树中的目录及其内容。
+    pub fn deleteDirectoryRecursive(
+        self: *TcpSession,
+        allocator: std.mem.Allocator,
+        dirname: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.deleteDirectoryRecursive(
+            self.ctx.io,
+            self.transport,
+            allocator,
+            dirname,
+        );
     }
 
     /// 在当前共享树重命名目录。
