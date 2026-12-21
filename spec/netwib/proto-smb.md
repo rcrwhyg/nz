@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：draft
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表；文件/目录与服务端待续）
 
 ## 能力
 
@@ -18,7 +18,33 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 ## Zig 形状
 
-`SmbClient` + share/ls/get/put/recursive_* + `SmbServer` 多客户端 serve。
+`net.smb.Client`（`begin` / `listShares` / `end`）+ 后续 share/ls/get/put/
+recursive_* + `SmbServer` 多客户端 serve。
+
+## 首期实现（2026-12-10）
+
+- `Config` / `Share` / `AuthVersion` / `Client` 与显式 `Error` 集合。
+- NetBIOS 会话请求（缺省 139）与裸 4 字节大端长度前缀（445 等非 139
+  端口）两条分帧路径。
+- SMBv1 Negotiate（`NT LM 0.12`、拒收 Extended Security）和
+  SessionSetupAndX：Lanman、NTLMv1、NTLMv2；`unset` 按
+  NTLMv2 → NTLMv1 → Lanman 回退。
+- 自实现 textbook DES、LM hash/challenge response、NTLMv1 hash/response、
+  NTLMv2 blob/HMAC-MD5，并用 C 源已知向量校验。
+- TreeConnectAndX IPC$、Transaction `\PIPE\LANMAN` +
+  `NetShareEnum`（fmt 1，`WrLeh` / `B13BWz`）多响应按 displacement
+  拼接，TreeDisconnect 与 LogoffAndX 收尾。
+- `FakeTcpClient` 脚本回放覆盖 7 个请求命令、2 个共享解析及分片
+  Transaction 响应拼接；本机不访问外部 SMB 主机。
+
+## 已知缺口
+
+- 文件/目录命令与 SMB 服务端（199–209、217）尚未接入。
+- 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
+  能力时返回 `Protocol`。
+- 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
+- 真实 TCP 139/445 冒烟不在 CI；依赖 `net/sock` 当前平台能力。
+
 ## 非目标
 
 - 不做 SMB3/加密（modern）
@@ -27,8 +53,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 ## 验收
 
-- [ ] `smb_client_authversion_default_2`
-- [ ] `smb_ipc_lists_shares`
+- [x] `smb_client_authversion_default_2`
+- [x] `smb_ipc_lists_shares`
 - [ ] `smb_dir_ls_file_and_dir_lines`
 - [ ] `smb_file_get_put_roundtrip`
 - [ ] `smb_dirrec_get_fake_tree`

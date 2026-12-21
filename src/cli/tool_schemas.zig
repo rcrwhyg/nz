@@ -866,6 +866,30 @@ pub fn tool195Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool195_specs, null) catch unreachable;
 }
 
+/// 工具 198 参数表（对照 `000198.c` / `spec/netwox/smb/198.md`）。
+const tool198_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 139)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.optionalString('u', "user", "username", null),
+    ArgSpec.optionalString('w', "password", "password", null),
+    adv(ArgSpec.optionalU32('v', "authversion", "0=Lanman, 1=NTLMv1, 2=NTLMv2, unset=best", 2)),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalBool('V', "verbose", "display SMB trace")),
+    adv(ArgSpec.optionalBool('D', "debug", "display SMB packets")),
+    adv(ArgSpec.optionalString('N', "netbiosname", "server NetBIOS NAME", null)),
+};
+
+pub fn tool198Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool198_specs, null) catch unreachable;
+}
+
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
@@ -2021,6 +2045,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         193 => tool193Schema(),
         194 => tool194Schema(),
         195 => tool195Schema(),
+        198 => tool198Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2659,6 +2684,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Guess a WHOIS server from the query and display its raw response.",
             .example = "nz 197 --query enterprise.fr",
             .usage = "nz 197|-|whois-guess -q query [-T uint32]",
+        },
+        198 => .{
+            .help = "List SMB/CIFS shares through the IPC$ share.",
+            .example = "nz 198 --dst-ip 192.0.2.1",
+            .usage = "nz 198|-|smb-shares -i ip [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

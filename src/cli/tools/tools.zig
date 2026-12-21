@@ -451,6 +451,9 @@ pub const IdentProbeError = ident_probe.IdentProbeError;
 pub const ident_server = @import("ident_server.zig");
 pub const runIdentServer = ident_server.runIdentServer;
 pub const runIdentServerWith = ident_server.runIdentServerWith;
+pub const runSmbShares = @import("smb_shares.zig").runSmbShares;
+pub const runSmbSharesWith = @import("smb_shares.zig").runSmbSharesWith;
+pub const SmbSharesError = @import("smb_shares.zig").SmbSharesError;
 pub const IdentServerError = ident_server.IdentServerError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
@@ -587,4 +590,5 @@ test {
     _ = @import("ident_query.zig");
     _ = @import("ident_probe.zig");
     _ = @import("ident_server.zig");
+    _ = @import("smb_shares.zig");
 }

@@ -20,4 +20,4 @@ CI 假通道，不对公网。
 | [209.md](209.md) | 209 | `smb-rm-dir` |
 | [217.md](217.md) | 217 | `smb-server` |
 
-状态均为 `draft`。
+198 `smb-shares` 为 `implemented`；其余为 `draft`。

@@ -1,0 +1,2126 @@
+//! SMB/CIFS v1 客户端能力首期。
+//!
+//! 对照 `spec/netwib/proto-smb.md`、`modules/smb/smbcli.c` 与相关 SMB 命令
+//! 模块：支持 TCP/139 的 NetBIOS 会话及 445/裸 4 字节分帧，完成
+//! Negotiate、SessionSetupAndX（LM/NTLMv1/NTLMv2）、TreeConnectAndX
+//! IPC$、Transaction NetShareEnum、TreeDisconnect 与 Logoff。文件名仅
+//! ASCII；测试通过脚本化 TCP 通道，不访问公网。
+
+const std = @import("std");
+const hash = @import("../dat/hash.zig");
+const ip = @import("ip.zig");
+const sock = @import("sock.zig");
+
+const IpAddress = ip.IpAddress;
+
+/// SMBv1 报文头固定长度。
+pub const SMB_HEADER_LEN: usize = 32;
+const default_max_message_size: u32 = 1400;
+const netbios_header_len: usize = 4;
+
+const command_negotiate: u8 = 0x72;
+const command_session_setup_andx: u8 = 0x73;
+const command_logoff_andx: u8 = 0x74;
+const command_tree_connect_andx: u8 = 0x75;
+const command_tree_disconnect: u8 = 0x71;
+const command_transaction: u8 = 0x25;
+
+const flag_reply: u8 = 0x80;
+const flag_case_insensitive_paths: u8 = 0x08;
+const flag_canonical_paths: u8 = 0x10;
+const header_flags_default: u8 = flag_case_insensitive_paths |
+    flag_canonical_paths;
+const flag2_accept_long_path: u16 = 0x0001;
+const flag2_use_long_path: u16 = 0x0040;
+const flag2_nt_error: u16 = 0x4000;
+const flag2_unicode: u16 = 0x8000;
+
+const capability_unicode: u32 = 0x00000004;
+const capability_large_files: u32 = 0x00000008;
+const capability_nt_error: u32 = 0x00000040;
+const capability_large_read: u32 = 0x00004000;
+const capability_large_write: u32 = 0x00008000;
+const capability_extended_security: u32 = 0x80000000;
+
+const security_mode_user_level: u8 = 0x01;
+
+const transaction_name_pip_elanman = "\\PIPE\\LANMAN";
+const transport_name_ipc = "IPC";
+const negotiate_dialect = "NT LM 0.12";
+
+/// SMB 客户端认证版本。
+pub const AuthVersion = enum(u8) {
+    /// LAN Manager。
+    lm = 0,
+    /// NTLMv1。
+    ntlmv1 = 1,
+    /// NTLMv2。
+    ntlmv2 = 2,
+    /// C 的未指定值：依次尝试 NTLMv2、NTLMv1、Lanman。
+    unset = 3,
+};
+
+/// SMB 客户端失败分类。
+pub const Error = error{
+    /// 参数非法。
+    InvalidParameter,
+    /// 对端报文不符合 SMBv1 预期。
+    Protocol,
+    /// 会话建立或树连接认证失败。
+    Authentication,
+    /// 等待响应超时。
+    Timeout,
+    /// 底层 TCP 通道失败。
+    Channel,
+    /// 尚未实现的能力。
+    NotImplemented,
+    /// 内存分配失败。
+    OutOfMemory,
+};
+
+/// SMB 客户端配置。
+pub const Config = struct {
+    /// 服务器地址（用于 `\\server\share` TreeConnect 路径）。
+    server_ip: IpAddress,
+    /// 使用 445 式 4 字节长度前缀并跳过 NetBIOS 会话请求。
+    is_naked: bool,
+    /// 访问 IPC$（列共享）。
+    is_ipc: bool,
+    /// 可选 NetBIOS 服务器名。
+    netbios_name: []const u8,
+    /// 共享名；IPC 模式由客户端覆盖为 `IPC$`。
+    share: []const u8,
+    /// 用户名。
+    user: []const u8,
+    /// 密码。
+    password: []const u8,
+    /// 认证版本。
+    auth_version: AuthVersion,
+    /// 等待响应毫秒数。
+    timeout_ms: u32,
+    /// 打印阶段跟踪。
+    verbose: bool = false,
+    /// 打印报文十六进制。
+    debug: bool = false,
+    /// 跟踪/调试输出；null 时丢弃。
+    trace: ?*std.Io.Writer = null,
+    /// NTLMv2 时间戳（1601 起的 100ns 数）。
+    ntlmv2_timestamp: u64 = 0,
+    /// NTLMv2 客户端挑战。
+    ntlmv2_client_challenge: [8]u8 = @splat(0),
+};
+
+/// 一条共享信息。
+pub const Share = struct {
+    /// 共享名。
+    name: []u8,
+    /// 注释。
+    comment: []u8,
+    /// 0=disk、1=printer、2=comm、3=IPC。
+    share_type: u16,
+};
+
+/// 释放共享数组及其字符串。
+pub fn freeShares(allocator: std.mem.Allocator, shares: []Share) void {
+    for (shares) |share| {
+        allocator.free(share.name);
+        allocator.free(share.comment);
+    }
+    allocator.free(shares);
+}
+
+/// 默认认证顺序：未指定时先试 NTLMv2。
+pub fn authAttempts(config: Config) [3]AuthVersion {
+    return switch (config.auth_version) {
+        .unset => .{ .ntlmv2, .ntlmv1, .lm },
+        else => .{ config.auth_version, config.auth_version, config.auth_version },
+    };
+}
+
+const Header = struct {
+    command: u8,
+    status: u32,
+    flags: u8,
+    flags2: u16,
+    tree_id: u16,
+    process_id: u32,
+    user_id: u16,
+    multiplex_id: u16,
+};
+
+const ParsedMessage = struct {
+    frame: []u8,
+    header: Header,
+    words: []const u8,
+    data: []const u8,
+
+    fn deinit(self: *ParsedMessage, allocator: std.mem.Allocator) void {
+        allocator.free(self.frame);
+        self.* = undefined;
+    }
+};
+
+/// 有状态 SMBv1 客户端。
+pub const Client = struct {
+    allocator: std.mem.Allocator,
+    config: Config,
+    process_id: u32,
+    multiplex_id: u16 = 0,
+    capabilities: u32 = 0,
+    security_mode: u8 = 0,
+    max_message_size: u32 = default_max_message_size,
+    vcid: u32 = 0,
+    challenge: [8]u8 = @splat(0),
+    domain_buffer: [64]u8 = @splat(0),
+    domain_len: usize = 0,
+    user_id: u16 = 0,
+    tree_id: u16 = 0,
+    session_set: bool = false,
+    tree_set: bool = false,
+
+    /// 构造客户端状态；`process_id` 对齐 C 的随机进程标识。
+    pub fn init(
+        allocator: std.mem.Allocator,
+        config: Config,
+        process_id: u32,
+    ) Client {
+        return .{
+            .allocator = allocator,
+            .config = config,
+            .process_id = process_id,
+        };
+    }
+
+    /// 建立 NetBIOS（如需要）、会话与共享树连接。
+    pub fn begin(self: *Client, io: std.Io, transport: anytype) Error!void {
+        if (!self.config.is_naked) {
+            try self.sessionInit(io, transport);
+        }
+        try self.negotiate(io, transport);
+
+        const attempts = authAttempts(self.config);
+        const attempt_count: usize = if (self.config.auth_version == .unset) 3 else 1;
+        var last_auth_error: ?Error = null;
+        for (attempts[0..attempt_count]) |auth_version| {
+            self.sessionSetup(io, transport, auth_version) catch |auth_error| {
+                if (auth_error == Error.Authentication) {
+                    last_auth_error = auth_error;
+                    continue;
+                }
+                return auth_error;
+            };
+            last_auth_error = null;
+            break;
+        }
+        if (last_auth_error) |auth_error| return auth_error;
+        try self.treeConnect(io, transport);
+    }
+
+    /// 结束树连接并注销会话。
+    pub fn end(self: *Client, io: std.Io, transport: anytype) Error!void {
+        if (self.tree_set) {
+            try self.treeDisconnect(io, transport);
+        }
+        if (self.session_set) {
+            try self.logoff(io, transport);
+        }
+    }
+
+    /// 通过 IPC$ 的 `NetShareEnum` 列举共享。
+    pub fn listShares(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+    ) Error![]Share {
+        if (!self.config.is_ipc) return Error.InvalidParameter;
+        try self.tracePhase("netwox_smbcli_shares");
+        try self.sendTransactionRead(io, transport);
+
+        var para: std.ArrayList(u8) = .empty;
+        defer para.deinit(allocator);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        var total_para: ?usize = null;
+        var total_data: ?usize = null;
+
+        while (true) {
+            var reply = try self.readMessage(io, transport, allocator);
+            defer reply.deinit(allocator);
+            try self.validateReply(&reply, command_transaction, false);
+            if (reply.header.status != 0) return Error.Protocol;
+
+            const words = reply.words;
+            if (words.len < 20) return Error.Protocol;
+            const setup_count = words[18];
+            if (words.len != 20 + @as(usize, setup_count) * 2) {
+                return Error.Protocol;
+            }
+            if (setup_count != 0) return Error.Protocol;
+
+            const reply_total_para = readU16Le(words, 0);
+            const reply_total_data = readU16Le(words, 2);
+            const para_size = readU16Le(words, 6);
+            const para_offset_abs = readU16Le(words, 8);
+            const para_disp = readU16Le(words, 10);
+            const data_size = readU16Le(words, 12);
+            const data_offset_abs = readU16Le(words, 14);
+            const data_disp = readU16Le(words, 16);
+            const base_abs = SMB_HEADER_LEN + 1 + words.len + 2;
+
+            const para_chunk = try absoluteSlice(
+                reply.data,
+                base_abs,
+                para_offset_abs,
+                para_size,
+            );
+            const data_chunk = try absoluteSlice(
+                reply.data,
+                base_abs,
+                data_offset_abs,
+                data_size,
+            );
+
+            const is_first = para_disp == 0 and data_disp == 0;
+            if (is_first) {
+                if (total_para != null) return Error.Protocol;
+                total_para = reply_total_para;
+                total_data = reply_total_data;
+            } else {
+                if (total_para == null) return Error.Protocol;
+                if (para_chunk.len != 0 and para_disp != para.items.len) {
+                    return Error.Protocol;
+                }
+                if (data_chunk.len != 0 and data_disp != data.items.len) {
+                    return Error.Protocol;
+                }
+            }
+            if (para.items.len + para_chunk.len > total_para.?) {
+                return Error.Protocol;
+            }
+            if (data.items.len + data_chunk.len > total_data.?) {
+                return Error.Protocol;
+            }
+            const para_len_before = para.items.len;
+            const data_len_before = data.items.len;
+            para.appendSlice(allocator, para_chunk) catch return Error.OutOfMemory;
+            data.appendSlice(allocator, data_chunk) catch return Error.OutOfMemory;
+            if (para.items.len == total_para.? and
+                data.items.len == total_data.?)
+            {
+                break;
+            }
+            if (para.items.len == para_len_before and
+                data.items.len == data_len_before)
+            {
+                return Error.Protocol;
+            }
+        }
+
+        return parseNetShareEnum(allocator, para.items, data.items);
+    }
+
+    fn sessionInit(self: *Client, io: std.Io, transport: anytype) Error!void {
+        try self.tracePhase("netwox_smbcli_sessioninit");
+        const request = encodeNetbiosSessionRequest(
+            self.config.netbios_name,
+        ) catch return Error.InvalidParameter;
+        try self.writeRaw(transport, &request);
+
+        var header: [netbios_header_len]u8 = undefined;
+        var deadline = ReadDeadline.init(io, self.config.timeout_ms);
+        try readExact(transport, &header, &deadline);
+        if (header[0] != 0x82 or
+            header[1] != 0 or header[2] != 0 or header[3] != 0)
+        {
+            return Error.Protocol;
+        }
+    }
+
+    fn negotiate(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+    ) Error!void {
+        try self.tracePhase("netwox_smbcli_negotiate");
+        const allocator = self.allocator;
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_negotiate,
+            header_flags_default,
+            0x0041,
+            0,
+            0,
+        );
+        request.append(allocator, 0) catch return Error.OutOfMemory;
+        try appendU16Le(
+            &request,
+            allocator,
+            @intCast(1 + negotiate_dialect.len + 1),
+        );
+        request.append(allocator, 0x02) catch return Error.OutOfMemory;
+        request.appendSlice(allocator, negotiate_dialect) catch
+            return Error.OutOfMemory;
+        request.append(allocator, 0) catch return Error.OutOfMemory;
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_negotiate, false);
+        if (reply.header.status != 0) return Error.Protocol;
+        if (reply.words.len != 34) return Error.Protocol;
+        if (readU16Le(reply.words, 0) != 0) return Error.Protocol;
+        self.security_mode = reply.words[2];
+        self.max_message_size = readU32Le(reply.words, 7);
+        self.vcid = readU32Le(reply.words, 15);
+        const capabilities = readU32Le(reply.words, 19);
+        if ((capabilities & capability_extended_security) != 0) {
+            return Error.Protocol;
+        }
+        self.capabilities = capabilities & (capability_unicode |
+            capability_large_files |
+            capability_nt_error |
+            capability_large_read |
+            capability_large_write);
+        const challenge_len = reply.words[33];
+        if (challenge_len != 8 or reply.data.len < 8) {
+            return Error.Protocol;
+        }
+        @memcpy(&self.challenge, reply.data[0..8]);
+        self.domain_len = decodeUnicodeString(
+            reply.data[8..],
+            &self.domain_buffer,
+        ) catch return Error.Protocol;
+    }
+
+    fn sessionSetup(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        auth_version: AuthVersion,
+    ) Error!void {
+        try self.tracePhase("netwox_smbcli_sessionsetup");
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+
+        var password: std.ArrayList(u8) = .empty;
+        defer password.deinit(allocator);
+        var unicode_password: std.ArrayList(u8) = .empty;
+        defer unicode_password.deinit(allocator);
+
+        var ntlmv2_owned: ?[]u8 = null;
+        defer if (ntlmv2_owned) |owned| allocator.free(owned);
+        if ((self.security_mode & security_mode_user_level) != 0) {
+            if (self.config.password.len == 0) {
+                password.append(allocator, 0) catch
+                    return Error.OutOfMemory;
+            } else switch (auth_version) {
+                .lm => {
+                    const lm_hash = lmHash(self.config.password);
+                    const answer = challengeResponse(self.challenge, lm_hash);
+                    password.appendSlice(allocator, &answer) catch
+                        return Error.OutOfMemory;
+                },
+                .ntlmv1 => {
+                    const ntlm_hash = ntlmV1Hash(self.config.password);
+                    const answer = challengeResponse(self.challenge, ntlm_hash);
+                    password.appendSlice(allocator, &answer) catch
+                        return Error.OutOfMemory;
+                    unicode_password.appendSlice(allocator, &answer) catch
+                        return Error.OutOfMemory;
+                },
+                .ntlmv2 => {
+                    const domain = self.domain_buffer[0..self.domain_len];
+                    const ntlmv2 = try ntlmV2Responses(
+                        allocator,
+                        self.challenge,
+                        self.config.user,
+                        self.config.password,
+                        domain,
+                        self.config.ntlmv2_timestamp,
+                        self.config.ntlmv2_client_challenge,
+                    );
+                    ntlmv2_owned = ntlmv2.ntlm_response;
+                    password.appendSlice(allocator, &ntlmv2.lm_response) catch
+                        return Error.OutOfMemory;
+                    unicode_password.appendSlice(
+                        allocator,
+                        ntlmv2.ntlm_response,
+                    ) catch return Error.OutOfMemory;
+                },
+                .unset => return Error.InvalidParameter,
+            }
+        } else {
+            password.append(allocator, 0) catch return Error.OutOfMemory;
+            unicode_password.append(allocator, 0) catch
+                return Error.OutOfMemory;
+        }
+
+        const words_len = 4 + 22;
+        const data_start = SMB_HEADER_LEN + 1 + words_len + 2;
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        data.appendSlice(allocator, password.items) catch
+            return Error.OutOfMemory;
+        data.appendSlice(allocator, unicode_password.items) catch
+            return Error.OutOfMemory;
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            self.config.user,
+            unicode,
+            false,
+        );
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            self.domain_buffer[0..self.domain_len],
+            unicode,
+            false,
+        );
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            "Netwox",
+            unicode,
+            false,
+        );
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            "Netwox",
+            unicode,
+            false,
+        );
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendAndxHeader(&words, allocator);
+        try appendU16Le(&words, allocator, @truncate(self.max_message_size));
+        try appendU16Le(&words, allocator, 1);
+        try appendU16Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, self.vcid);
+        try appendU16Le(&words, allocator, @intCast(password.items.len));
+        try appendU16Le(
+            &words,
+            allocator,
+            @intCast(unicode_password.items.len),
+        );
+        words.appendNTimes(allocator, 0, 4) catch return Error.OutOfMemory;
+        try appendU32Le(&words, allocator, self.capabilities);
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_session_setup_andx,
+            header_flags_default,
+            self.requestFlags2(),
+            0,
+            0,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_session_setup_andx, true);
+        if (reply.header.status != 0) return Error.Authentication;
+        if (reply.words.len != 6) return Error.Protocol;
+        self.user_id = reply.header.user_id;
+        self.session_set = true;
+    }
+
+    fn treeConnect(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+    ) Error!void {
+        try self.tracePhase("netwox_smbcli_treeconnect");
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+
+        var password: [24]u8 = @splat(0);
+        var password_len: u16 = 1;
+        if ((self.security_mode & security_mode_user_level) == 0 and
+            self.config.password.len != 0)
+        {
+            if (self.config.auth_version != .lm and
+                self.config.auth_version != .unset)
+            {
+                return Error.Protocol;
+            }
+            const lm_hash = lmHash(self.config.password);
+            password = challengeResponse(self.challenge, lm_hash);
+            password_len = 24;
+        }
+
+        var path: std.ArrayList(u8) = .empty;
+        defer path.deinit(allocator);
+        path.appendSlice(allocator, "\\\\") catch return Error.OutOfMemory;
+        if (self.config.netbios_name.len != 0) {
+            path.appendSlice(
+                allocator,
+                self.config.netbios_name,
+            ) catch return Error.OutOfMemory;
+        } else {
+            self.config.server_ip.writeText(allocator, &path) catch
+                return Error.OutOfMemory;
+        }
+        path.append(allocator, '\\') catch return Error.OutOfMemory;
+        const share = if (self.config.is_ipc) "IPC$" else self.config.share;
+        path.appendSlice(allocator, share) catch return Error.OutOfMemory;
+
+        const words_len = 8;
+        const data_start = SMB_HEADER_LEN + 1 + words_len + 2;
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        data.appendSlice(allocator, password[0..password_len]) catch
+            return Error.OutOfMemory;
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            path.items,
+            unicode,
+            true,
+        );
+        data.appendSlice(
+            allocator,
+            if (self.config.is_ipc) transport_name_ipc else "A:",
+        ) catch return Error.OutOfMemory;
+        data.append(allocator, 0) catch return Error.OutOfMemory;
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendAndxHeader(&words, allocator);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, password_len);
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_tree_connect_andx,
+            header_flags_default,
+            self.requestFlags2(),
+            0,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_tree_connect_andx, true);
+        if (reply.header.status != 0) return Error.Authentication;
+        if (reply.words.len < 4) return Error.Protocol;
+        const param_len = reply.words.len - 4;
+        if (param_len != 0 and param_len != 2 and param_len != 10) {
+            return Error.Protocol;
+        }
+        self.tree_id = reply.header.tree_id;
+        self.tree_set = true;
+    }
+
+    fn treeDisconnect(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+    ) Error!void {
+        try self.tracePhase("netwox_smbcli_treedisconnect");
+        const allocator = self.allocator;
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_tree_disconnect,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(&request, allocator, &.{}, &.{});
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_tree_disconnect, false);
+        if (reply.header.status != 0) return Error.Protocol;
+        if (reply.words.len != 0 or reply.data.len != 0) return Error.Protocol;
+        self.tree_set = false;
+        self.tree_id = 0;
+    }
+
+    fn logoff(self: *Client, io: std.Io, transport: anytype) Error!void {
+        try self.tracePhase("netwox_smbcli_logoff");
+        const allocator = self.allocator;
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendAndxHeader(&words, allocator);
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_logoff_andx,
+            header_flags_default,
+            self.requestFlags2(),
+            0,
+            self.user_id,
+        );
+        try appendCommandBody(&request, allocator, words.items, &.{});
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_logoff_andx, true);
+        if (reply.header.status != 0) return Error.Protocol;
+        if (reply.words.len != 4 or reply.data.len != 0) return Error.Protocol;
+        self.session_set = false;
+        self.user_id = 0;
+    }
+
+    fn sendTransactionRead(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+    ) Error!void {
+        _ = io;
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        const words_len = 28;
+        const data_start = SMB_HEADER_LEN + 1 + words_len + 2;
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        try appendSmbString(
+            allocator,
+            &data,
+            data_start,
+            transaction_name_pip_elanman,
+            unicode,
+            false,
+        );
+        const para_offset = data_start + data.items.len;
+        var param_query: std.ArrayList(u8) = .empty;
+        defer param_query.deinit(allocator);
+        try appendU16Le(&param_query, allocator, 0);
+        param_query.appendSlice(allocator, "WrLeh\x00") catch
+            return Error.OutOfMemory;
+        param_query.appendSlice(allocator, "B13BWz\x00") catch
+            return Error.OutOfMemory;
+        try appendU16Le(&param_query, allocator, 1);
+        try appendU16Le(&param_query, allocator, 4096);
+        data.appendSlice(allocator, param_query.items) catch
+            return Error.OutOfMemory;
+        const data_offset = data_start + data.items.len;
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendU16Le(
+            &words,
+            allocator,
+            @intCast(param_query.items.len),
+        );
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, 1024);
+        try appendU16Le(&words, allocator, 16384);
+        words.append(allocator, 16) catch return Error.OutOfMemory;
+        words.append(allocator, 0) catch return Error.OutOfMemory;
+        try appendU16Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, self.config.timeout_ms);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(
+            &words,
+            allocator,
+            @intCast(param_query.items.len),
+        );
+        try appendU16Le(&words, allocator, @intCast(para_offset));
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, @intCast(data_offset));
+        words.append(allocator, 0) catch return Error.OutOfMemory;
+        words.append(allocator, 0) catch return Error.OutOfMemory;
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_transaction,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+    }
+
+    fn readMessage(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+    ) Error!ParsedMessage {
+        var deadline = ReadDeadline.init(io, self.config.timeout_ms);
+        var frame_header: [4]u8 = undefined;
+        try readExact(transport, &frame_header, &deadline);
+        const length = std.mem.readInt(u32, &frame_header, .big);
+        if (length > 0x00ffffff) return Error.Protocol;
+        if (!self.config.is_naked and frame_header[0] != 0) {
+            return Error.Protocol;
+        }
+        const frame = allocator.alloc(u8, length) catch
+            return Error.OutOfMemory;
+        errdefer allocator.free(frame);
+        try readExact(transport, frame, &deadline);
+        try self.tracePacket("recv", frame);
+        return parseMessage(frame);
+    }
+
+    fn validateReply(
+        self: *Client,
+        message: *const ParsedMessage,
+        command: u8,
+        is_andx: bool,
+    ) Error!void {
+        if (message.header.command != command) return Error.Protocol;
+        if ((message.header.flags & flag_reply) == 0) return Error.Protocol;
+        if (message.header.process_id != self.process_id) {
+            return Error.Protocol;
+        }
+        if (message.header.multiplex_id != self.multiplex_id) {
+            return Error.Protocol;
+        }
+        if (self.session_set and message.header.user_id != self.user_id) {
+            return Error.Protocol;
+        }
+        if (self.tree_set and message.header.tree_id != self.tree_id) {
+            return Error.Protocol;
+        }
+        if (is_andx and message.words.len < 4) return Error.Protocol;
+    }
+
+    fn readExact(
+        transport: anytype,
+        buffer: []u8,
+        deadline: *ReadDeadline,
+    ) Error!void {
+        var offset: usize = 0;
+        while (offset < buffer.len) {
+            const wait_ms = try deadline.nextWaitMs();
+            const result = transport.read(buffer[offset..], wait_ms) catch |read_error|
+                switch (read_error) {
+                    error.OutOfMemory => return Error.OutOfMemory,
+                    error.NotImplemented => return Error.NotImplemented,
+                    else => return Error.Channel,
+                };
+            switch (result) {
+                .data => |bytes| {
+                    if (bytes.len == 0) return Error.Protocol;
+                    offset += bytes.len;
+                },
+                .ended => return Error.Protocol,
+                .timeout => return Error.Timeout,
+            }
+        }
+    }
+
+    fn writeFrame(
+        self: *Client,
+        transport: anytype,
+        message: []const u8,
+    ) Error!void {
+        if (message.len > 0x00ffffff) return Error.Protocol;
+        const allocator = self.allocator;
+        const framed = allocator.alloc(u8, message.len + 4) catch
+            return Error.OutOfMemory;
+        defer allocator.free(framed);
+        std.mem.writeInt(u32, framed[0..4], @intCast(message.len), .big);
+        @memcpy(framed[4..], message);
+        try self.tracePacket("send", framed[4..]);
+        try self.writeRaw(transport, framed);
+    }
+
+    fn writeRaw(
+        self: *Client,
+        transport: anytype,
+        data: []const u8,
+    ) Error!void {
+        _ = self;
+        transport.write(data) catch |write_error| switch (write_error) {
+            error.OutOfMemory => return Error.OutOfMemory,
+            error.NotImplemented => return Error.NotImplemented,
+            else => return Error.Channel,
+        };
+    }
+
+    fn appendHeader(
+        self: *Client,
+        allocator: std.mem.Allocator,
+        out: *std.ArrayList(u8),
+        command: u8,
+        flags: u8,
+        flags2: u16,
+        tree_id: u16,
+        user_id: u16,
+    ) Error!void {
+        const prefix = [_]u8{ 0xff, 'S', 'M', 'B', command };
+        out.appendSlice(allocator, &prefix) catch return Error.OutOfMemory;
+        try appendU32Be(out, allocator, 0);
+        out.append(allocator, flags) catch return Error.OutOfMemory;
+        try appendU16Le(out, allocator, flags2);
+        try appendU16Le(out, allocator, @truncate(self.process_id >> 16));
+        out.appendNTimes(allocator, 0, 8) catch return Error.OutOfMemory;
+        try appendU16Le(out, allocator, 0);
+        try appendU16Le(out, allocator, tree_id);
+        try appendU16Le(out, allocator, @truncate(self.process_id));
+        try appendU16Le(out, allocator, user_id);
+        try appendU16Le(out, allocator, self.multiplex_id);
+    }
+
+    fn requestFlags2(self: *const Client) u16 {
+        var flags2: u16 = flag2_accept_long_path | flag2_use_long_path;
+        if ((self.capabilities & capability_nt_error) != 0) {
+            flags2 |= flag2_nt_error;
+        }
+        if ((self.capabilities & capability_unicode) != 0) {
+            flags2 |= flag2_unicode;
+        }
+        return flags2;
+    }
+
+    fn tracePhase(self: *Client, name: []const u8) Error!void {
+        if (!self.config.verbose) return;
+        if (self.config.trace) |writer| {
+            writer.print("Function {s}\n", .{name}) catch return Error.Channel;
+        }
+    }
+
+    fn tracePacket(
+        self: *Client,
+        direction: []const u8,
+        packet: []const u8,
+    ) Error!void {
+        if (!self.config.debug) return;
+        if (self.config.trace) |writer| {
+            writer.print("SMB {s}: ", .{direction}) catch
+                return Error.Channel;
+            for (packet) |byte| {
+                writer.print("{x:0>2}", .{byte}) catch
+                    return Error.Channel;
+            }
+            writer.writeByte('\n') catch return Error.Channel;
+        }
+    }
+};
+
+const ReadDeadline = struct {
+    io: std.Io,
+    deadline: std.Io.Clock.Timestamp,
+    timeout_ms: u32,
+    first: bool,
+
+    fn init(io: std.Io, timeout_ms: u32) ReadDeadline {
+        return .{
+            .io = io,
+            .deadline = std.Io.Clock.Timestamp.fromNow(io, .{
+                .clock = .awake,
+                .raw = std.Io.Duration.fromMilliseconds(
+                    @intCast(timeout_ms),
+                ),
+            }),
+            .timeout_ms = timeout_ms,
+            .first = true,
+        };
+    }
+
+    fn nextWaitMs(self: *ReadDeadline) Error!u32 {
+        if (self.first) {
+            self.first = false;
+            if (self.timeout_ms == 0) return Error.Timeout;
+            return self.timeout_ms;
+        }
+        if (self.timeout_ms == 0) return Error.Timeout;
+        const remaining = self.deadline.durationFromNow(self.io);
+        if (remaining.raw.nanoseconds <= 0) return Error.Timeout;
+        const value = @divCeil(
+            remaining.raw.nanoseconds,
+            std.time.ns_per_ms,
+        );
+        return @intCast(@min(value, @as(i96, std.math.maxInt(u32))));
+    }
+};
+
+fn parseMessage(frame: []u8) Error!ParsedMessage {
+    if (frame.len < SMB_HEADER_LEN + 3) return Error.Protocol;
+    if (frame[0] != 0xff or frame[1] != 'S' or
+        frame[2] != 'M' or frame[3] != 'B')
+    {
+        return Error.Protocol;
+    }
+    const word_count = frame[SMB_HEADER_LEN];
+    const words_len = @as(usize, word_count) * 2;
+    const words_start = SMB_HEADER_LEN + 1;
+    const byte_count_offset = words_start + words_len;
+    if (byte_count_offset + 2 > frame.len) return Error.Protocol;
+    const byte_count = std.mem.readInt(
+        u16,
+        frame[byte_count_offset..][0..2],
+        .little,
+    );
+    const data_start = byte_count_offset + 2;
+    if (data_start + byte_count > frame.len) return Error.Protocol;
+
+    const process_id_high = std.mem.readInt(
+        u16,
+        frame[12..14],
+        .little,
+    );
+    const process_id_low = std.mem.readInt(
+        u16,
+        frame[26..28],
+        .little,
+    );
+    const header = Header{
+        .command = frame[4],
+        .status = std.mem.readInt(u32, frame[5..9], .big),
+        .flags = frame[9],
+        .flags2 = std.mem.readInt(u16, frame[10..12], .little),
+        .tree_id = std.mem.readInt(u16, frame[24..26], .little),
+        .process_id = (@as(u32, process_id_high) << 16) |
+            process_id_low,
+        .user_id = std.mem.readInt(u16, frame[28..30], .little),
+        .multiplex_id = std.mem.readInt(u16, frame[30..32], .little),
+    };
+    return .{
+        .frame = frame,
+        .header = header,
+        .words = frame[words_start..byte_count_offset],
+        .data = frame[data_start .. data_start + byte_count],
+    };
+}
+
+fn appendAndxHeader(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+) Error!void {
+    out.appendSlice(allocator, &.{ 0xff, 0, 0, 0 }) catch
+        return Error.OutOfMemory;
+}
+
+fn appendCommandBody(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    words: []const u8,
+    data: []const u8,
+) Error!void {
+    if ((words.len % 2) != 0 or words.len / 2 > 255 or data.len > 65535) {
+        return Error.Protocol;
+    }
+    out.append(allocator, @intCast(words.len / 2)) catch
+        return Error.OutOfMemory;
+    out.appendSlice(allocator, words) catch return Error.OutOfMemory;
+    try appendU16Le(out, allocator, @intCast(data.len));
+    out.appendSlice(allocator, data) catch return Error.OutOfMemory;
+}
+
+fn appendSmbString(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    data_start_offset: usize,
+    text: []const u8,
+    unicode: bool,
+    uppercase: bool,
+) Error!void {
+    if (unicode) {
+        const absolute = data_start_offset + out.items.len;
+        if ((absolute % 2) != 0) {
+            out.append(allocator, 0) catch return Error.OutOfMemory;
+        }
+        for (text) |byte| {
+            const value = if (uppercase)
+                std.ascii.toUpper(byte)
+            else
+                byte;
+            out.append(allocator, value) catch return Error.OutOfMemory;
+            out.append(allocator, 0) catch return Error.OutOfMemory;
+        }
+        out.appendNTimes(allocator, 0, 2) catch return Error.OutOfMemory;
+    } else {
+        for (text) |byte| {
+            const value = if (uppercase)
+                std.ascii.toUpper(byte)
+            else
+                byte;
+            out.append(allocator, value) catch return Error.OutOfMemory;
+        }
+        out.append(allocator, 0) catch return Error.OutOfMemory;
+    }
+}
+
+fn decodeUnicodeString(
+    input: []const u8,
+    output: []u8,
+) error{InvalidEncoding}!usize {
+    if (input.len == 0) return 0;
+    var source_index: usize = 0;
+    var output_len: usize = 0;
+    while (source_index + 1 < input.len) {
+        const low = input[source_index];
+        const high = input[source_index + 1];
+        source_index += 2;
+        if (low == 0 and high == 0) return output_len;
+        if (high != 0) return error.InvalidEncoding;
+        if (output_len >= output.len) return error.InvalidEncoding;
+        output[output_len] = low;
+        output_len += 1;
+    }
+    return error.InvalidEncoding;
+}
+
+fn readU32Le(data: []const u8, offset: usize) u32 {
+    return std.mem.readInt(u32, data[offset..][0..4], .little);
+}
+
+const NtlmV2Result = struct {
+    ntlm_response: []u8,
+    lm_response: [24]u8,
+};
+
+fn lmHash(password: []const u8) [16]u8 {
+    var padded: [14]u8 = @splat(0);
+    const length = @min(password.len, padded.len);
+    for (password[0..length], 0..) |byte, index| {
+        padded[index] = std.ascii.toUpper(byte);
+    }
+    const magic = "KGS!@#$%".*;
+    var result: [16]u8 = undefined;
+    @memcpy(result[0..8], &desEncrypt(desKeyFrom7(padded[0..7]), magic));
+    @memcpy(result[8..16], &desEncrypt(desKeyFrom7(padded[7..14]), magic));
+    return result;
+}
+
+fn challengeResponse(
+    challenge: [8]u8,
+    password_hash: [16]u8,
+) [24]u8 {
+    var keys: [3][8]u8 = undefined;
+    keys[0] = desKeyFrom7(password_hash[0..7]);
+    keys[1] = desKeyFrom7(password_hash[7..14]);
+    var third_key: [7]u8 = @splat(0);
+    third_key[0] = password_hash[14];
+    third_key[1] = password_hash[15];
+    keys[2] = desKeyFrom7(&third_key);
+
+    var result: [24]u8 = undefined;
+    for (keys, 0..) |key, index| {
+        const encrypted = desEncrypt(key, challenge);
+        @memcpy(result[index * 8 ..][0..8], &encrypted);
+    }
+    return result;
+}
+
+fn ntlmV1Hash(password: []const u8) [16]u8 {
+    const length: usize = @min(password.len, 14);
+    var utf16: [28]u8 = @splat(0);
+    for (password[0..length], 0..) |byte, index| {
+        utf16[index * 2] = byte;
+    }
+    return hash.hash(.md4, utf16[0 .. length * 2]).bytes[0..16].*;
+}
+
+fn hmacMd5(message: []const u8, key: []const u8) [16]u8 {
+    var output: [16]u8 = undefined;
+    std.crypto.auth.hmac.HmacMd5.create(
+        &output,
+        message,
+        key,
+    );
+    return output;
+}
+
+fn ntlmV2Responses(
+    allocator: std.mem.Allocator,
+    challenge: [8]u8,
+    username: []const u8,
+    password: []const u8,
+    domain: []const u8,
+    timestamp: u64,
+    client_challenge: [8]u8,
+) Error!NtlmV2Result {
+    var blob: std.ArrayList(u8) = .empty;
+    defer blob.deinit(allocator);
+    appendU32Be(&blob, allocator, 0x01010000) catch
+        return Error.OutOfMemory;
+    appendU32Be(&blob, allocator, 0) catch return Error.OutOfMemory;
+    appendU64Be(&blob, allocator, timestamp) catch
+        return Error.OutOfMemory;
+    blob.appendSlice(allocator, &client_challenge) catch
+        return Error.OutOfMemory;
+    appendU32Be(&blob, allocator, 0) catch return Error.OutOfMemory;
+    appendU16Le(&blob, allocator, 0x0002) catch
+        return Error.OutOfMemory;
+    appendU16Le(
+        &blob,
+        allocator,
+        @intCast(domain.len * 2),
+    ) catch return Error.OutOfMemory;
+    for (domain) |byte| {
+        blob.append(allocator, byte) catch return Error.OutOfMemory;
+        blob.append(allocator, 0) catch return Error.OutOfMemory;
+    }
+    appendU16Le(&blob, allocator, 0) catch return Error.OutOfMemory;
+    appendU16Le(&blob, allocator, 0) catch return Error.OutOfMemory;
+    appendU32Be(&blob, allocator, 0) catch return Error.OutOfMemory;
+    return ntlmV2ResponsesWithBlob(
+        allocator,
+        challenge,
+        username,
+        password,
+        domain,
+        blob.items,
+        client_challenge,
+    );
+}
+
+fn ntlmV2ResponsesWithBlob(
+    allocator: std.mem.Allocator,
+    challenge: [8]u8,
+    username: []const u8,
+    password: []const u8,
+    domain: []const u8,
+    blob: []const u8,
+    client_challenge: [8]u8,
+) Error!NtlmV2Result {
+    const ntlm_hash = ntlmV1Hash(password);
+
+    var user_and_domain: std.ArrayList(u8) = .empty;
+    defer user_and_domain.deinit(allocator);
+    appendUpperCaseUtf16Le(allocator, &user_and_domain, username) catch
+        return Error.OutOfMemory;
+    appendUpperCaseUtf16Le(allocator, &user_and_domain, domain) catch
+        return Error.OutOfMemory;
+    const response_key = hmacMd5(
+        user_and_domain.items,
+        &ntlm_hash,
+    );
+
+    var challenge_and_blob = allocator.alloc(
+        u8,
+        challenge.len + blob.len,
+    ) catch return Error.OutOfMemory;
+    defer allocator.free(challenge_and_blob);
+    @memcpy(challenge_and_blob[0..8], &challenge);
+    @memcpy(challenge_and_blob[8..], blob);
+    const ntlm_digest = hmacMd5(
+        challenge_and_blob,
+        &response_key,
+    );
+
+    const ntlm_response = allocator.alloc(
+        u8,
+        16 + blob.len,
+    ) catch return Error.OutOfMemory;
+    errdefer allocator.free(ntlm_response);
+    @memcpy(ntlm_response[0..16], &ntlm_digest);
+    @memcpy(ntlm_response[16..], blob);
+
+    var lm_input: [16]u8 = undefined;
+    @memcpy(lm_input[0..8], &challenge);
+    @memcpy(lm_input[8..16], &client_challenge);
+    const lm_digest = hmacMd5(&lm_input, &response_key);
+    var lm_response: [24]u8 = undefined;
+    @memcpy(lm_response[0..16], &lm_digest);
+    @memcpy(lm_response[16..24], &client_challenge);
+    return .{
+        .ntlm_response = ntlm_response,
+        .lm_response = lm_response,
+    };
+}
+
+fn appendUpperCaseUtf16Le(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    text: []const u8,
+) !void {
+    for (text) |byte| {
+        try out.append(allocator, std.ascii.toUpper(byte));
+        try out.append(allocator, 0);
+    }
+}
+
+fn desKeyFrom7(key: []const u8) [8]u8 {
+    var result: [8]u8 = undefined;
+    result[0] = key[0] >> 1;
+    result[1] = ((key[0] & 0x01) << 6) | (key[1] >> 2);
+    result[2] = ((key[1] & 0x03) << 5) | (key[2] >> 3);
+    result[3] = ((key[2] & 0x07) << 4) | (key[3] >> 4);
+    result[4] = ((key[3] & 0x0f) << 3) | (key[4] >> 5);
+    result[5] = ((key[4] & 0x1f) << 2) | (key[5] >> 6);
+    result[6] = ((key[5] & 0x3f) << 1) | (key[6] >> 7);
+    result[7] = key[6] & 0x7f;
+    for (&result) |*byte| byte.* <<= 1;
+    return result;
+}
+
+const des_ip = [_]u8{
+    58, 50, 42, 34, 26, 18, 10, 2, 60, 52, 44, 36, 28, 20, 12, 4,
+    62, 54, 46, 38, 30, 22, 14, 6, 64, 56, 48, 40, 32, 24, 16, 8,
+    57, 49, 41, 33, 25, 17, 9,  1, 59, 51, 43, 35, 27, 19, 11, 3,
+    61, 53, 45, 37, 29, 21, 13, 5, 63, 55, 47, 39, 31, 23, 15, 7,
+};
+
+const des_fp = [_]u8{
+    40, 8, 48, 16, 56, 24, 64, 32, 39, 7, 47, 15, 55, 23, 63, 31,
+    38, 6, 46, 14, 54, 22, 62, 30, 37, 5, 45, 13, 53, 21, 61, 29,
+    36, 4, 44, 12, 52, 20, 60, 28, 35, 3, 43, 11, 51, 19, 59, 27,
+    34, 2, 42, 10, 50, 18, 58, 26, 33, 1, 41, 9,  49, 17, 57, 25,
+};
+
+const des_e = [_]u8{
+    32, 1,  2,  3,  4,  5,  4,  5,  6,  7,  8,  9,
+    8,  9,  10, 11, 12, 13, 12, 13, 14, 15, 16, 17,
+    16, 17, 18, 19, 20, 21, 20, 21, 22, 23, 24, 25,
+    24, 25, 26, 27, 28, 29, 28, 29, 30, 31, 32, 1,
+};
+
+const des_p = [_]u8{
+    16, 7, 20, 21, 29, 12, 28, 17, 1,  15, 23, 26, 5,  18, 31, 10,
+    2,  8, 24, 14, 32, 27, 3,  9,  19, 13, 30, 6,  22, 11, 4,  25,
+};
+
+const des_pc1 = [_]u8{
+    57, 49, 41, 33, 25, 17, 9,  1,  58, 50, 42, 34, 26, 18,
+    10, 2,  59, 51, 43, 35, 27, 19, 11, 3,  60, 52, 44, 36,
+    63, 55, 47, 39, 31, 23, 15, 7,  62, 54, 46, 38, 30, 22,
+    14, 6,  61, 53, 45, 37, 29, 21, 13, 5,  28, 20, 12, 4,
+};
+
+const des_pc2 = [_]u8{
+    14, 17, 11, 24, 1,  5,  3,  28, 15, 6,  21, 10,
+    23, 19, 12, 4,  26, 8,  16, 7,  27, 20, 13, 2,
+    41, 52, 31, 37, 47, 55, 30, 40, 51, 45, 33, 48,
+    44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32,
+};
+
+const des_shifts = [_]u5{ 1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1 };
+
+const des_sboxes = [8][64]u8{
+    .{
+        14, 4,  13, 1, 2,  15, 11, 8,  3,  10, 6,  12, 5,  9,  0, 7,
+        0,  15, 7,  4, 14, 2,  13, 1,  10, 6,  12, 11, 9,  5,  3, 8,
+        4,  1,  14, 8, 13, 6,  2,  11, 15, 12, 9,  7,  3,  10, 5, 0,
+        15, 12, 8,  2, 4,  9,  1,  7,  5,  11, 3,  14, 10, 0,  6, 13,
+    },
+    .{
+        15, 1,  8,  14, 6,  11, 3,  4,  9,  7, 2,  13, 12, 0, 5,  10,
+        3,  13, 4,  7,  15, 2,  8,  14, 12, 0, 1,  10, 6,  9, 11, 5,
+        0,  14, 7,  11, 10, 4,  13, 1,  5,  8, 12, 6,  9,  3, 2,  15,
+        13, 8,  10, 1,  3,  15, 4,  2,  11, 6, 7,  12, 0,  5, 14, 9,
+    },
+    .{
+        10, 0,  9,  14, 6, 3,  15, 5,  1,  13, 12, 7,  11, 4,  2,  8,
+        13, 7,  0,  9,  3, 4,  6,  10, 2,  8,  5,  14, 12, 11, 15, 1,
+        13, 6,  4,  9,  8, 15, 3,  0,  11, 1,  2,  12, 5,  10, 14, 7,
+        1,  10, 13, 0,  6, 9,  8,  7,  4,  15, 14, 3,  11, 5,  2,  12,
+    },
+    .{
+        7,  13, 14, 3, 0,  6,  9,  10, 1,  2, 8, 5,  11, 12, 4,  15,
+        13, 8,  11, 5, 6,  15, 0,  3,  4,  7, 2, 12, 1,  10, 14, 9,
+        10, 6,  9,  0, 12, 11, 7,  13, 15, 1, 3, 14, 5,  2,  8,  4,
+        3,  15, 0,  6, 10, 1,  13, 8,  9,  4, 5, 11, 12, 7,  2,  14,
+    },
+    .{
+        2,  12, 4,  1,  7,  10, 11, 6,  8,  5,  3,  15, 13, 0, 14, 9,
+        14, 11, 2,  12, 4,  7,  13, 1,  5,  0,  15, 10, 3,  9, 8,  6,
+        4,  2,  1,  11, 10, 13, 7,  8,  15, 9,  12, 5,  6,  3, 0,  14,
+        11, 8,  12, 7,  1,  14, 2,  13, 6,  15, 0,  9,  10, 4, 5,  3,
+    },
+    .{
+        12, 1,  10, 15, 9, 2,  6,  8,  0,  13, 3,  4,  14, 7,  5,  11,
+        10, 15, 4,  2,  7, 12, 9,  5,  6,  1,  13, 14, 0,  11, 3,  8,
+        9,  14, 15, 5,  2, 8,  12, 3,  7,  0,  4,  10, 1,  13, 11, 6,
+        4,  3,  2,  12, 9, 5,  15, 10, 11, 14, 1,  7,  6,  0,  8,  13,
+    },
+    .{
+        4,  11, 2,  14, 15, 0, 8,  13, 3,  12, 9, 7,  5,  10, 6, 1,
+        13, 0,  11, 7,  4,  9, 1,  10, 14, 3,  5, 12, 2,  15, 8, 6,
+        1,  4,  11, 13, 12, 3, 7,  14, 10, 15, 6, 8,  0,  5,  9, 2,
+        6,  11, 13, 8,  1,  4, 10, 7,  9,  5,  0, 15, 14, 2,  3, 12,
+    },
+    .{
+        13, 2,  8,  4, 6,  15, 11, 1,  10, 9,  3,  14, 5,  0,  12, 7,
+        1,  15, 13, 8, 10, 3,  7,  4,  12, 5,  6,  11, 0,  14, 9,  2,
+        7,  11, 4,  1, 9,  12, 14, 2,  0,  6,  10, 13, 15, 3,  5,  8,
+        2,  1,  14, 7, 4,  10, 8,  13, 15, 12, 9,  0,  3,  5,  6,  11,
+    },
+};
+
+fn desPermute(
+    comptime input_bits: u8,
+    input: u64,
+    table: []const u8,
+) u64 {
+    var output: u64 = 0;
+    for (table) |position| {
+        output = (output << 1) |
+            ((input >> @intCast(input_bits - position)) & 1);
+    }
+    return output;
+}
+
+fn desRound(right: u32, subkey: u64) u32 {
+    const expanded = desPermute(32, right, &des_e);
+    const mixed = expanded ^ subkey;
+    var substituted: u32 = 0;
+    for (0..8) |index| {
+        const shift: u6 = @intCast(42 - index * 6);
+        const chunk: u8 = @truncate((mixed >> shift) & 0x3f);
+        const row: usize = ((chunk >> 4) & 2) | (chunk & 1);
+        const column: usize = (chunk >> 1) & 0x0f;
+        substituted = (substituted << 4) |
+            des_sboxes[index][row * 16 + column];
+    }
+    return @truncate(desPermute(32, substituted, &des_p));
+}
+
+fn desEncrypt(key: [8]u8, block: [8]u8) [8]u8 {
+    const key_value = std.mem.readInt(u64, &key, .big);
+    const block_value = std.mem.readInt(u64, &block, .big);
+    const key56 = desPermute(64, key_value, &des_pc1);
+    var left_key: u28 = @truncate(key56 >> 28);
+    var right_key: u28 = @truncate(key56);
+    var subkeys: [16]u64 = undefined;
+    for (des_shifts, 0..) |shift, index| {
+        left_key = (left_key << shift) | (left_key >> (28 - shift));
+        right_key = (right_key << shift) | (right_key >> (28 - shift));
+        const combined = (@as(u64, left_key) << 28) | right_key;
+        subkeys[index] = desPermute(56, combined, &des_pc2);
+    }
+
+    const initial = desPermute(64, block_value, &des_ip);
+    var left: u32 = @truncate(initial >> 32);
+    var right: u32 = @truncate(initial);
+    for (subkeys) |subkey| {
+        const next_left = right;
+        const next_right = left ^ desRound(right, subkey);
+        left = next_left;
+        right = next_right;
+    }
+    const preoutput = (@as(u64, right) << 32) | left;
+    const encrypted = desPermute(64, preoutput, &des_fp);
+    var result: [8]u8 = undefined;
+    std.mem.writeInt(u64, &result, encrypted, .big);
+    return result;
+}
+
+fn encodeNetbiosSessionRequest(netbios_name: []const u8) ![72]u8 {
+    var result: [72]u8 = @splat(0);
+    result[0] = 0x81;
+    result[3] = 68;
+
+    var called_name: [16]u8 = @splat(' ');
+    if (netbios_name.len != 0) {
+        if (netbios_name.len > 15) return error.InvalidName;
+        for (netbios_name, 0..) |byte, index| {
+            called_name[index] = std.ascii.toUpper(byte);
+        }
+    } else {
+        @memcpy(called_name[0..10], "*SMBSERVER");
+    }
+
+    const calling_name = "*SMBCLIENT     \x00".*;
+    result[4] = 0x20;
+    encodeNetbiosName(&called_name, result[5..37]);
+    result[37] = 0;
+    result[38] = 0x20;
+    encodeNetbiosName(&calling_name, result[39..71]);
+    result[71] = 0;
+    return result;
+}
+
+fn encodeNetbiosName(name: *const [16]u8, output: *[32]u8) void {
+    for (name, 0..) |byte, index| {
+        output[index * 2] = 'A' + (byte >> 4);
+        output[index * 2 + 1] = 'A' + (byte & 0x0f);
+    }
+}
+
+test "smb_des_and_ntlm_crypto_vectors" {
+    const allocator = std.testing.allocator;
+
+    const key = [_]u8{
+        0x13, 0x34, 0x57, 0x79, 0x9b, 0xbc, 0xdf, 0xf1,
+    };
+    const block = [_]u8{
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    };
+    const encrypted = desEncrypt(key, block);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x85, 0xe8, 0x13, 0x54, 0x0f, 0x0a, 0xb4, 0x05 },
+        &encrypted,
+    );
+
+    const welcome_hash = lmHash("WELCOME");
+    const expected_welcome_hash = try decodeHexFixed(
+        16,
+        "c23413a8a1e7665faad3b435b51404ee",
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &expected_welcome_hash,
+        &welcome_hash,
+    );
+    const lm_hash = lmHash("123456");
+    const challenge = try decodeHexFixed(
+        8,
+        "46b0f8ab00335086",
+    );
+    const lm_response = challengeResponse(challenge, lm_hash);
+    const expected_lm_response = try decodeHexFixed(
+        24,
+        "154e0de15a54bc54008d80188e37fd9c8cde93e6961c6915",
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &expected_lm_response,
+        &lm_response,
+    );
+    const ntlm_hash = ntlmV1Hash("123456");
+    const expected_ntlm_hash = try decodeHexFixed(
+        16,
+        "32ed87bdb5fdc5e9cba88547376818d4",
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &expected_ntlm_hash,
+        &ntlm_hash,
+    );
+
+    const known_blob = try decodeHexAlloc(
+        allocator,
+        "01010000000000000090d336b734c301" ++
+            "ffffff001122334400000000" ++
+            "02000c0044004f004d00410049004e00" ++
+            "01000c00530045005200560045005200" ++
+            "0400140064006f006d00610069006e002e0063006f006d00" ++
+            "030022007300650072007600650072002e0064006f006d00610069006e002e0063006f006d00" ++
+            "0000000000000000",
+    );
+    defer allocator.free(known_blob);
+    const known_challenge = [_]u8{
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    };
+    const client_challenge = [_]u8{
+        0xff, 0xff, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44,
+    };
+    const result = try ntlmV2ResponsesWithBlob(
+        allocator,
+        known_challenge,
+        "user",
+        "SecREt01",
+        "DOMAIN",
+        known_blob,
+        client_challenge,
+    );
+    defer allocator.free(result.ntlm_response);
+    const ntlm_expected = try decodeHexFixed(
+        146,
+        "cbabbca713eb795d04c97abc01ee4983" ++
+            "01010000000000000090d336b734c301" ++
+            "ffffff001122334400000000" ++
+            "02000c0044004f004d00410049004e00" ++
+            "01000c00530045005200560045005200" ++
+            "0400140064006f006d00610069006e002e0063006f006d00" ++
+            "030022007300650072007600650072002e0064006f006d00610069006e002e0063006f006d00" ++
+            "0000000000000000",
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &ntlm_expected,
+        result.ntlm_response,
+    );
+    const lm_expected = try decodeHexFixed(
+        24,
+        "d6e6152ea25d03b7c6ba6629c2d6aaf0ffffff0011223344",
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &lm_expected,
+        &result.lm_response,
+    );
+}
+
+test "smb_client_authversion_default_2" {
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = true,
+        .netbios_name = "",
+        .share = "",
+        .user = "",
+        .password = "",
+        .auth_version = .unset,
+        .timeout_ms = 60000,
+    };
+    try std.testing.expectEqual(AuthVersion.ntlmv2, authAttempts(config)[0]);
+}
+
+fn decodeHexFixed(comptime length: usize, text: []const u8) ![length]u8 {
+    var output: [length]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&output, text);
+    return output;
+}
+
+fn decodeHexAlloc(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    const output = try allocator.alloc(u8, text.len / 2);
+    errdefer allocator.free(output);
+    _ = try std.fmt.hexToBytes(output, text);
+    return output;
+}
+
+fn appendTestSmbMessage(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    command: u8,
+    tree_id: u16,
+    process_id: u32,
+    user_id: u16,
+    words: []const u8,
+    data: []const u8,
+) !void {
+    var message: std.ArrayList(u8) = .empty;
+    defer message.deinit(allocator);
+    try message.appendSlice(allocator, &.{ 0xff, 'S', 'M', 'B', command });
+    try appendU32Be(&message, allocator, 0);
+    try message.append(allocator, 0x98);
+    try appendU16Le(&message, allocator, 0x4001);
+    try appendU16Le(&message, allocator, @truncate(process_id >> 16));
+    try message.appendNTimes(allocator, 0, 8);
+    try appendU16Le(&message, allocator, 0);
+    try appendU16Le(&message, allocator, tree_id);
+    try appendU16Le(&message, allocator, @truncate(process_id));
+    try appendU16Le(&message, allocator, user_id);
+    try appendU16Le(&message, allocator, 0);
+    try appendCommandBody(&message, allocator, words, data);
+
+    var prefix: [4]u8 = undefined;
+    std.mem.writeInt(u32, &prefix, @intCast(message.items.len), .big);
+    try stream.appendSlice(allocator, &prefix);
+    try stream.appendSlice(allocator, message.items);
+}
+
+fn appendTestNegotiateResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendU16Le(&words, allocator, 0);
+    try words.append(allocator, security_mode_user_level);
+    try appendU16Le(&words, allocator, 1);
+    try appendU16Le(&words, allocator, 1);
+    try appendU32Le(&words, allocator, 16644);
+    try appendU32Le(&words, allocator, 65536);
+    try appendU32Le(&words, allocator, 0);
+    try appendU32Le(
+        &words,
+        allocator,
+        capability_unicode | capability_large_files |
+            capability_nt_error | capability_large_read |
+            capability_large_write,
+    );
+    try appendU64Be(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try words.append(allocator, 8);
+
+    var data: std.ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
+    try data.appendSlice(allocator, &.{
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    });
+    for ("WORKGROUP") |byte| {
+        try data.append(allocator, byte);
+        try data.append(allocator, 0);
+    }
+    try data.appendNTimes(allocator, 0, 2);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_negotiate,
+        0,
+        process_id,
+        0,
+        words.items,
+        data.items,
+    );
+}
+
+fn appendTestSessionResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendAndxHeader(&words, allocator);
+    try appendU16Le(&words, allocator, 0);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_session_setup_andx,
+        0,
+        process_id,
+        0x1234,
+        words.items,
+        &.{},
+    );
+}
+
+fn appendTestTreeConnectResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendAndxHeader(&words, allocator);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_tree_connect_andx,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        "IPC\x00",
+    );
+}
+
+fn appendTestTransactionResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    var para_payload: std.ArrayList(u8) = .empty;
+    defer para_payload.deinit(allocator);
+    try appendU16Le(&para_payload, allocator, 0);
+    try appendU16Le(&para_payload, allocator, 0);
+    try appendU16Le(&para_payload, allocator, 2);
+    try appendU16Le(&para_payload, allocator, 2);
+
+    var share_data: std.ArrayList(u8) = .empty;
+    defer share_data.deinit(allocator);
+    try share_data.appendNTimes(allocator, 0, 40);
+    @memcpy(share_data.items[0..4], "IPC$");
+    std.mem.writeInt(u16, share_data.items[14..16], 3, .little);
+    std.mem.writeInt(u16, share_data.items[16..18], 40, .little);
+    @memcpy(share_data.items[20..26], "PUBLIC");
+    std.mem.writeInt(u16, share_data.items[34..36], 0, .little);
+    std.mem.writeInt(u16, share_data.items[36..38], 51, .little);
+    try share_data.appendSlice(allocator, "Remote IPC\x00");
+    try share_data.appendSlice(allocator, "Public files\x00");
+
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendU16Le(&words, allocator, 8);
+    try appendU16Le(&words, allocator, @intCast(share_data.items.len));
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 8);
+    try appendU16Le(&words, allocator, 55);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, @intCast(share_data.items.len));
+    try appendU16Le(&words, allocator, 63);
+    try appendU16Le(&words, allocator, 0);
+    try words.append(allocator, 0);
+    try words.append(allocator, 0);
+
+    var data: std.ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
+    try data.appendSlice(allocator, para_payload.items);
+    try data.appendSlice(allocator, share_data.items);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_transaction,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        data.items,
+    );
+}
+
+fn appendTestTransactionChunk(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+    para: []const u8,
+    data: []const u8,
+    total_para: u16,
+    total_data: u16,
+    para_disp: u16,
+    data_disp: u16,
+) !void {
+    const base_abs = SMB_HEADER_LEN + 1 + 20 + 2;
+    const para_offset: u16 = if (para.len == 0)
+        0
+    else
+        @intCast(base_abs);
+    const data_offset: u16 = if (data.len == 0)
+        0
+    else
+        @intCast(base_abs + para.len);
+
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendU16Le(&words, allocator, total_para);
+    try appendU16Le(&words, allocator, total_data);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, @intCast(para.len));
+    try appendU16Le(&words, allocator, para_offset);
+    try appendU16Le(&words, allocator, para_disp);
+    try appendU16Le(&words, allocator, @intCast(data.len));
+    try appendU16Le(&words, allocator, data_offset);
+    try appendU16Le(&words, allocator, data_disp);
+    try words.append(allocator, 0);
+    try words.append(allocator, 0);
+
+    var body_data: std.ArrayList(u8) = .empty;
+    defer body_data.deinit(allocator);
+    try body_data.appendSlice(allocator, para);
+    try body_data.appendSlice(allocator, data);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_transaction,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        body_data.items,
+    );
+}
+
+fn appendTestDisconnectAndLogoff(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_tree_disconnect,
+        0x0042,
+        process_id,
+        0x1234,
+        &.{},
+        &.{},
+    );
+    var logoff_words: std.ArrayList(u8) = .empty;
+    defer logoff_words.deinit(allocator);
+    try appendAndxHeader(&logoff_words, allocator);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_logoff_andx,
+        0,
+        process_id,
+        0x1234,
+        logoff_words.items,
+        &.{},
+    );
+}
+
+test "smb_ipc_lists_shares" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var responses: std.ArrayList(u8) = .empty;
+    try responses.appendSlice(allocator, &.{ 0x82, 0, 0, 0 });
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestTransactionResponse(&responses, allocator, 0x1234);
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = false,
+        .is_ipc = true,
+        .netbios_name = "",
+        .share = "",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    const shares = try client.listShares(io, &fake, allocator);
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 2), shares.len);
+    try std.testing.expectEqualStrings("IPC$", shares[0].name);
+    try std.testing.expectEqualStrings("Remote IPC", shares[0].comment);
+    try std.testing.expectEqual(@as(u16, 3), shares[0].share_type);
+    try std.testing.expectEqualStrings("PUBLIC", shares[1].name);
+    try std.testing.expectEqualStrings("Public files", shares[1].comment);
+    try std.testing.expectEqual(@as(u16, 0), shares[1].share_type);
+
+    try std.testing.expectEqual(@as(usize, 7), fake.sent.items.len);
+    try std.testing.expectEqual(@as(u8, 0x81), fake.sent.items[0][0]);
+    try std.testing.expectEqual(@as(usize, 72), fake.sent.items[0].len);
+    const expected_commands = [_]u8{
+        command_negotiate,
+        command_session_setup_andx,
+        command_tree_connect_andx,
+        command_transaction,
+        command_tree_disconnect,
+        command_logoff_andx,
+    };
+    for (expected_commands, 0..) |command, index| {
+        try std.testing.expectEqual(
+            command,
+            fake.sent.items[index + 1][8],
+        );
+    }
+    const negotiate_request = fake.sent.items[1];
+    try std.testing.expectEqual(@as(usize, 51), negotiate_request.len);
+    try std.testing.expectEqual(@as(u8, 0), negotiate_request[36]);
+    try std.testing.expectEqual(@as(u8, 12), negotiate_request[37]);
+    try std.testing.expectEqual(@as(u8, 0), negotiate_request[38]);
+    try std.testing.expectEqual(@as(u8, 0x02), negotiate_request[39]);
+    try std.testing.expectEqualStrings(
+        negotiate_dialect,
+        negotiate_request[40..50],
+    );
+    try std.testing.expectEqual(@as(u8, 0), negotiate_request[50]);
+}
+
+test "smb_ipc_lists_shares_multiresponse" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var para: std.ArrayList(u8) = .empty;
+    defer para.deinit(allocator);
+    try appendU16Le(&para, allocator, 0);
+    try appendU16Le(&para, allocator, 0);
+    try appendU16Le(&para, allocator, 1);
+    try appendU16Le(&para, allocator, 1);
+
+    var data: std.ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
+    try data.appendNTimes(allocator, 0, 20);
+    @memcpy(data.items[0..3], "ONE");
+    std.mem.writeInt(u16, data.items[14..16], 0, .little);
+    std.mem.writeInt(u16, data.items[16..18], 20, .little);
+    try data.appendSlice(allocator, "hello\x00");
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestTransactionChunk(
+        &responses,
+        allocator,
+        0x1234,
+        para.items,
+        data.items[0..20],
+        @intCast(para.items.len),
+        @intCast(data.items.len),
+        0,
+        0,
+    );
+    try appendTestTransactionChunk(
+        &responses,
+        allocator,
+        0x1234,
+        &.{},
+        data.items[20..],
+        @intCast(para.items.len),
+        @intCast(data.items.len),
+        0,
+        20,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = true,
+        .netbios_name = "",
+        .share = "",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    const shares = try client.listShares(io, &fake, allocator);
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 1), shares.len);
+    try std.testing.expectEqualStrings("ONE", shares[0].name);
+    try std.testing.expectEqualStrings("hello", shares[0].comment);
+    try std.testing.expectEqual(@as(u16, 0), shares[0].share_type);
+}
+
+fn absoluteSlice(
+    data: []const u8,
+    base_abs: usize,
+    offset_abs: u16,
+    size: u16,
+) Error![]const u8 {
+    if (size == 0) return &.{};
+    const offset: usize = offset_abs;
+    if (offset < base_abs) return Error.Protocol;
+    const relative = offset - base_abs;
+    const end = relative + @as(usize, size);
+    if (end > data.len) return Error.Protocol;
+    return data[relative..end];
+}
+
+fn parseNetShareEnum(
+    allocator: std.mem.Allocator,
+    para: []const u8,
+    data: []const u8,
+) Error![]Share {
+    if (para.len < 8) return Error.Protocol;
+    const status = readU16Le(para, 0);
+    if (status != 0) return Error.Protocol;
+    const convert = readU16Le(para, 2);
+    const count = readU16Le(para, 4);
+    var shares: std.ArrayList(Share) = .empty;
+    errdefer {
+        for (shares.items) |share| {
+            allocator.free(share.name);
+            allocator.free(share.comment);
+        }
+        shares.deinit(allocator);
+    }
+
+    var offset: usize = 0;
+    for (0..count) |_| {
+        if (offset + 20 > data.len) return Error.Protocol;
+        const name_field = data[offset..][0..14];
+        const nul_index = std.mem.indexOfScalar(u8, name_field, 0) orelse
+            return Error.Protocol;
+        const share_type = readU16Le(data, offset + 14);
+        const comment_offset_field = readU16Le(data, offset + 16);
+        if (comment_offset_field < convert) return Error.Protocol;
+        const comment_start: usize = comment_offset_field - convert;
+        if (comment_start >= data.len) return Error.Protocol;
+        const comment_tail = data[comment_start..];
+        const comment_end = std.mem.indexOfScalar(u8, comment_tail, 0) orelse
+            return Error.Protocol;
+
+        const name = allocator.dupe(u8, name_field[0..nul_index]) catch
+            return Error.OutOfMemory;
+        errdefer allocator.free(name);
+        const comment = allocator.dupe(
+            u8,
+            comment_tail[0..comment_end],
+        ) catch return Error.OutOfMemory;
+        errdefer allocator.free(comment);
+        shares.append(allocator, .{
+            .name = name,
+            .comment = comment,
+            .share_type = share_type,
+        }) catch return Error.OutOfMemory;
+        offset += 20;
+    }
+    return shares.toOwnedSlice(allocator) catch return Error.OutOfMemory;
+}
+
+fn readU16Le(data: []const u8, offset: usize) u16 {
+    return std.mem.readInt(u16, data[offset..][0..2], .little);
+}
+
+fn appendU16Le(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    value: u16,
+) Error!void {
+    var buffer: [2]u8 = undefined;
+    std.mem.writeInt(u16, &buffer, value, .little);
+    list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
+}
+
+fn appendU32Le(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    value: u32,
+) Error!void {
+    var buffer: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buffer, value, .little);
+    list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
+}
+
+fn appendU32Be(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    value: u32,
+) Error!void {
+    var buffer: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buffer, value, .big);
+    list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
+}
+
+fn appendU64Be(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    value: u64,
+) Error!void {
+    var buffer: [8]u8 = undefined;
+    std.mem.writeInt(u64, &buffer, value, .big);
+    list.appendSlice(allocator, &buffer) catch return Error.OutOfMemory;
+}

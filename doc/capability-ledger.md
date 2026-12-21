@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 120 |
-| 已登记未实现 | 85 |
+| 已实现 | 121 |
+| 已登记未实现 | 84 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **120 / 186（64.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **121 / 186（65.1%）** |
 
 ## 按族
 
@@ -24,7 +24,7 @@
 | spoof-ip | 16 | 16 | 0 | 0 |
 | notnet | 15 | 15 | 0 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
-| client-tcp-smb | 12 | 0 | 12 | 0 |
+| client-tcp-smb | 12 | 1 | 11 | 0 |
 | scan | 11 | 11 | 0 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
@@ -180,6 +180,7 @@
 | 195 | `ident-server` | IDENT server |
 | 196 | `whois` | WHOIS client |
 | 197 | `whois-guess` | WHOIS client guessing server |
+| 198 | `smb-shares` | SMB/CIFS client: list shares |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
 | 212 | `spider-url-to-file` | Web spider : converts an url to its local downloaded filename |
 | 213 | `ip-list` | Display a list of IP addresses |
