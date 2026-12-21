@@ -11,4 +11,4 @@ CI 假套接字/假通道，不对公网。105 需 sniff+spoof，仅实验室。
 | [104.md](104.md) | 104 | `dns-fixed` |
 | [105.md](105.md) | 105 | `dns-answer` |
 
-状态：105 为 `implemented`（2026-12-10）；102–104 仍为 `draft`。
+状态：104/105 为 `implemented`（2026-12-10）；102–103 仍为 `draft`。

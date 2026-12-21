@@ -2,7 +2,7 @@
 
 - 模块：pkt / dns
 - 对照：`netwib-doc_html/` DNS 段 + `modules/dns/`；工具 102–105
-- 状态：partial（首期：DNS 头/查询编解码、安全压缩名称解码、A/NS/PTR/MX 固定应答、NOTIMP/ignore 与 array 展示；UDP/TCP 查询收发待 `net/sock` 接入工具 102/103）
+- 状态：partial（首期：DNS 头/查询编解码、安全压缩名称解码、A/NS/PTR/MX 固定应答、NOTIMP/ignore 与 array 展示；104/105 已接入，UDP/TCP 主动查询待接入工具 102/103）
 
 ## 能力
 
@@ -47,6 +47,8 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
   控制。
 - `ptrNameFromIp` 对齐 `dns_inaddrarpa`：IPv4 生成 `in-addr.arpa.`，
   IPv6 生成历史 `ip6.int.`。
+- 工具 104 以 `ignore_unimplemented=false` 接入固定应答，工具 105 以
+  `true` 接入；两者共享同一编解码、展示与安全名称解码实现。
 
 额外测试：NS 应答 AAAA 附加与压缩往返、A 查询配 IPv6 地址时生成 AAAA
 应答、恶意名字指针/循环/截断拒绝、部分解码失败所有权释放、固定报文
@@ -55,7 +57,7 @@ array 展示。
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口：`queryUdp` / `queryTcp` 与 DNS ID 匹配待
-`net/sock` 首期后实现；真 UDP/TCP 53 在 CI 不测，仅假 IO 计入。
+工具 102/103 实现；真 UDP/TCP 53 在 CI 不测，仅假 IO 计入。
 
 ## 依赖
 

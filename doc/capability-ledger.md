@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 112 |
-| 已登记未实现 | 93 |
+| 已实现 | 113 |
+| 已登记未实现 | 92 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **112 / 186（60.2%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **113 / 186（60.8%）** |
 
 ## 按族
 
@@ -49,7 +49,7 @@
 | client-udp-generic | 2 | 0 | 2 | 0 |
 | client-tcp-telnet | 2 | 0 | 2 | 0 |
 | client-udp-dns | 2 | 0 | 2 | 0 |
-| server-udp-dns | 2 | 1 | 1 | 0 |
+| server-udp-dns | 2 | 2 | 0 | 0 |
 | client-udp-dhcp | 2 | 0 | 2 | 0 |
 | client-tcp-ident | 2 | 0 | 2 | 0 |
 | client-tcp-whois | 2 | 0 | 2 | 0 |
@@ -143,6 +143,7 @@
 | 70 | `scan-udp-eth` | Scan UDP (EthIp spoof) |
 | 71 | `scan-arp` | Scan ARP |
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
+| 104 | `dns-fixed` | DNS server always answering same values |
 | 105 | `dns-answer` | Sniff and send DNS answers |
 | 110 | `eth-bridge` | Ethernet bridge limiting flow |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |

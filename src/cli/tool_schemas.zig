@@ -183,6 +183,26 @@ pub fn tool11Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool11_specs, null) catch unreachable;
 }
 
+/// 工具 104 参数表（对照 `000104.c` / `spec/netwox/dns/104.md`）。
+const tool104_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 53)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.requiredString('h', "hostname", "hostname used for PTR/MX answers"),
+    ArgSpec.requiredString('H', "hostnameip", "IP address returned for A queries"),
+    ArgSpec.requiredString('a', "authns", "authoritative name server"),
+    ArgSpec.requiredString('A', "authnsip", "authoritative name server IP"),
+    adv(ArgSpec.optionalU32('T', "ttl", "ttl in seconds", 10)),
+};
+
+pub fn tool104Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool104_specs, null) catch unreachable;
+}
+
 /// 工具 105 参数表（对照 `000105.c` / `spec/netwox/dns/105.md`）。
 const tool105_specs = [_]ArgSpec{
     ArgSpec.requiredString('h', "hostname", "hostname used for PTR/MX answers"),
@@ -1805,6 +1825,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         9 => tool9Schema(),
         10 => tool10Schema(),
         11 => tool11Schema(),
+        104 => tool104Schema(),
         105 => tool105Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
@@ -1971,6 +1992,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and verify IP/UDP/TCP/ICMP checksums.",
             .example = "nz 11",
             .usage = "nz 11|-|sniff-csum [-d device] [-f filter] [advanced]",
+        },
+        104 => .{
+            .help = "Run a simple DNS server with fixed answers.",
+            .example = "nz 104 --hostname www.example.com --hostnameip 192.0.2.10 --authns ns.example.com --authnsip 192.0.2.11",
+            .usage = "nz 104|-|dns-fixed -h hostname -H ip -a hostname -A ip [-P port] [-T uint32] [advanced]",
         },
         105 => .{
             .help = "Sniff and reply to DNS requests with fixed answers.",
