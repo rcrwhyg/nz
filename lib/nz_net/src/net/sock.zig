@@ -1,9 +1,9 @@
-//! 套接字能力（首期切片：UDP 客户端 REAL 路径与假通道）。
+//! 套接字能力（首期切片：UDP 客户/服务端 REAL 路径与假通道）。
 //!
 //! 对照 `spec/netwib/net-sock.md` 与 netwox `modules/sock.c`：当前交付
-//! `UdpClient.open`（系统 UDP 套接字）、`send`、带超时的 `receive`、`close`
-//! 以及 `FakeUdpClient` 测试替身。虚拟套接字、TCP、服务端/多客户服务与
-//! IPv4/IPv6 选项注入留在后续切片。
+//! `UdpClient` 与 `UdpServer`（系统 UDP 套接字）、带超时的 `receive`、
+//! `close` 及对应假通道。虚拟套接字、TCP 与 IPv4/IPv6 选项注入留在后续
+//! 切片。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -41,6 +41,14 @@ pub const InitMode = enum {
     virt,
 };
 
+/// 未显式给本地 IP 时服务端使用的地址族（对照 `--iptype`）。
+pub const AddressFamily = enum {
+    /// IPv4。
+    ip4,
+    /// IPv6。
+    ip6,
+};
+
 /// 套接字配置。
 pub const SockInfo = struct {
     /// 套接字类型。
@@ -55,6 +63,8 @@ pub const SockInfo = struct {
     remote_ip: ?IpAddress = null,
     /// 远端端口；客户端必填且非零。
     remote_port: u16 = 0,
+    /// 未设置 `local_ip` 时服务端绑定的地址族。
+    address_family: AddressFamily = .ip4,
     /// 虚拟套接字网卡名。
     device: ?[]const u8 = null,
     /// 虚拟套接字源 MAC。
@@ -120,8 +130,12 @@ pub const UdpClient = struct {
     /// 发送一个 UDP 数据报。
     pub fn send(self: *UdpClient, payload: []const u8) err.Error!void {
         if (self.closed) return err.Error.InvalidParameter;
-        self.socket.send(self.io, &self.remote_address, payload) catch |send_error|
-            return mapSendError(send_error);
+        return sendFromSocket(
+            self.io,
+            &self.socket,
+            &self.remote_address,
+            payload,
+        );
     }
 
     /// 等待并接收一个 UDP 数据报；超时返回 null。
@@ -131,26 +145,12 @@ pub const UdpClient = struct {
         timeout_ms: u32,
     ) err.Error!?ReceivedDatagram {
         if (self.closed) return err.Error.InvalidParameter;
-        const timeout: std.Io.Timeout = .{
-            .duration = .{
-                .clock = .awake,
-                .raw = std.Io.Duration.fromMilliseconds(@intCast(timeout_ms)),
-            },
-        };
-        const incoming = self.socket.receiveTimeout(
+        return receiveFromSocket(
             self.io,
+            &self.socket,
             buffer,
-            timeout,
-        ) catch |receive_error| {
-            if (mapReceiveTimeoutError(receive_error)) |mapped| return mapped;
-            return null;
-        };
-        return .{
-            .data = incoming.data,
-            .source = fromStdAddress(incoming.from),
-            .source_port = incoming.from.getPort(),
-            .truncated = incoming.flags.trunc,
-        };
+            timeout_ms,
+        );
     }
 
     /// 关闭套接字；重复调用安全。
@@ -169,6 +169,97 @@ pub const UdpClient = struct {
 /// 打开 UDP 客户端（库入口别名）。
 pub fn openUdpClient(io: std.Io, info: SockInfo) err.Error!UdpClient {
     return UdpClient.open(io, info);
+}
+
+/// 系统 UDP 服务端/多客户通道。
+pub const UdpServer = struct {
+    io: std.Io,
+    socket: std.Io.net.Socket,
+    info: SockInfo,
+    closed: bool = false,
+
+    /// 打开 UDP 服务端；当前仅支持非虚拟 REAL/REALEASY 路径。
+    pub fn open(io: std.Io, info: SockInfo) err.Error!UdpServer {
+        if (info.socket_type != .udp_server and info.socket_type != .udp_mulser) {
+            return err.Error.InvalidParameter;
+        }
+        if (info.init_mode == .virt) return err.Error.NotImplemented;
+        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
+            return err.Error.NotImplemented;
+        }
+
+        const local_ip: IpAddress = info.local_ip orelse switch (info.address_family) {
+            .ip4 => IpAddress{ .v4 = Ipv4Address.unspecified() },
+            .ip6 => IpAddress{ .v6 = Ipv6Address.zero() },
+        };
+        const bind_address = toStdAddress(local_ip, info.local_port);
+        const socket = bind_address.bind(io, .{
+            .mode = .dgram,
+            .protocol = .udp,
+            .allow_broadcast = false,
+        }) catch |bind_error| return mapBindError(bind_error);
+        return .{
+            .io = io,
+            .socket = socket,
+            .info = info,
+        };
+    }
+
+    /// 等待并接收一个 UDP 数据报；超时返回 null。
+    pub fn receive(
+        self: *UdpServer,
+        buffer: []u8,
+        timeout_ms: u32,
+    ) err.Error!?ReceivedDatagram {
+        if (self.closed) return err.Error.InvalidParameter;
+        return receiveFromSocket(
+            self.io,
+            &self.socket,
+            buffer,
+            timeout_ms,
+        );
+    }
+
+    /// 向一个客户端端点发送 UDP 数据报（对照 UDP mulser 回写）。
+    pub fn sendTo(
+        self: *UdpServer,
+        destination: IpAddress,
+        destination_port: u16,
+        payload: []const u8,
+    ) err.Error!void {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (destination_port == 0) return err.Error.InvalidParameter;
+        const destination_address = toStdAddress(destination, destination_port);
+        return sendFromSocket(
+            self.io,
+            &self.socket,
+            &destination_address,
+            payload,
+        );
+    }
+
+    /// 关闭套接字；重复调用安全。
+    pub fn close(self: *UdpServer) void {
+        if (self.closed) return;
+        self.socket.close(self.io);
+        self.closed = true;
+    }
+
+    /// 系统实际绑定的本地端口。
+    pub fn localPort(self: *const UdpServer) u16 {
+        return self.socket.address.getPort();
+    }
+
+    /// 真服务端恒未结束；假服务端用此接口结束回放。
+    pub fn ended(self: *const UdpServer) bool {
+        _ = self;
+        return false;
+    }
+};
+
+/// 打开 UDP 服务端/多客户通道（库入口别名）。
+pub fn openUdpServer(io: std.Io, info: SockInfo) err.Error!UdpServer {
+    return UdpServer.open(io, info);
 }
 
 /// 按对照 `netwox_sockinfo_init_arg` 选择客户端初始化路径。
@@ -269,6 +360,105 @@ pub const FakeUdpClient = struct {
     }
 };
 
+/// 假 UDP 服务端收到的数据报。
+pub const FakeIncomingDatagram = struct {
+    /// 源地址。
+    source: IpAddress,
+    /// 源端口。
+    source_port: u16,
+    /// 数据报字节。
+    payload: []const u8,
+};
+
+/// 假 UDP 服务端记录的一次发送。
+pub const FakeSentDatagram = struct {
+    /// 目的地址。
+    destination: IpAddress,
+    /// 目的端口。
+    destination_port: u16,
+    /// 发送内容（由假服务端拥有）。
+    payload: []u8,
+};
+
+/// 假 UDP 服务端：按序返回预置请求并记录每次回写。
+pub const FakeUdpServer = struct {
+    allocator: std.mem.Allocator,
+    incoming: []const FakeIncomingDatagram = &.{},
+    sent: std.ArrayList(FakeSentDatagram) = .empty,
+    timeout_requests: std.ArrayList(u32) = .empty,
+    incoming_index: usize = 0,
+    closed: bool = false,
+
+    /// 构造假服务端；请求切片由调用方持有。
+    pub fn init(
+        allocator: std.mem.Allocator,
+        incoming: []const FakeIncomingDatagram,
+    ) FakeUdpServer {
+        return .{ .allocator = allocator, .incoming = incoming };
+    }
+
+    /// 释放记录的发送内容。
+    pub fn deinit(self: *FakeUdpServer) void {
+        for (self.sent.items) |datagram| self.allocator.free(datagram.payload);
+        self.sent.deinit(self.allocator);
+        self.timeout_requests.deinit(self.allocator);
+    }
+
+    /// 记录超时值并返回下一条预置请求；请求耗尽时返回 null。
+    pub fn receive(
+        self: *FakeUdpServer,
+        buffer: []u8,
+        timeout_ms: u32,
+    ) err.Error!?ReceivedDatagram {
+        if (self.closed) return err.Error.InvalidParameter;
+        self.timeout_requests.append(self.allocator, timeout_ms) catch
+            return err.Error.OutOfMemory;
+        if (self.incoming_index >= self.incoming.len) return null;
+        const incoming = self.incoming[self.incoming_index];
+        self.incoming_index += 1;
+        const length = @min(buffer.len, incoming.payload.len);
+        @memcpy(buffer[0..length], incoming.payload[0..length]);
+        return .{
+            .data = buffer[0..length],
+            .source = incoming.source,
+            .source_port = incoming.source_port,
+            .truncated = incoming.payload.len > buffer.len,
+        };
+    }
+
+    /// 记录一次回写。
+    pub fn sendTo(
+        self: *FakeUdpServer,
+        destination: IpAddress,
+        destination_port: u16,
+        payload: []const u8,
+    ) err.Error!void {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (destination_port == 0) return err.Error.InvalidParameter;
+        if (payload.len > 65507) return err.Error.InvalidParameter;
+        const copy = self.allocator.dupe(u8, payload) catch
+            return err.Error.OutOfMemory;
+        self.sent.append(self.allocator, .{
+            .destination = destination,
+            .destination_port = destination_port,
+            .payload = copy,
+        }) catch {
+            self.allocator.free(copy);
+            return err.Error.OutOfMemory;
+        };
+    }
+
+    /// 标记关闭。
+    pub fn close(self: *FakeUdpServer) void {
+        self.closed = true;
+    }
+
+    /// 预置请求是否已全部交出。
+    pub fn ended(self: *const FakeUdpServer) bool {
+        return self.incoming_index >= self.incoming.len;
+    }
+};
+
 fn sameFamily(left: IpAddress, right: IpAddress) bool {
     return switch (left) {
         .v4 => right == .v4,
@@ -294,6 +484,41 @@ fn fromStdAddress(address: std.Io.net.IpAddress) IpAddress {
     return switch (address) {
         .ip4 => |value| .{ .v4 = Ipv4Address.fromBytes(value.bytes) },
         .ip6 => |value| .{ .v6 = Ipv6Address.fromBytes(value.bytes) },
+    };
+}
+
+fn sendFromSocket(
+    io: std.Io,
+    socket: *const std.Io.net.Socket,
+    destination: *const std.Io.net.IpAddress,
+    payload: []const u8,
+) err.Error!void {
+    socket.send(io, destination, payload) catch |send_error|
+        return mapSendError(send_error);
+}
+
+fn receiveFromSocket(
+    io: std.Io,
+    socket: *const std.Io.net.Socket,
+    buffer: []u8,
+    timeout_ms: u32,
+) err.Error!?ReceivedDatagram {
+    const timeout: std.Io.Timeout = .{
+        .duration = .{
+            .clock = .awake,
+            .raw = std.Io.Duration.fromMilliseconds(@intCast(timeout_ms)),
+        },
+    };
+    const incoming = socket.receiveTimeout(io, buffer, timeout) catch |receive_error|
+        {
+            if (mapReceiveTimeoutError(receive_error)) |mapped| return mapped;
+            return null;
+        };
+    return .{
+        .data = incoming.data,
+        .source = fromStdAddress(incoming.from),
+        .source_port = incoming.from.getPort(),
+        .truncated = incoming.flags.trunc,
     };
 }
 
@@ -442,4 +667,65 @@ test "sock_std_address_mapping_preserves_family_and_port" {
     const mapped6 = toStdAddress(ipv6, 456);
     try std.testing.expectEqual(@as(u16, 456), mapped6.getPort());
     try std.testing.expect(fromStdAddress(mapped6).eql(ipv6));
+}
+
+test "sock_udp_server_rejects_virt_options_and_wrong_type" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        UdpServer.open(io, .{
+            .socket_type = .udp_client,
+            .local_port = 123,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        UdpServer.open(io, .{
+            .socket_type = .udp_mulser,
+            .init_mode = .virt,
+            .local_port = 123,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        UdpServer.open(io, .{
+            .socket_type = .udp_mulser,
+            .local_port = 123,
+            .ip6_extensions = &.{17},
+        }),
+    );
+}
+
+test "sock_fake_udp_server_records_reply_to_requester" {
+    const allocator = std.testing.allocator;
+    const client = try IpAddress.parse("192.0.2.10");
+    const incoming = [_]FakeIncomingDatagram{.{
+        .source = client,
+        .source_port = 40000,
+        .payload = "request",
+    }};
+    var fake = FakeUdpServer.init(allocator, &incoming);
+    defer fake.deinit();
+
+    var buffer: [16]u8 = undefined;
+    const received = (try fake.receive(&buffer, 1000)).?;
+    try std.testing.expectEqualStrings("request", received.data);
+    try fake.sendTo(received.source, received.source_port, "reply");
+
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    const sent = fake.sent.items[0];
+    try std.testing.expect(sent.destination.eql(client));
+    try std.testing.expectEqual(@as(u16, 40000), sent.destination_port);
+    try std.testing.expectEqualStrings("reply", sent.payload);
+    try std.testing.expectEqual(@as(u32, 1000), fake.timeout_requests.items[0]);
+
+    try std.testing.expect((try fake.receive(&buffer, 0)) == null);
+    fake.close();
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        fake.sendTo(client, 40000, "late"),
+    );
 }

@@ -9,4 +9,4 @@
 | [180.md](180.md) | 180 | `sntp-client` |
 | [181.md](181.md) | 181 | `sntp-server` |
 
-状态：180 为 `implemented`（2026-12-10）；181 仍为 `draft`。
+状态：180/181 均为 `implemented`（2026-12-10）。

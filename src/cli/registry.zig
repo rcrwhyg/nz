@@ -249,7 +249,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 105, 110, 127, 128, 129, 133, 134, 135, 137, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 169, 180, 186, 187, 190, 191, 192, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 105, 110, 127, 128, 129, 133, 134, 135, 137, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 169, 180, 181, 186, 187, 190, 191, 192, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -260,7 +260,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 105, 110, 127, 128, 129, 133, 134, 135, 137, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 169, 180, 186, 187, 190, 191, 192, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222 => {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 105, 110, 127, 128, 129, 133, 134, 135, 137, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 169, 180, 181, 186, 187, 190, 191, 192, 211, 212, 213, 214, 215, 216, 219, 220, 221, 222 => {
             var tool_failure: cli_mod.Fail = .none;
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -358,6 +358,7 @@ pub fn invokeTool(
                 137 => @import("tools/tools.zig").runSpiderConfSample(ctx, tool_arguments, &tool_failure),
                 169 => @import("tools/tools.zig").runNetConfSimple(ctx, tool_arguments, &tool_failure),
                 180 => @import("tools/tools.zig").runSntpClient(ctx, tool_arguments, &tool_failure),
+                181 => @import("tools/tools.zig").runSntpServer(ctx, tool_arguments, &tool_failure),
                 186 => @import("tools/tools.zig").runSleepMs(ctx, tool_arguments, &tool_failure),
                 187 => @import("tools/tools.zig").runDatetime(ctx, tool_arguments, &tool_failure),
                 190 => @import("tools/tools.zig").runCoffee(ctx, tool_arguments, &tool_failure),
@@ -567,9 +568,9 @@ test "implemented_tool_ids_do_not_hit_stub" {
     for (IMPLEMENTED_TOOL_IDS) |id| {
         const entry = lookupById(id) orelse return error.TestUnexpectedResult;
         var failure: cli_mod.Fail = .none;
-        // 工具 0/7–11 传 --help（7–11 无参会在真机开通道阻塞）；其余为无参可跑的信息工具。
-        const sniff_like = id >= 7 and id <= 11;
-        const args: []const []const u8 = if (id == 0 or sniff_like) &.{"--help"} else &.{};
+        // 工具 0/7–11/181 传 --help（这些工具无参会在真机开通道阻塞）。
+        const would_block = (id >= 7 and id <= 11) or id == 181;
+        const args: []const []const u8 = if (id == 0 or would_block) &.{"--help"} else &.{};
         const code = try invokeTool(&t.ctx, entry, args, &failure);
         // 桩路径的特征码是 2；非 2 即接通了真实工具（退出码语义归各工具测试）。
         try std.testing.expect(code != 2);

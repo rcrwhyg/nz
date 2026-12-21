@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 111 |
-| 已登记未实现 | 94 |
+| 已实现 | 112 |
+| 已登记未实现 | 93 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **111 / 186（59.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **112 / 186（60.2%）** |
 
 ## 按族
 
@@ -60,7 +60,7 @@
 | server-tcp-ftp | 1 | 0 | 1 | 0 |
 | server-tcp-telnet | 1 | 0 | 1 | 0 |
 | client-udp-ntp | 1 | 1 | 0 | 0 |
-| server-udp-ntp | 1 | 0 | 1 | 0 |
+| server-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-syslog | 1 | 0 | 1 | 0 |
 | server-tcp-smtp | 1 | 0 | 1 | 0 |
 | server-tcp-ident | 1 | 0 | 1 | 0 |
@@ -166,6 +166,7 @@
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 180 | `sntp-client` | SNTP client obtaining time |
+| 181 | `sntp-server` | SNTP server |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
 | 190 | `coffee` | Make coffee |

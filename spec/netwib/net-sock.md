@@ -2,7 +2,7 @@
 
 - 模块：net / sock
 - 对照：`netwib-doc_html/` socket 段 + `net/sock*.h`；netwox `modules/sock.c`
-- 状态：partial（首期：UDP 客户端 REAL/REALEASY + 假通道 + 初始化路径分类；TCP、服务端/多客户服务、VIRT 与 IP 选项注入待续）
+- 状态：partial（首期：UDP 客户端与 UDP 服务端/多客户 REAL/REALEASY + 假通道 + 初始化路径分类；TCP、VIRT 与 IP 选项注入待续）
 
 ## 能力
 
@@ -23,15 +23,19 @@
 ## 首期实现（2026-12-10）
 
 - 新增 `net/sock.zig`：`SockInfo`、`SocketType`、`InitMode`、
-  `clientInitMode` / `serverInitMode` 纯分类、`UdpClient` 与 `FakeUdpClient`。
+  `AddressFamily`、`clientInitMode` / `serverInitMode` 纯分类、`UdpClient`、
+  `UdpServer` 与对应假通道。
 - `UdpClient` 基于 `std.Io.net.Socket`：按远端地址族绑定未指定/显式本地地址，
   `send` 发数据报，`receive` 以 `std.Io.Timeout` 等待，`close` 幂等关闭；
   保存系统分配的实际本地端口。Linux 由 `std.posix` 路由到裸 syscall，
   macOS 走既有 libSystem 路径。
-- 当前 VIRT、IPv4/IPv6 选项注入、TCP、服务端/多客户通道显式返回
+- `UdpServer` 绑定指定地址族/端口后接收任意客户端数据报，并用 `sendTo`
+  向请求来源回写；`FakeUdpServer` 记录每次发送与超时请求并支持 `ended()`
+  结束测试回放。
+- 当前 VIRT、IPv4/IPv6 选项注入、TCP 通道显式返回
   `NotImplemented` 或保持后续切片，不静默降级。
-- 本机一次性回环冒烟验证真实 UDP 收发与端口匹配；CI 仍只依赖
-  `FakeUdpClient`，不对公网、不依赖 root。
+- 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
+  仍只依赖假通道，不对公网、不依赖 root。
 
 ## 非目标
 
@@ -45,6 +49,8 @@
 - [x] `sock_udp_client_rejects_virt_options_and_family_mismatch`：未实现路径与地址族冲突显式失败
 - [x] `sock_fake_udp_records_send_and_replies`：假客户端记录发送、超时并回放响应
 - [x] `sock_std_address_mapping_preserves_family_and_port`：地址族与端口映射
+- [x] `sock_udp_server_rejects_virt_options_and_wrong_type`：服务端类型/未实现路径显式失败
+- [x] `sock_fake_udp_server_records_reply_to_requester`：假服务端按来源回写
 - [ ] `sock_tcp_cli_fake_connects`：假通道记下目的 IP/端口
 - [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
@@ -54,7 +60,7 @@
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口：真 OS 套接字在 CI 可能测不到，仅假后端计入覆盖；
-TCP、服务端/多客户、VIRT 与 IP 选项尚待后续切片。
+TCP、VIRT 与 IP 选项尚待后续切片。
 
 ## 依赖
 
