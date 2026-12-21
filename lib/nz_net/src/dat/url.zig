@@ -99,6 +99,102 @@ pub fn canonicalize(allocator: std.mem.Allocator, input: []const u8) err.Error![
     return out.toOwnedSlice(allocator);
 }
 
+/// 将 `input` 转为绝对 URL。
+///
+/// 对照 netwox `urlcanon_file_read`：绝对 http/https/ftp 直接规范化；
+/// 未知 scheme 返回 `NotImplemented`；相对 URI 以 `base_href`（若非空）或
+/// `page_url` 为基准解析。`base_href` 应为已规范化值，空串表示未设置。
+/// 相对 URI 无路径、基准 scheme 不受支持或 percent 编码非法时返回错误。
+pub fn resolve(
+    allocator: std.mem.Allocator,
+    page_url: []const u8,
+    base_href: []const u8,
+    input: []const u8,
+) err.Error![]u8 {
+    const input_scheme = decodeScheme(input);
+    if (input_scheme.scheme == .unknown) return err.Error.NotImplemented;
+    if (input_scheme.scheme != .none) return canonicalize(allocator, input);
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const relative_canonical = try canonicalize(arena, input);
+
+    const base = if (base_href.len > 0) base_href else page_url;
+    const base_scheme = decodeScheme(base);
+    if (base_scheme.scheme == .none or base_scheme.scheme == .unknown) {
+        return err.Error.NotImplemented;
+    }
+
+    const base_rest = base[base_scheme.prefix_len..];
+    const slash_index = std.mem.indexOfScalar(u8, base_rest, '/');
+    const authority_raw = if (slash_index) |index| base_rest[0..index] else base_rest;
+
+    var base_path: []const u8 = if (base_scheme.scheme == .ftp) "./" else "/";
+    if (slash_index) |index| {
+        const after_slash = base_rest[index + 1 ..];
+        if (base_scheme.scheme == .ftp) {
+            if (after_slash.len > 0) {
+                const param_index = std.mem.indexOfScalar(u8, after_slash, ';') orelse
+                    after_slash.len;
+                base_path = try percentDecode(
+                    arena,
+                    after_slash[0..param_index],
+                    false,
+                );
+            }
+        } else {
+            const pqf = try decodePqf(arena, base_rest[index..]);
+            base_path = pqf.path;
+        }
+    }
+    if (base_path.len == 0) return err.Error.InvalidParameter;
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, schemeText(base_scheme.scheme));
+    try out.appendSlice(allocator, authority_raw);
+    if (base_scheme.scheme == .ftp) try out.append(allocator, '/');
+
+    if (relative_canonical.len > 0 and relative_canonical[0] == '/') {
+        try out.appendSlice(allocator, relative_canonical);
+        return out.toOwnedSlice(allocator);
+    }
+
+    const directory = try baseDirectory(base_path);
+    var combined: std.ArrayList(u8) = .empty;
+    try combined.appendSlice(arena, directory);
+    try combined.appendSlice(arena, relative_canonical);
+    const combined_slice = try combined.toOwnedSlice(arena);
+
+    if (base_scheme.scheme == .ftp) {
+        const combined_canonical = try canonicalize(arena, combined_slice);
+        const path_to_encode = if (std.mem.eql(u8, combined_canonical, "."))
+            combined_canonical[combined_canonical.len..]
+        else if (std.mem.startsWith(u8, combined_canonical, "./"))
+            combined_canonical[2..]
+        else
+            combined_canonical;
+        try percentEncode(allocator, &out, path_to_encode, .path);
+    } else {
+        const resolved_tail = try canonicalize(arena, combined_slice);
+        try out.appendSlice(allocator, resolved_tail);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn baseDirectory(path: []const u8) err.Error![]const u8 {
+    if (path.len == 0) return err.Error.InvalidParameter;
+    var index = path.len;
+    while (index > 0) {
+        index -= 1;
+        if (path[index] == '/') return path[0 .. index + 1];
+        if (index == 0) return "./";
+    }
+    return "./";
+}
+
 fn canonicalizeAbsolute(
     allocator: std.mem.Allocator,
     arena: std.mem.Allocator,
@@ -582,6 +678,22 @@ fn expectCanonical(input: []const u8, expected: []const u8) !void {
     try std.testing.expectEqualStrings(expected, actual);
 }
 
+fn expectResolved(
+    page_url: []const u8,
+    base_href: []const u8,
+    input: []const u8,
+    expected: []const u8,
+) !void {
+    const actual = try resolve(
+        std.testing.allocator,
+        page_url,
+        base_href,
+        input,
+    );
+    defer std.testing.allocator.free(actual);
+    try std.testing.expectEqualStrings(expected, actual);
+}
+
 test "url_decode_scheme_matches_netwox_prefixes" {
     try std.testing.expectEqual(Scheme.http, decodeScheme("http://example").scheme);
     try std.testing.expectEqual(@as(usize, 7), decodeScheme("http://example").prefix_len);
@@ -688,4 +800,90 @@ test "url_canon_rejects_invalid_and_unknown_schemes" {
             canonicalize(std.testing.allocator, input),
         );
     }
+}
+
+test "url_resolve_relative_uses_page_directory" {
+    try expectResolved(
+        "http://srv/R/index.html",
+        "",
+        "../S/img.png",
+        "http://srv/S/img.png",
+    );
+    try expectResolved(
+        "http://srv/R/index.html",
+        "",
+        "/root.png",
+        "http://srv/root.png",
+    );
+    try expectResolved(
+        "http://srv/R/",
+        "",
+        "a/../b?x=a+b",
+        "http://srv/R/b?x=a%20b",
+    );
+    try expectResolved(
+        "http://srv/R/index.html",
+        "",
+        "http://OTHER:80/a/../b",
+        "http://OTHER/b",
+    );
+    try expectResolved(
+        "http://srv:80/R/index.html",
+        "",
+        "x",
+        "http://srv:80/R/x",
+    );
+}
+
+test "url_resolve_uses_canonical_base_href" {
+    try expectResolved(
+        "http://srv/R/index.html",
+        "http://base.test/Dir/",
+        "img.png",
+        "http://base.test/Dir/img.png",
+    );
+    try expectResolved(
+        "http://srv/R/index.html",
+        "http://base.test/Dir/",
+        "../x",
+        "http://base.test/x",
+    );
+}
+
+test "url_resolve_preserves_netwox_ftp_resolution_rules" {
+    try expectResolved(
+        "ftp://host/R/index",
+        "",
+        "img.png",
+        "ftp://host/R/img.png",
+    );
+    try expectResolved(
+        "ftp://host/R/index",
+        "",
+        "/img.png",
+        "ftp://host//img.png",
+    );
+}
+
+test "url_resolve_rejects_unsupported_or_invalid_inputs" {
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        resolve(std.testing.allocator, "http://host/R/", "", "mailto:a@b"),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        resolve(std.testing.allocator, "mailto:a@b", "", "x.png"),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        resolve(std.testing.allocator, "http://host/R/", "/relative/", "x.png"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        resolve(std.testing.allocator, "http://host/R/", "", "?q=1"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        resolve(std.testing.allocator, "http://host/R/", "", "http://x/%zz"),
+    );
 }

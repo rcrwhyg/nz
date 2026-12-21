@@ -1490,6 +1490,17 @@ pub fn tool134Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool134_specs, null) catch unreachable;
 }
 
+/// 工具 135 参数表（对照 `000135.c` / `spec/netwox/http/135.md`）。
+const tool135_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "src-file", "input HTML file"),
+    ArgSpec.requiredString('o', "dst-file", "output HTML file"),
+    ArgSpec.requiredString('u', "url", "absolute URL of file"),
+};
+
+pub fn tool135Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool135_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -1780,6 +1791,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         129 => tool129Schema(),
         133 => tool133Schema(),
         134 => tool134Schema(),
+        135 => tool135Schema(),
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
@@ -2270,6 +2282,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain URLs/URIs in an HTML file.",
             .example = "nz 134 --filename file.html",
             .usage = "nz 134|-|html-urls -f filename [-h|+h] [-s|+s] [-t|+t] [-n|+n] [-u|+u]",
+        },
+        135 => .{
+            .help = "Convert URLs/URIs in an HTML file to absolute URLs.",
+            .example = "nz 135 --src-file index.html --dst-file index2.html --url http://example.com/R/",
+            .usage = "nz 135|-|html-abs -i file -o file -u uri",
         },
         186 => .{
             .help = "Sleep for a requested number of milliseconds.",

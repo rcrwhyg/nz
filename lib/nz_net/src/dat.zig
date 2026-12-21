@@ -35,6 +35,7 @@ pub const HtmlUrlItem = html.UrlItem;
 pub const HtmlExtractedUrls = html.ExtractedUrls;
 pub const decodeHtmlData = html.decodeData;
 pub const extractHtmlUrls = html.extractUrls;
+pub const htmlMakeAbsolute = html.makeAbsolute;
 pub const DateTime = time.DateTime;
 pub const fromUnixSeconds = time.fromUnixSeconds;
 pub const Regex = regexp.Regex;
@@ -42,6 +43,7 @@ pub const UrlScheme = url.Scheme;
 pub const UrlSchemeInfo = url.SchemeInfo;
 pub const decodeUrlScheme = url.decodeScheme;
 pub const canonicalizeUrl = url.canonicalize;
+pub const resolveUrl = url.resolve;
 
 test {
     std.testing.refAllDecls(@This());

@@ -12,17 +12,17 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 104 |
-| 已登记未实现 | 101 |
+| 已实现 | 105 |
+| 已登记未实现 | 100 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **104 / 186（55.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **105 / 186（56.5%）** |
 
 ## 按族
 
 | 族 | 全集 | 已实现 | 已登记未实现 | deferred |
 |---|---:|---:|---:|---:|
 | spoof-ip | 16 | 16 | 0 | 0 |
-| notnet | 15 | 13 | 2 | 0 |
+| notnet | 15 | 14 | 1 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
 | scan | 11 | 11 | 0 | 0 |
@@ -149,6 +149,7 @@
 | 129 | `file-join` | Reassemble chunks of a file |
 | 133 | `url-convert` | Convert an url/uri |
 | 134 | `html-urls` | Obtain urls/uris in a HTML file |
+| 135 | `html-abs` | Convert urls/uris in a HTML file to absolute urls |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
 | 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |
 | 142 | `spoof-eth-ip6-tcp` | Spoof EthernetIp6Tcp packet |

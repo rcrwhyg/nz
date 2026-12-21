@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const err = @import("../err.zig");
+const url_mod = @import("url.zig");
 
 /// URI 属性值在 HTML 规范中的排列格式。
 pub const UrlFormat = enum {
@@ -318,6 +319,172 @@ pub fn decodeData(
         index += 1;
     }
     return out.toOwnedSlice(allocator);
+}
+
+/// 把 HTML 中可解析的 URI 属性改写为绝对 URL，返回拥有所有权的 HTML。
+///
+/// 对照 `htmlfile_urllist_canon` 与 `htmlfile_urllist_file_write`：`base href`
+/// 更新后续解析基准并从输出删除；单 URI 与 `meta refresh` 改写，失败项和
+/// 多 URI/数据格式属性保持原样；替换值统一用双引号包围并做 HTML 实体编码。
+pub fn makeAbsolute(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+    page_url: []const u8,
+) err.Error![]u8 {
+    var extracted = try extractUrls(allocator, input);
+    defer extracted.deinit(allocator);
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var cursor: usize = 0;
+    var base_href: []const u8 = "";
+
+    for (extracted.items) |item| {
+        if (item.kind == .base_href) {
+            if (url_mod.canonicalize(arena, item.value)) |canonical| {
+                base_href = canonical;
+            } else |canonical_error| {
+                switch (canonical_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => base_href = "",
+                }
+            }
+            if (item.tag_end <= cursor) continue;
+            try out.appendSlice(allocator, input[cursor..item.tag_begin]);
+            cursor = item.tag_end;
+            continue;
+        }
+
+        switch (item.kind.urlFormat()) {
+            .refresh => {
+                const refresh = parseRefresh(item.value) orelse continue;
+                const resolved = url_mod.resolve(
+                    arena,
+                    page_url,
+                    base_href,
+                    refresh.target,
+                ) catch |resolve_error| switch (resolve_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+                const replacement = try arena.print("{d};url={s}", .{
+                    refresh.seconds,
+                    resolved,
+                });
+                try replaceValue(allocator, &out, input, &cursor, item, replacement);
+            },
+            .one => {
+                const resolved = url_mod.resolve(
+                    arena,
+                    page_url,
+                    base_href,
+                    item.value,
+                ) catch |resolve_error| switch (resolve_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+                try replaceValue(allocator, &out, input, &cursor, item, resolved);
+            },
+            else => continue,
+        }
+    }
+
+    try out.appendSlice(allocator, input[cursor..]);
+    return out.toOwnedSlice(allocator);
+}
+
+const ParsedRefresh = struct {
+    seconds: u32,
+    target: []const u8,
+};
+
+fn parseRefresh(value: []const u8) ?ParsedRefresh {
+    const semicolon = std.mem.indexOfScalar(u8, value, ';') orelse return null;
+    const seconds = parseRefreshSeconds(value[0..semicolon]) orelse return null;
+    const rest = value[semicolon + 1 ..];
+
+    // 对照 `%{uint32};%{*;buf}=%{buf}%$` 的 POSIX ERE：跳过字段贪婪匹配，
+    // 因而在同为无空白 token 时，右侧最后一个 '=' 成为分隔符。
+    var cursor = rest.len;
+    while (cursor > 0) {
+        cursor -= 1;
+        if (rest[cursor] != '=') continue;
+        const left = trimRefreshWhitespace(rest[0..cursor]);
+        const right = trimRefreshWhitespace(rest[cursor + 1 ..]);
+        if (!isRefreshToken(left) or !isRefreshToken(right)) continue;
+        return .{ .seconds = seconds, .target = right };
+    }
+    return null;
+}
+
+fn parseRefreshSeconds(text: []const u8) ?u32 {
+    var index: usize = 0;
+    if (index < text.len and text[index] == '+') index += 1;
+    if (index == text.len) return null;
+
+    var value: u64 = 0;
+    while (index < text.len) : (index += 1) {
+        const byte = text[index];
+        if (byte < '0' or byte > '9') return null;
+        value = value * 10 + (byte - '0');
+        if (value > std.math.maxInt(u32)) return null;
+    }
+    return @intCast(value);
+}
+
+fn trimRefreshWhitespace(value: []const u8) []const u8 {
+    var begin: usize = 0;
+    while (begin < value.len and isRefreshWhitespace(value[begin])) : (begin += 1) {}
+    var end = value.len;
+    while (end > begin and isRefreshWhitespace(value[end - 1])) : (end -= 1) {}
+    return value[begin..end];
+}
+
+fn isRefreshToken(value: []const u8) bool {
+    if (value.len == 0) return false;
+    for (value) |byte| {
+        if (isRefreshWhitespace(byte)) return false;
+    }
+    return true;
+}
+
+fn isRefreshWhitespace(byte: u8) bool {
+    return byte == ' ' or byte == '\t';
+}
+
+fn replaceValue(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    input: []const u8,
+    cursor: *usize,
+    item: UrlItem,
+    replacement: []const u8,
+) err.Error!void {
+    try out.appendSlice(allocator, input[cursor.*..item.value_begin]);
+    try out.append(allocator, '"');
+    try encodeData(allocator, out, replacement);
+    try out.append(allocator, '"');
+    cursor.* = item.value_end;
+}
+
+fn encodeData(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    input: []const u8,
+) error{OutOfMemory}!void {
+    for (input) |byte| {
+        if (byte == '"' or byte == '&' or byte == '<' or byte == '>' or
+            byte < 0x20 or byte > 0x7E)
+        {
+            try out.print(allocator, "&#{d};", .{byte});
+        } else {
+            try out.append(allocator, byte);
+        }
+    }
 }
 
 fn scanDocument(
@@ -774,4 +941,87 @@ test "html_extract_urls_ignores_incomplete_tail_and_empty_equals" {
     try std.testing.expectEqualStrings("", extracted.items[0].value);
     try std.testing.expectEqual(ElementAttr.a_href, extracted.items[1].kind);
     try std.testing.expectEqualStrings("unquoted", extracted.items[1].value);
+}
+
+// spec `html_abs_rewrites_relative`
+test "html_make_absolute_rewrites_relative" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<a href=\"../S/img.png\">x</a>\n" ++
+        "<img src='c.png'>\n" ++
+        "<a href=\"/root\">r</a>";
+    const expected =
+        "<a href=\"http://srv/S/img.png\">x</a>\n" ++
+        "<img src=\"http://srv/R/c.png\">\n" ++
+        "<a href=\"http://srv/root\">r</a>";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/index.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_make_absolute_uses_and_removes_base_href" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<base href=\"http://base.test/Dir/\">\n" ++
+        "<a href=\"img.png\"></a>\n" ++
+        "<base href=\"mailto:bad\">\n" ++
+        "<a href=\"next.png\"></a>";
+    const expected =
+        "\n<a href=\"http://base.test/Dir/img.png\"></a>\n" ++
+        "\n<a href=\"http://srv/R/next.png\"></a>";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/page.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_make_absolute_handles_duplicate_base_href_attributes" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<base href=\"http://one.test/\" href=\"http://two.test/\">\n" ++
+        "<a href=\"x\"></a>";
+    const expected = "\n<a href=\"http://two.test/x\"></a>";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/page.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_make_absolute_preserves_failed_and_multi_uri_attributes" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<a href=\"mailto:user@example.test\"></a>\n" ++
+        "<a href=\"%zz\"></a>\n" ++
+        "<object archive=\"a.jar b.jar\"></object>\n" ++
+        "<object data=\"movie.swf\"></object>\n" ++
+        "<a href=\"ok.png\"></a>";
+    const expected =
+        "<a href=\"mailto:user@example.test\"></a>\n" ++
+        "<a href=\"%zz\"></a>\n" ++
+        "<object archive=\"a.jar b.jar\"></object>\n" ++
+        "<object data=\"movie.swf\"></object>\n" ++
+        "<a href=\"http://srv/R/ok.png\"></a>";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/page.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_make_absolute_rewrites_meta_refresh" {
+    const allocator = std.testing.allocator;
+    const input =
+        "<meta http-equiv=\"refresh\" content=\"5;URL=next.html\">\n" ++
+        "<meta http-equiv=\"refresh\" content=\"bad\">";
+    const expected =
+        "<meta http-equiv=\"refresh\" content=\"5;url=http://srv/R/next.html\">\n" ++
+        "<meta http-equiv=\"refresh\" content=\"bad\">";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/index.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
+}
+
+test "html_make_absolute_encodes_ampersands_in_replacement" {
+    const allocator = std.testing.allocator;
+    const input = "<a href=\"/p?a=1&amp;b=2\"></a>";
+    const expected = "<a href=\"http://srv/p?a=1&#38;b=2\"></a>";
+    const output = try makeAbsolute(allocator, input, "http://srv/R/index.html");
+    defer allocator.free(output);
+    try std.testing.expectEqualStrings(expected, output);
 }
