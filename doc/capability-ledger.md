@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 96 |
-| 已登记未实现 | 109 |
+| 已实现 | 97 |
+| 已登记未实现 | 108 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **96 / 186（51.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **97 / 186（52.2%）** |
 
 ## 按族
 
@@ -25,7 +25,7 @@
 | notnet | 15 | 11 | 4 | 0 |
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 0 | 12 | 0 |
-| scan | 11 | 10 | 1 | 0 |
+| scan | 11 | 11 | 0 | 0 |
 | client-tcp-ftp | 11 | 0 | 11 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 8 | 2 | 0 |
@@ -155,6 +155,7 @@
 | 146 | `spoof-ip6-tcp` | Spoof Ip6Tcp packet |
 | 147 | `spoof-ip6-icmp6` | Spoof Ip6Icmp6 packet |
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
+| 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |

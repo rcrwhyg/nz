@@ -1168,6 +1168,22 @@ pub fn tool150Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool150_specs, null) catch unreachable;
 }
 
+/// 工具 151 参数表（对照 `000151.c` / `spec/netwox/diagnose/151.md`）。
+/// 本工具无 `--numtargets`；内部并发槽固定为 20。
+const tool151_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
+    ArgSpec.optionalString('d', "device", "spoof device", null),
+    ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
+    ArgSpec.optionalString('I', "src-ip", "source IPv6", "2001:db8::1"),
+    ArgSpec.optionalBool('u', "disp-useful", "only display useful info"),
+    adv(ArgSpec.optionalU32('m', "min-ms", "min delay between packets", 0)),
+    adv(ArgSpec.optionalU32('M', "max-ms", "max millisecond wait for answers", 5000)),
+};
+
+pub fn tool151Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool151_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1621,6 +1637,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         71 => tool71Schema(),
         72 => tool72Schema(),
         150 => tool150Schema(),
+        151 => tool151Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -2021,6 +2038,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan IPv6 hosts using ICMPv6 Neighbor Discovery.",
             .example = "nz 150 --ips 2001:db8::1,2001:db8::2",
             .usage = "nz 150|-|scan-nsolic -i ips [-u|+u] [-m uint32] [-M uint32] [-n uint32]",
+        },
+        151 => .{
+            .help = "Scan IPv6 hosts using ICMPv6 Neighbor Discovery with explicit Ethernet/IP fields.",
+            .example = "nz 151 --ips 2001:db8::1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 2001:db8::8",
+            .usage = "nz 151|-|scan-nsolic-eth -i ips [-d device] [-E eth] [-I ip] [-u|+u] [-m uint32] [-M uint32]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
