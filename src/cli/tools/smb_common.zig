@@ -34,6 +34,8 @@ pub const Error = smb.Error || error{
     Parse,
     /// 终端输出失败。
     Output,
+    /// 本地文件读写失败。
+    FileIo,
 };
 
 /// SMB 客户工具共用配置。
@@ -124,6 +126,24 @@ pub const RenameParseOutcome = union(enum) {
     help: bool,
     /// 已验证工具参数。
     options: RenameOptions,
+};
+
+/// 本地与远端文件传输工具参数。
+pub const TransferOptions = struct {
+    /// SMB 客户共用字段。
+    common: Options,
+    /// 远端文件路径（`-F`）。
+    remote_path: []const u8,
+    /// 本地文件路径（`-f`）。
+    local_path: []const u8,
+};
+
+/// 文件传输工具解析结果。
+pub const TransferParseOutcome = union(enum) {
+    /// 请求帮助；值表示是否包含 Advanced。
+    help: bool,
+    /// 已验证工具参数。
+    options: TransferOptions,
 };
 
 /// 解析工具参数并把参数错误统一映射为 `Parse`。
@@ -256,6 +276,31 @@ pub fn parseRenameOptions(
                 .common = try parseOptions(values, true, failure),
                 .old_path = values.getString('f').?,
                 .new_path = values.getString('F').?,
+            } };
+        },
+    }
+}
+
+/// 解析 share 模式和 `-F` 远端 / `-f` 本地双文件参数。
+pub fn parseTransferOptions(
+    ctx: *RunCtx,
+    schema: *const nz_arg.ArgSchema,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) Error!TransferParseOutcome {
+    const outcome = try parseArguments(
+        ctx,
+        schema,
+        tool_arguments,
+        failure,
+    );
+    switch (outcome) {
+        .help => |help| return .{ .help = help.include_advanced },
+        .parsed => |*values| {
+            return .{ .options = .{
+                .common = try parseOptions(values, true, failure),
+                .remote_path = values.getString('F').?,
+                .local_path = values.getString('f').?,
             } };
         },
     }
@@ -533,6 +578,21 @@ pub fn formatFileRenameHelp(
     );
 }
 
+/// 格式化文件下载工具帮助（205）。
+pub fn formatGetFileHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -F|--remotefilename remote file name (required)" ++
+            "\n  -f|--localfilename  local file name (required)",
+        include_advanced,
+    );
+}
+
 fn formatSinglePathHelp(
     allocator: std.mem.Allocator,
     tool_id: u32,
@@ -636,8 +696,9 @@ pub const TcpSession = struct {
 
     /// 建立 SMB 会话与共享树连接。
     pub fn begin(self: *TcpSession, config: smb.Config) smb.Error!void {
+        // 命令临时缓冲必须逐次释放，避免 CLI arena 在长传输中累积。
         self.client = smb.Client.init(
-            self.ctx.allocator,
+            std.heap.page_allocator,
             config,
             nextProcessId(self.ctx.io),
         );
@@ -727,6 +788,47 @@ pub const TcpSession = struct {
                 .old_path = old_path,
                 .new_path = new_path,
             },
+        );
+    }
+
+    /// 在当前共享树打开远端文件供读取。
+    pub fn openFileForRead(
+        self: *TcpSession,
+        filename: []const u8,
+    ) smb.Error!smb.RemoteFile {
+        const client = try self.activeClient();
+        return client.openFileForRead(
+            self.ctx.io,
+            self.transport,
+            filename,
+        );
+    }
+
+    /// 读取已打开远端文件的下一块。
+    pub fn readFile(
+        self: *TcpSession,
+        allocator: std.mem.Allocator,
+        file: *smb.RemoteFile,
+    ) smb.Error![]u8 {
+        const client = try self.activeClient();
+        return client.readFile(
+            self.ctx.io,
+            self.transport,
+            allocator,
+            file,
+        );
+    }
+
+    /// 关闭已打开的远端文件。
+    pub fn closeFile(
+        self: *TcpSession,
+        file: smb.RemoteFile,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.closeFile(
+            self.ctx.io,
+            self.transport,
+            file,
         );
     }
 

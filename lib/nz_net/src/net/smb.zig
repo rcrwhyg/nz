@@ -27,8 +27,11 @@ const command_transaction: u8 = 0x25;
 const command_transaction2: u8 = 0x32;
 const command_create_directory: u8 = 0x00;
 const command_delete_directory: u8 = 0x01;
+const command_close: u8 = 0x04;
 const command_delete_file: u8 = 0x06;
 const command_rename: u8 = 0x07;
+const command_open_andx: u8 = 0x2d;
+const command_read_andx: u8 = 0x2e;
 
 const flag_reply: u8 = 0x80;
 const flag_case_insensitive_paths: u8 = 0x08;
@@ -56,6 +59,12 @@ const directory_search_attributes: u16 = fileattr16_directory |
 const file_search_attributes: u16 = fileattr16_hidden |
     fileattr16_system | fileattr16_archive;
 const fileattr32_directory: u32 = 0x00000010;
+const open_function_open_existing: u16 = 0x0001;
+const open_action_exist_opened: u32 = 0x0001;
+const access_mode_mask: u16 = 0x0007;
+const create_action_mask: u32 = 0x0003;
+const file_block_len: u16 = 1024;
+const time_no_change: u32 = 0xffffffff;
 
 const security_mode_user_level: u8 = 0x01;
 
@@ -182,6 +191,14 @@ pub const RenameNames = struct {
     old_path: []const u8,
     /// 新路径。
     new_path: []const u8,
+};
+
+/// 已打开的远端文件游标。
+pub const RemoteFile = struct {
+    /// 服务端分配的 SMB 文件标识。
+    file_id: u16,
+    /// 下一次读取偏移。
+    offset: u64 = 0,
 };
 
 /// 释放共享数组及其字符串。
@@ -503,6 +520,207 @@ pub const Client = struct {
             file_search_attributes,
             "netwox_smbcli_file_rename",
         );
+    }
+
+    /// 在当前共享树打开文件供顺序读取。
+    pub fn openFileForRead(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        filename: []const u8,
+    ) Error!RemoteFile {
+        try self.tracePathPhase("netwox_smbcli_file_open", filename);
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        const words_len = 4 + 26;
+        const data_start = SMB_HEADER_LEN + 1 + words_len + 2;
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        try appendSmbPathData(
+            allocator,
+            &data,
+            data_start,
+            filename,
+            unicode,
+        );
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendAndxHeader(&words, allocator);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, file_search_attributes);
+        try appendU16Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, time_no_change);
+        try appendU16Le(&words, allocator, open_function_open_existing);
+        try appendU32Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, 0);
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_open_andx,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_open_andx, true);
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != words_len or reply.data.len != 0) {
+            return Error.Protocol;
+        }
+        const parameters = reply.words[4..];
+        const granted_access = readU16Le(parameters, 12);
+        const action = readU32Le(parameters, 18);
+        if ((granted_access & access_mode_mask) != 0 or
+            (action & create_action_mask) != open_action_exist_opened)
+        {
+            return Error.Protocol;
+        }
+        return .{
+            .file_id = readU16Le(parameters, 0),
+        };
+    }
+
+    /// 从已打开远端文件读取下一块；空切片表示到达 EOF。
+    pub fn readFile(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        file: *RemoteFile,
+    ) Error![]u8 {
+        try self.tracePhase("netwox_smbcli_file_read");
+        const query_allocator = self.allocator;
+        const has_offset_high = file.offset > std.math.maxInt(u32);
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(query_allocator);
+        try appendAndxHeader(&words, query_allocator);
+        try appendU16Le(&words, query_allocator, file.file_id);
+        try appendU32Le(
+            &words,
+            query_allocator,
+            @truncate(file.offset),
+        );
+        try appendU16Le(&words, query_allocator, file_block_len);
+        try appendU16Le(&words, query_allocator, file_block_len);
+        try appendU32Le(&words, query_allocator, 0);
+        try appendU16Le(&words, query_allocator, file_block_len);
+        if (has_offset_high) {
+            try appendU32Le(
+                &words,
+                query_allocator,
+                @truncate(file.offset >> 32),
+            );
+        }
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(query_allocator);
+        try self.appendHeader(
+            query_allocator,
+            &request,
+            command_read_andx,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            query_allocator,
+            words.items,
+            &.{},
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, query_allocator);
+        defer reply.deinit(query_allocator);
+        try self.validateReply(&reply, command_read_andx, true);
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != 24) return Error.Protocol;
+
+        const parameters = reply.words[4..];
+        const data_size = readU16Le(parameters, 6);
+        const data_offset = readU16Le(parameters, 8);
+        if (data_size == 0 and data_offset == 0) {
+            if (reply.data.len != 0) return Error.Protocol;
+            return allocator.alloc(u8, 0) catch return Error.OutOfMemory;
+        }
+
+        const min_offset = SMB_HEADER_LEN + 1 + reply.words.len + 2;
+        if (data_offset < min_offset) return Error.Protocol;
+        const relative_offset = data_offset - min_offset;
+        if (relative_offset > reply.data.len) return Error.Protocol;
+        const remaining = reply.data.len - relative_offset;
+        if (remaining != data_size) return Error.Protocol;
+
+        const chunk = allocator.alloc(u8, data_size) catch
+            return Error.OutOfMemory;
+        @memcpy(
+            chunk,
+            reply.data[relative_offset..][0..data_size],
+        );
+        file.offset += data_size;
+        return chunk;
+    }
+
+    /// 关闭已打开的远端文件。
+    pub fn closeFile(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        file: RemoteFile,
+    ) Error!void {
+        try self.tracePhase("netwox_smbcli_file_close");
+        const allocator = self.allocator;
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendU16Le(&words, allocator, file.file_id);
+        try appendU32Le(&words, allocator, time_no_change);
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_close,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            &.{},
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_close, false);
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != 0 or reply.data.len != 0) {
+            return Error.Protocol;
+        }
     }
 
     /// 列举当前共享树中的目录内容；过滤 `.` 与 `..`。
@@ -2705,6 +2923,77 @@ fn appendTestNoPayloadResponse(
     );
 }
 
+fn appendTestOpenAndXResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+    file_id: u16,
+    action: u32,
+) !void {
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendAndxHeader(&words, allocator);
+    try appendU16Le(&words, allocator, file_id);
+    try appendU16Le(&words, allocator, 0);
+    try appendU32Le(&words, allocator, time_no_change);
+    try appendU32Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try appendU32Le(&words, allocator, action);
+    try appendU32Le(&words, allocator, 0);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_open_andx,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        &.{},
+    );
+}
+
+fn appendTestReadAndXResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+    payload: []const u8,
+) !void {
+    const data_size: u16 = @intCast(payload.len);
+    const data_offset: u16 = if (payload.len == 0)
+        0
+    else
+        @intCast(SMB_HEADER_LEN + 1 + 24 + 2 + 1);
+
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendAndxHeader(&words, allocator);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, 0);
+    try appendU16Le(&words, allocator, data_size);
+    try appendU16Le(&words, allocator, data_offset);
+    try words.appendNTimes(allocator, 0, 10);
+
+    var data: std.ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
+    if (payload.len != 0) {
+        try data.append(allocator, 0);
+        try data.appendSlice(allocator, payload);
+    }
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_read_andx,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        data.items,
+    );
+}
+
 fn appendTestDisconnectAndLogoff(
     stream: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
@@ -3067,6 +3356,182 @@ test "smb_dir_rename" {
 
 test "smb_file_rename" {
     try runRenameOperationTest(.file);
+}
+
+test "smb_file_get" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const first_chunk = "hello ";
+    const second_chunk = "world";
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestOpenAndXResponse(
+        &responses,
+        allocator,
+        0x1234,
+        0x0044,
+        open_action_exist_opened,
+    );
+    try appendTestReadAndXResponse(
+        &responses,
+        allocator,
+        0x1234,
+        first_chunk,
+    );
+    try appendTestReadAndXResponse(
+        &responses,
+        allocator,
+        0x1234,
+        second_chunk,
+    );
+    try appendTestReadAndXResponse(
+        &responses,
+        allocator,
+        0x1234,
+        &.{},
+    );
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_close,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    var file = try client.openFileForRead(io, &fake, "docs/report.txt");
+
+    const chunks = [_][]const u8{ first_chunk, second_chunk };
+    for (chunks) |expected| {
+        const chunk = try client.readFile(io, &fake, allocator, &file);
+        defer allocator.free(chunk);
+        try std.testing.expectEqualSlices(u8, expected, chunk);
+    }
+    const eof = try client.readFile(io, &fake, allocator, &file);
+    defer allocator.free(eof);
+    try std.testing.expectEqual(@as(usize, 0), eof.len);
+    try client.closeFile(io, &fake, file);
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(u16, 0x0044), file.file_id);
+    try std.testing.expectEqual(
+        @as(u64, first_chunk.len + second_chunk.len),
+        file.offset,
+    );
+    try std.testing.expectEqual(@as(usize, 10), fake.sent.items.len);
+
+    const open_request = fake.sent.items[3];
+    try std.testing.expectEqual(@as(usize, 102), open_request.len);
+    try std.testing.expectEqual(command_open_andx, open_request[8]);
+    try std.testing.expectEqual(@as(u8, 15), open_request[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0xff, 0, 0, 0 },
+        open_request[37..41],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x26, 0 },
+        open_request[45..47],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0xff, 0xff, 0xff, 0xff },
+        open_request[49..53],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 1, 0 },
+        open_request[53..55],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 33, 0 },
+        open_request[67..69],
+    );
+    try std.testing.expectEqual(smb_buffer_format_unicode, open_request[69]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            'd', 0, 'o', 0, 'c', 0, 's', 0, '\\', 0, 'r', 0,
+            'e', 0, 'p', 0, 'o', 0, 'r', 0, 't',  0, '.', 0,
+            't', 0, 'x', 0, 't', 0, 0,   0,
+        },
+        open_request[70..102],
+    );
+
+    const first_read = fake.sent.items[4];
+    try std.testing.expectEqual(command_read_andx, first_read[8]);
+    try std.testing.expectEqual(@as(u8, 10), first_read[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x44, 0 },
+        first_read[41..43],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0, 0 },
+        first_read[43..47],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 4, 0, 4 },
+        first_read[47..51],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 4 },
+        first_read[55..57],
+    );
+
+    const second_read = fake.sent.items[5];
+    try std.testing.expectEqual(@as(u8, 10), second_read[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 6, 0, 0, 0 },
+        second_read[43..47],
+    );
+    const eof_read = fake.sent.items[6];
+    try std.testing.expectEqual(@as(u8, 10), eof_read[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 11, 0, 0, 0 },
+        eof_read[43..47],
+    );
+
+    const close_request = fake.sent.items[7];
+    try std.testing.expectEqual(@as(usize, 45), close_request.len);
+    try std.testing.expectEqual(command_close, close_request[8]);
+    try std.testing.expectEqual(@as(u8, 3), close_request[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x44, 0, 0xff, 0xff, 0xff, 0xff },
+        close_request[37..43],
+    );
 }
 
 test "smb_dir_ls_file_and_dir_lines" {
