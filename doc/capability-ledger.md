@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 115 |
-| 已登记未实现 | 90 |
+| 已实现 | 116 |
+| 已登记未实现 | 89 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **115 / 186（61.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **116 / 186（62.4%）** |
 
 ## 按族
 
@@ -52,7 +52,7 @@
 | server-udp-dns | 2 | 2 | 0 | 0 |
 | client-udp-dhcp | 2 | 0 | 2 | 0 |
 | client-tcp-ident | 2 | 0 | 2 | 0 |
-| client-tcp-whois | 2 | 0 | 2 | 0 |
+| client-tcp-whois | 2 | 1 | 1 | 0 |
 | ? | 1 | 1 | 0 | 0 |
 | client-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-http | 1 | 0 | 1 | 0 |
@@ -175,6 +175,7 @@
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
+| 196 | `whois` | WHOIS client |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
 | 212 | `spider-url-to-file` | Web spider : converts an url to its local downloaded filename |
 | 213 | `ip-list` | Display a list of IP addresses |

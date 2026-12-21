@@ -1,11 +1,13 @@
-//! 套接字能力（首期切片：UDP 客户/服务端 REAL 路径与假通道）。
+//! 套接字能力（首期切片：UDP 客户/服务端与 TCP 客户端 REAL 路径 +
+//! 假通道）。
 //!
 //! 对照 `spec/netwib/net-sock.md` 与 netwox `modules/sock.c`：当前交付
-//! `UdpClient` 与 `UdpServer`（系统 UDP 套接字）、带超时的 `receive`、
-//! `close` 及对应假通道。虚拟套接字、TCP 与 IPv4/IPv6 选项注入留在后续
-//! 切片。
+//! `UdpClient`、`UdpServer`、`TcpClient`（系统套接字）、带超时的接收、
+//! `close` 及对应假通道。虚拟套接字、TCP 服务端与 IPv4/IPv6 选项注入
+//! 留在后续切片。
 
 const std = @import("std");
+const builtin = @import("builtin");
 const err = @import("../err.zig");
 const ip = @import("ip.zig");
 const ethernet = @import("ethernet.zig");
@@ -262,6 +264,104 @@ pub fn openUdpServer(io: std.Io, info: SockInfo) err.Error!UdpServer {
     return UdpServer.open(io, info);
 }
 
+/// TCP 读取结果。
+pub const TcpReadResult = union(enum) {
+    /// 读到一段数据（借用调用方缓冲）。
+    data: []u8,
+    /// 对端关闭（EOF）。
+    ended,
+    /// 等待超时。
+    timeout,
+};
+
+/// 系统 TCP 客户端通道。
+pub const TcpClient = struct {
+    io: std.Io,
+    stream: std.Io.net.Stream,
+    info: SockInfo,
+    closed: bool = false,
+
+    /// 打开 TCP 客户端；当前仅支持非虚拟远端连接，未支持本地绑定与
+    /// IP 选项。
+    pub fn open(io: std.Io, info: SockInfo) err.Error!TcpClient {
+        if (info.socket_type != .tcp_client) return err.Error.InvalidParameter;
+        if (info.init_mode == .virt) return err.Error.NotImplemented;
+        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
+            return err.Error.NotImplemented;
+        }
+        if (info.local_ip != null or info.local_port != 0) {
+            return err.Error.NotImplemented;
+        }
+        const remote_ip = info.remote_ip orelse return err.Error.InvalidParameter;
+        if (info.remote_port == 0) return err.Error.InvalidParameter;
+        const remote_address = toStdAddress(remote_ip, info.remote_port);
+        const stream = remote_address.connect(io, .{
+            .mode = .stream,
+            .protocol = .tcp,
+            .timeout = .none,
+        }) catch |connect_error| return mapConnectError(connect_error);
+        return .{
+            .io = io,
+            .stream = stream,
+            .info = info,
+        };
+    }
+
+    /// 写入全部字节并刷新流缓冲。
+    pub fn write(self: *TcpClient, data: []const u8) err.Error!void {
+        if (self.closed) return err.Error.InvalidParameter;
+        var buffer: [4096]u8 = undefined;
+        var writer = self.stream.writer(self.io, &buffer);
+        writer.interface.writeAll(data) catch
+            return mapStreamWriteError(writer.err orelse error.Unexpected);
+        writer.interface.flush() catch
+            return mapStreamWriteError(writer.err orelse error.Unexpected);
+    }
+
+    /// 等待可读并读取一段数据；`timeout_ms == null` 表示无限等待。
+    pub fn read(
+        self: *TcpClient,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) err.Error!TcpReadResult {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (buffer.len == 0) return err.Error.InvalidParameter;
+        if (builtin.target.os.tag == .windows) return err.Error.NotImplemented;
+        const poll_timeout: i32 = if (timeout_ms) |timeout|
+            @intCast(@min(timeout, @as(u32, std.math.maxInt(i32))))
+        else
+            -1;
+        var poll_fds = [_]std.posix.pollfd{.{
+            .fd = self.stream.socket.handle,
+            .events = std.posix.POLL.IN,
+            .revents = 0,
+        }};
+        const ready = std.posix.poll(&poll_fds, poll_timeout) catch
+            return err.Error.System;
+        if (ready == 0) return .timeout;
+        if ((poll_fds[0].revents & std.posix.POLL.NVAL) != 0) {
+            return err.Error.InvalidParameter;
+        }
+        var slices = [_][]u8{buffer};
+        const count = self.stream.read(self.io, &slices) catch |read_error|
+            return mapStreamReadError(read_error);
+        if (count == 0) return .ended;
+        return .{ .data = buffer[0..count] };
+    }
+
+    /// 关闭连接；重复调用安全。
+    pub fn close(self: *TcpClient) void {
+        if (self.closed) return;
+        self.stream.close(self.io);
+        self.closed = true;
+    }
+};
+
+/// 打开 TCP 客户端（库入口别名）。
+pub fn openTcpClient(io: std.Io, info: SockInfo) err.Error!TcpClient {
+    return TcpClient.open(io, info);
+}
+
 /// 按对照 `netwox_sockinfo_init_arg` 选择客户端初始化路径。
 pub fn clientInitMode(
     device_set: bool,
@@ -459,6 +559,84 @@ pub const FakeUdpServer = struct {
     }
 };
 
+/// 假 TCP 响应事件。
+pub const FakeTcpEvent = union(enum) {
+    /// 返回一段数据。
+    data: []const u8,
+    /// 对端关闭。
+    ended,
+    /// 读取超时。
+    timeout,
+};
+
+/// 假 TCP 客户端：记录发送字节并按脚本返回读事件。
+pub const FakeTcpClient = struct {
+    allocator: std.mem.Allocator,
+    events: []const FakeTcpEvent = &.{},
+    sent: std.ArrayList([]u8) = .empty,
+    timeout_requests: std.ArrayList(?u32) = .empty,
+    pending: []const u8 = &.{},
+    event_index: usize = 0,
+    closed: bool = false,
+
+    /// 构造假客户端；事件切片由调用方持有。
+    pub fn init(
+        allocator: std.mem.Allocator,
+        events: []const FakeTcpEvent,
+    ) FakeTcpClient {
+        return .{ .allocator = allocator, .events = events };
+    }
+
+    /// 释放记录的发送内容。
+    pub fn deinit(self: *FakeTcpClient) void {
+        for (self.sent.items) |payload| self.allocator.free(payload);
+        self.sent.deinit(self.allocator);
+        self.timeout_requests.deinit(self.allocator);
+    }
+
+    /// 记录发送内容。
+    pub fn write(self: *FakeTcpClient, data: []const u8) err.Error!void {
+        if (self.closed) return err.Error.InvalidParameter;
+        const copy = self.allocator.dupe(u8, data) catch
+            return err.Error.OutOfMemory;
+        self.sent.append(self.allocator, copy) catch {
+            self.allocator.free(copy);
+            return err.Error.OutOfMemory;
+        };
+    }
+
+    /// 记录超时请求并返回下一脚本事件；事件耗尽视为 EOF。
+    pub fn read(
+        self: *FakeTcpClient,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) err.Error!TcpReadResult {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (buffer.len == 0) return err.Error.InvalidParameter;
+        self.timeout_requests.append(self.allocator, timeout_ms) catch
+            return err.Error.OutOfMemory;
+        if (self.pending.len == 0) {
+            if (self.event_index >= self.events.len) return .ended;
+            const event = self.events[self.event_index];
+            self.event_index += 1;
+            switch (event) {
+                .data => |payload| self.pending = payload,
+                .ended => return .ended,
+                .timeout => return .timeout,
+            }
+        }
+        const length = @min(buffer.len, self.pending.len);
+        @memcpy(buffer[0..length], self.pending[0..length]);
+        self.pending = self.pending[length..];
+        return .{ .data = buffer[0..length] };
+    }
+
+    /// 标记关闭。
+    pub fn close(self: *FakeTcpClient) void {
+        self.closed = true;
+    }
+};
+
 fn sameFamily(left: IpAddress, right: IpAddress) bool {
     return switch (left) {
         .v4 => right == .v4,
@@ -558,6 +736,53 @@ fn mapReceiveTimeoutError(value: anyerror) ?err.Error {
         error.NetworkDown,
         error.PortUnreachable,
         error.ConnectionTimedOut,
+        => error.NotAvailable,
+        else => error.System,
+    };
+}
+
+fn mapConnectError(value: anyerror) err.Error {
+    return switch (value) {
+        error.AddressFamilyUnsupported,
+        error.ProtocolUnsupportedBySystem,
+        error.ProtocolUnsupportedByAddressFamily,
+        error.SocketModeUnsupported,
+        error.OptionUnsupported,
+        => error.InvalidParameter,
+        error.AddressUnavailable,
+        error.ConnectionRefused,
+        error.NetworkUnreachable,
+        error.HostUnreachable,
+        error.NetworkDown,
+        error.AccessDenied,
+        error.ConnectionTimedOut,
+        error.Timeout,
+        => error.NotAvailable,
+        else => error.System,
+    };
+}
+
+fn mapStreamWriteError(value: anyerror) err.Error {
+    return switch (value) {
+        error.MessageOversize => error.InvalidParameter,
+        error.NetworkDown,
+        error.NetworkUnreachable,
+        error.HostUnreachable,
+        error.ConnectionRefused,
+        error.ConnectionResetByPeer,
+        error.ConnectionTimedOut,
+        error.AccessDenied,
+        => error.NotAvailable,
+        else => error.System,
+    };
+}
+
+fn mapStreamReadError(value: anyerror) err.Error {
+    return switch (value) {
+        error.NetworkDown,
+        error.ConnectionResetByPeer,
+        error.ConnectionTimedOut,
+        error.AccessDenied,
         => error.NotAvailable,
         else => error.System,
     };
@@ -727,5 +952,119 @@ test "sock_fake_udp_server_records_reply_to_requester" {
     try std.testing.expectError(
         err.Error.InvalidParameter,
         fake.sendTo(client, 40000, "late"),
+    );
+}
+
+test "sock_tcp_client_rejects_virt_local_bind_and_options" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const destination = try IpAddress.parse("192.0.2.43");
+    const local = try IpAddress.parse("192.0.2.10");
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        TcpClient.open(io, .{
+            .socket_type = .udp_client,
+            .remote_ip = destination,
+            .remote_port = 43,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .init_mode = .virt,
+            .remote_ip = destination,
+            .remote_port = 43,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .local_ip = local,
+            .remote_ip = destination,
+            .remote_port = 43,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .local_port = 12345,
+            .remote_ip = destination,
+            .remote_port = 43,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .remote_ip = destination,
+            .remote_port = 43,
+            .ip4_options = &.{1},
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .remote_ip = destination,
+            .remote_port = 43,
+            .ip6_extensions = &.{17},
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .remote_port = 43,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .remote_ip = destination,
+            .remote_port = 0,
+        }),
+    );
+}
+
+test "sock_fake_tcp_records_query_and_streams_replies" {
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{
+        .{ .data = "abcdef" },
+        .timeout,
+        .ended,
+    };
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+
+    try fake.write("query\r\n");
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    try std.testing.expectEqualStrings("query\r\n", fake.sent.items[0]);
+
+    var buffer: [3]u8 = undefined;
+    const first = try fake.read(&buffer, 60000);
+    try std.testing.expectEqualStrings("abc", first.data);
+    const second = try fake.read(&buffer, 59000);
+    try std.testing.expectEqualStrings("def", second.data);
+    try std.testing.expectEqual(@as(usize, 2), fake.timeout_requests.items.len);
+    try std.testing.expectEqual(@as(?u32, 60000), fake.timeout_requests.items[0]);
+    try std.testing.expectEqual(@as(?u32, 59000), fake.timeout_requests.items[1]);
+    try std.testing.expect((try fake.read(&buffer, null)) == .timeout);
+    try std.testing.expect((try fake.read(&buffer, 0)) == .ended);
+    try std.testing.expect((try fake.read(&buffer, 0)) == .ended);
+
+    fake.close();
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        fake.write("late"),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        fake.read(&buffer, 0),
     );
 }

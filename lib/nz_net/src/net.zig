@@ -50,6 +50,8 @@ pub const UdpClient = sock.UdpClient;
 pub const FakeUdpClient = sock.FakeUdpClient;
 pub const UdpServer = sock.UdpServer;
 pub const FakeUdpServer = sock.FakeUdpServer;
+pub const TcpClient = sock.TcpClient;
+pub const FakeTcpClient = sock.FakeTcpClient;
 pub const localToUrl = spider.localToUrl;
 pub const urlToLocal = spider.urlToLocal;
 

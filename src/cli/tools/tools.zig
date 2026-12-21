@@ -432,6 +432,10 @@ pub const syslog_server = @import("syslog_server.zig");
 pub const runSyslogServer = syslog_server.runSyslogServer;
 pub const runSyslogServerWith = syslog_server.runSyslogServerWith;
 pub const SyslogServerError = syslog_server.SyslogServerError;
+pub const whois = @import("whois.zig");
+pub const runWhois = whois.runWhois;
+pub const runWhoisWith = whois.runWhoisWith;
+pub const WhoisError = whois.WhoisError;
 pub const sntp_client = @import("sntp_client.zig");
 pub const runSntpClient = sntp_client.runSntpClient;
 pub const runSntpClientWith = sntp_client.runSntpClientWith;
@@ -562,4 +566,5 @@ test {
     _ = @import("sniff_eth.zig");
     _ = @import("sniff_stats.zig");
     _ = @import("sniff_csum.zig");
+    _ = @import("whois.zig");
 }

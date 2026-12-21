@@ -1676,6 +1676,25 @@ pub fn tool188Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool188_specs, null) catch unreachable;
 }
 
+/// 工具 196 参数表（对照 `000196.c` / `spec/netwox/whois/196.md`）。
+const tool196_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 43)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('q', "query", "information to query"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool196Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool196_specs, null) catch unreachable;
+}
+
 /// 工具 186 参数表（对照 `000186.c` / `spec/netwox/files/186.md`）。
 const tool186_specs = [_]ArgSpec{
     ArgSpec.requiredU32('m', "millisecond", "number of milliseconds"),
@@ -1955,6 +1974,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         180 => tool180Schema(),
         181 => tool181Schema(),
         188 => tool188Schema(),
+        196 => tool196Schema(),
         190 => tool190Schema(),
         191 => tool191Schema(),
         213 => tool213Schema(),
@@ -2543,6 +2563,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Receive SYSLOG messages, optionally displaying and logging them.",
             .example = "nz 188 --logfile /tmp/syslog.log --src-port 1514",
             .usage = "nz 188|-|syslog-server [-P port] [-s|+s] [-l file] [-c ips] [advanced]",
+        },
+        196 => .{
+            .help = "Query a WHOIS server and display its raw response.",
+            .example = "nz 196 --dst-ip whois.internic.net --query example.org",
+            .usage = "nz 196|-|whois -i ip -q query [-p port] [-T uint32] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",
