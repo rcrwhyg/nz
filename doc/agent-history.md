@@ -368,11 +368,19 @@
     嵌套文件与空目录；`smb_common.zig` 增加 207 帮助与目录适配；
     `smb-get-dir` 完成缺失参数和假会话验收；capability ledger 更新为
     130/186。
+115. **工具 208 落地**：扩展 `net/smb.zig` 新增
+    `Client.putDirectoryRecursive`、`SMB_COM_QUERY_INFORMATION` 探测和
+    本地目录遍历，缺失远端目录时创建；普通文件复用写打开/分块写入/
+    关闭链路，跳过符号链接与特殊项，并以
+    `smb_dirrec_put_fake_tree` / `smb_dirrec_put_empty_directory`
+    覆盖嵌套文件与空目录；`smb_common.zig` 增加 208 帮助与目录适配；
+    `smb-put-dir` 完成缺失参数和假会话验收；capability ledger 更新为
+    131/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、97、104–105、110、127–129、133–135、137、140–147、148–149、150–151、169、180–181、186–188、190–207、211–215、216、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、97、104–105、110、127–129、133–135、137、140–147、148–149、150–151、169、180–181、186–188、190–208、211–215、216、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

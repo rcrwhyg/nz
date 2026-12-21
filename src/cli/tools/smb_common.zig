@@ -623,6 +623,21 @@ pub fn formatGetDirectoryHelp(
     );
 }
 
+/// 格式化递归目录上传工具帮助（208）。
+pub fn formatPutDirectoryHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--localdirname  local directory name (required)" ++
+            "\n  -F|--remotedirname remote directory name (required)",
+        include_advanced,
+    );
+}
+
 fn formatSinglePathHelp(
     allocator: std.mem.Allocator,
     tool_id: u32,
@@ -787,6 +802,23 @@ pub const TcpSession = struct {
             allocator,
             remote_dirname,
             local_dirname,
+        );
+    }
+
+    /// 递归上传本地目录到当前共享树。
+    pub fn putDirectoryRecursive(
+        self: *TcpSession,
+        allocator: std.mem.Allocator,
+        local_dirname: []const u8,
+        remote_dirname: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.putDirectoryRecursive(
+            self.ctx.io,
+            self.transport,
+            allocator,
+            local_dirname,
+            remote_dirname,
         );
     }
 

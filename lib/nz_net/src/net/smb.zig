@@ -30,6 +30,7 @@ const command_delete_directory: u8 = 0x01;
 const command_close: u8 = 0x04;
 const command_delete_file: u8 = 0x06;
 const command_rename: u8 = 0x07;
+const command_query_information: u8 = 0x08;
 const command_open_andx: u8 = 0x2d;
 const command_read_andx: u8 = 0x2e;
 const command_write_andx: u8 = 0x2f;
@@ -1025,6 +1026,207 @@ pub const Client = struct {
 
         remote_closed = true;
         try self.closeFile(io, transport, remote_file);
+    }
+
+    /// 递归上传本地目录到远端目录。
+    pub fn putDirectoryRecursive(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        local_dirname: []const u8,
+        remote_dirname: []const u8,
+    ) Error!void {
+        try self.tracePathPhase("netwox_smbcli_dirrec_put", local_dirname);
+        return self.putDirectoryAt(
+            io,
+            transport,
+            allocator,
+            local_dirname,
+            remote_dirname,
+            unixSeconds(io),
+        );
+    }
+
+    fn putDirectoryAt(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        allocator: std.mem.Allocator,
+        local_dirname: []const u8,
+        remote_dirname: []const u8,
+        creation_time: u32,
+    ) Error!void {
+        self.queryInformation(
+            io,
+            transport,
+            remote_dirname,
+        ) catch |query_error| switch (query_error) {
+            error.CommandFailed => try self.createDirectory(
+                io,
+                transport,
+                remote_dirname,
+            ),
+            else => return query_error,
+        };
+
+        const local_dir = std.Io.Dir.cwd().openDir(
+            io,
+            local_dirname,
+            .{ .iterate = true },
+        ) catch return Error.FileIo;
+        defer local_dir.close(io);
+        var iterator = local_dir.iterate();
+
+        while (true) {
+            const maybe_entry = iterator.next(io) catch
+                return Error.FileIo;
+            const entry = maybe_entry orelse break;
+            if (!isSafeChildName(entry.name)) return Error.Protocol;
+
+            const local_path = std.fs.path.join(
+                allocator,
+                &.{ local_dirname, entry.name },
+            ) catch return Error.OutOfMemory;
+            defer allocator.free(local_path);
+            const remote_path = std.fmt.allocPrint(
+                allocator,
+                "{s}/{s}",
+                .{ remote_dirname, entry.name },
+            ) catch return Error.OutOfMemory;
+            defer allocator.free(remote_path);
+
+            var kind = entry.kind;
+            if (kind == .unknown) {
+                const metadata = std.Io.Dir.cwd().statFile(
+                    io,
+                    local_path,
+                    .{ .follow_symlinks = false },
+                ) catch return Error.FileIo;
+                kind = metadata.kind;
+            }
+            switch (kind) {
+                .directory => try self.putDirectoryAt(
+                    io,
+                    transport,
+                    allocator,
+                    local_path,
+                    remote_path,
+                    creation_time,
+                ),
+                .file => try self.uploadFileFromDisk(
+                    io,
+                    transport,
+                    creation_time,
+                    local_path,
+                    remote_path,
+                ),
+                else => {},
+            }
+        }
+    }
+
+    fn uploadFileFromDisk(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        creation_time: u32,
+        local_path: []const u8,
+        remote_path: []const u8,
+    ) Error!void {
+        const local_file = std.Io.Dir.cwd().openFile(
+            io,
+            local_path,
+            .{},
+        ) catch return Error.FileIo;
+        defer local_file.close(io);
+
+        var remote_file = try self.openFileForWrite(
+            io,
+            transport,
+            remote_path,
+            creation_time,
+        );
+        var remote_closed = false;
+        defer if (!remote_closed) self.closeFile(
+            io,
+            transport,
+            remote_file,
+        ) catch {};
+
+        var buffer: [file_block_len]u8 = undefined;
+        while (true) {
+            const read_len = local_file.readStreaming(
+                io,
+                &.{&buffer},
+            ) catch |read_error| switch (read_error) {
+                error.EndOfStream => break,
+                else => return Error.FileIo,
+            };
+            if (read_len == 0) break;
+            try self.writeFile(
+                io,
+                transport,
+                &remote_file,
+                buffer[0..read_len],
+            );
+        }
+
+        remote_closed = true;
+        try self.closeFile(io, transport, remote_file);
+    }
+
+    fn queryInformation(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        path: []const u8,
+    ) Error!void {
+        try self.tracePathPhase("netwox_smbcli_stat_32", path);
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        const data_start = SMB_HEADER_LEN + 1 + 2;
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        try appendSmbPathData(
+            allocator,
+            &data,
+            data_start,
+            path,
+            unicode,
+        );
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_query_information,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            &.{},
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(
+            &reply,
+            command_query_information,
+            false,
+        );
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != 20 or reply.data.len != 0) {
+            return Error.Protocol;
+        }
     }
 
     fn pathCommand(
@@ -2837,10 +3039,61 @@ fn appendTestSmbMessageWithFlags(
     words: []const u8,
     data: []const u8,
 ) !void {
+    return appendTestSmbMessageFull(
+        stream,
+        allocator,
+        command,
+        tree_id,
+        process_id,
+        user_id,
+        0,
+        flags2,
+        words,
+        data,
+    );
+}
+
+fn appendTestSmbMessageWithStatus(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    command: u8,
+    tree_id: u16,
+    process_id: u32,
+    user_id: u16,
+    status: u32,
+    words: []const u8,
+    data: []const u8,
+) !void {
+    return appendTestSmbMessageFull(
+        stream,
+        allocator,
+        command,
+        tree_id,
+        process_id,
+        user_id,
+        status,
+        0x4001,
+        words,
+        data,
+    );
+}
+
+fn appendTestSmbMessageFull(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    command: u8,
+    tree_id: u16,
+    process_id: u32,
+    user_id: u16,
+    status: u32,
+    flags2: u16,
+    words: []const u8,
+    data: []const u8,
+) !void {
     var message: std.ArrayList(u8) = .empty;
     defer message.deinit(allocator);
     try message.appendSlice(allocator, &.{ 0xff, 'S', 'M', 'B', command });
-    try appendU32Be(&message, allocator, 0);
+    try appendU32Be(&message, allocator, status);
     try message.append(allocator, 0x98);
     try appendU16Le(&message, allocator, flags2);
     try appendU16Le(&message, allocator, @truncate(process_id >> 16));
@@ -3274,6 +3527,48 @@ fn appendTestWriteAndXResponse(
         process_id,
         0x1234,
         words.items,
+        &.{},
+    );
+}
+
+fn appendTestQueryInformationResponse(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+    attributes: u16,
+) !void {
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(allocator);
+    try appendU16Le(&words, allocator, attributes);
+    try appendU32Le(&words, allocator, time_no_change);
+    try appendU32Le(&words, allocator, 0);
+    try words.appendNTimes(allocator, 0, 10);
+    try appendTestSmbMessage(
+        stream,
+        allocator,
+        command_query_information,
+        0x0042,
+        process_id,
+        0x1234,
+        words.items,
+        &.{},
+    );
+}
+
+fn appendTestQueryInformationError(
+    stream: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    process_id: u32,
+) !void {
+    try appendTestSmbMessageWithStatus(
+        stream,
+        allocator,
+        command_query_information,
+        0x0042,
+        process_id,
+        0x1234,
+        0xc000_0034,
+        &.{},
         &.{},
     );
 }
@@ -4207,6 +4502,214 @@ test "smb_dirrec_child_name_rejects_traversal" {
     try std.testing.expect(!isSafeChildName("sub\\file"));
 }
 
+test "smb_dirrec_put_fake_tree" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "root" },
+    );
+    const local_level = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "level1" },
+    );
+    try std.Io.Dir.cwd().createDirPath(io, local_level);
+    const local_file = try std.fs.path.join(
+        allocator,
+        &.{ local_level, "only.txt" },
+    );
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = local_file,
+        .data = "alpha",
+    });
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestQueryInformationError(&responses, allocator, 0x1234);
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_create_directory,
+    );
+    try appendTestQueryInformationResponse(
+        &responses,
+        allocator,
+        0x1234,
+        fileattr16_directory,
+    );
+    try appendTestOpenAndXResponse(
+        &responses,
+        allocator,
+        0x1234,
+        0x0057,
+        open_action_no_exist_created,
+    );
+    try appendTestWriteAndXResponse(&responses, allocator, 0x1234, 5);
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_close,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.putDirectoryRecursive(
+        io,
+        &fake,
+        std.testing.allocator,
+        local_root,
+        "remote/root",
+    );
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 11), fake.sent.items.len);
+    try std.testing.expectEqual(
+        command_query_information,
+        fake.sent.items[3][8],
+    );
+    try std.testing.expectEqual(
+        command_create_directory,
+        fake.sent.items[4][8],
+    );
+    try std.testing.expectEqual(
+        command_query_information,
+        fake.sent.items[5][8],
+    );
+    try std.testing.expectEqual(
+        command_open_andx,
+        fake.sent.items[6][8],
+    );
+    try std.testing.expectEqual(
+        command_write_andx,
+        fake.sent.items[7][8],
+    );
+    try std.testing.expectEqual(command_close, fake.sent.items[8][8]);
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[4], "r\x00e\x00m\x00") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[6], "o\x00n\x00l\x00y\x00") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[7], "alpha") != null,
+    );
+}
+
+test "smb_dirrec_put_empty_directory" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "root" },
+    );
+    const local_empty = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "empty" },
+    );
+    try std.Io.Dir.cwd().createDirPath(io, local_empty);
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestQueryInformationResponse(
+        &responses,
+        allocator,
+        0x1234,
+        fileattr16_directory,
+    );
+    try appendTestQueryInformationError(&responses, allocator, 0x1234);
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_create_directory,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.putDirectoryRecursive(
+        io,
+        &fake,
+        std.testing.allocator,
+        local_root,
+        "remote/root",
+    );
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 8), fake.sent.items.len);
+    try std.testing.expectEqual(
+        command_query_information,
+        fake.sent.items[3][8],
+    );
+    try std.testing.expectEqual(
+        command_query_information,
+        fake.sent.items[4][8],
+    );
+    try std.testing.expectEqual(
+        command_create_directory,
+        fake.sent.items[5][8],
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, fake.sent.items[5], "e\x00m\x00p\x00t\x00y\x00") !=
+            null,
+    );
+}
+
 test "smb_dir_ls_file_and_dir_lines" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
@@ -4568,6 +5071,14 @@ fn isSafeChildName(name: []const u8) bool {
         if (byte == 0 or byte == '/' or byte == '\\') return false;
     }
     return true;
+}
+
+fn unixSeconds(io: std.Io) u32 {
+    const nanoseconds = std.Io.Timestamp.now(io, .real).nanoseconds;
+    const seconds = @divTrunc(nanoseconds, std.time.ns_per_s);
+    if (seconds <= 0) return 0;
+    if (seconds > std.math.maxInt(u32)) return std.math.maxInt(u32);
+    return @intCast(seconds);
 }
 
 fn absoluteSlice(

@@ -2,7 +2,7 @@
 
 - 模块：net / smb
 - 对照：`modules/smb/`；工具 198–209、217
-- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归下载；其余文件/目录与服务端待续）
+- 状态：partial（首期：SMBv1 客户端 TCP 会话、NetBIOS/裸分帧、IPC$ 共享列表、目录创建/删除/重命名/列举、文件删除/重命名/读写、递归上下传；其余目录与服务端待续）
 
 ## 能力
 
@@ -21,9 +21,9 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 `net.smb.Client`（`begin` / `listShares` / `createDirectory` /
 `deleteDirectory` / `renameDirectory` / `listDirectory` / `deleteFile` /
 `renameFile` / `openFileForRead` / `openFileForWrite` / `readFile` /
-`writeFile` / `closeFile` / `getDirectoryRecursive` / `end`）+
-`RemoteFile` + `DirectoryEntry` + 后续 recursive put/delete +
-`SmbServer` 多客户端 serve。
+`writeFile` / `closeFile` / `getDirectoryRecursive` /
+`putDirectoryRecursive` / `end`）+ `RemoteFile` + `DirectoryEntry` +
+后续 recursive delete + `SmbServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
 
@@ -75,11 +75,16 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   读取，把远端树递归下载到本地；创建或复用本地目录、创建父目录、
   截断覆盖同名文件、保留空目录，并拒绝含路径分隔符的目录项名；
   `smb_dirrec_get_fake_tree` 用假树覆盖嵌套文件与空目录回放。
+- `Client.putDirectoryRecursive`（工具 208）：递归遍历本地目录，先用
+  `SMB_COM_QUERY_INFORMATION`（`0x08`）探测远端目录并在缺失时调用
+  `createDirectory`；普通文件复用 1024 字节写打开/写入/关闭链路，
+  跳过符号链接与特殊项并拒绝含路径分隔符的项名；脚本回放覆盖根目录
+  创建、嵌套文件上传与空目录创建。
 
 ## 已知缺口
 
-- 除 199–207 目录创建/删除/重命名/列举、文件删除/重命名/读写与
-  递归下载外，其余文件/目录命令与 SMB 服务端（208–209、217）尚未接入。
+- 除 199–208 目录创建/删除/重命名/列举、文件删除/重命名/读写与
+  递归上下传外，其余目录命令与 SMB 服务端（209、217）尚未接入。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -105,6 +110,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_file_put`
 - [ ] `smb_file_get_put_roundtrip`
 - [x] `smb_dirrec_get_fake_tree`
+- [x] `smb_dirrec_put_fake_tree`
 - [ ] `smb_server_allow_put_default_on`
 - [ ] `smb_server_allowed_clients_reject`
 
