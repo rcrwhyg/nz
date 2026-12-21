@@ -9,4 +9,4 @@ CI 假通道，不对公网。后置工具 98（flood syslog）不在本族。
 | [097.md](097.md) | 97 | `syslog-client` |
 | [188.md](188.md) | 188 | `syslog-server` |
 
-状态均为 `draft`。
+状态：97 为 `implemented`（2026-12-10）；188 仍为 `draft`。

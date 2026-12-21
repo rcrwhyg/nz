@@ -1191,6 +1191,25 @@ pub fn tool72Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool72_specs, null) catch unreachable;
 }
 
+/// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
+const tool97_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 514)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.optionalU32('y', "priority", "message priority", 0),
+    ArgSpec.optionalString('m', "message", "message", "hello"),
+};
+
+pub fn tool97Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool97_specs, null) catch unreachable;
+}
+
 /// 工具 110 参数表（对照 `000110.c` / `spec/netwox/transport/110.md`）。
 const tool110_specs = [_]ArgSpec{
     ArgSpec.requiredString('d', "device1", "first device"),
@@ -1888,6 +1907,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         70 => tool70Schema(),
         71 => tool71Schema(),
         72 => tool72Schema(),
+        97 => tool97Schema(),
         110 => tool110Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
@@ -2309,6 +2329,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan IPv4 hosts using ARP requests with explicit Ethernet/IP fields.",
             .example = "nz 72 --ips 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 192.0.2.8",
             .usage = "nz 72|-|scan-arp-eth -i ips [-d device] [-E eth] [-I ip] [-m uint32] [-M uint32] [-u|+u]",
+        },
+        97 => .{
+            .help = "Send a message to a SYSLOG server over UDP.",
+            .example = "nz 97 --dst-ip 192.0.2.1 --message \"test alert\"",
+            .usage = "nz 97|-|syslog-client -i ip [-p port] [-y uint32] [-m message] [advanced]",
         },
         110 => .{
             .help = "Bridge Ethernet traffic between two devices with optional rate limiting.",

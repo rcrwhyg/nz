@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 113 |
-| 已登记未实现 | 92 |
+| 已实现 | 114 |
+| 已登记未实现 | 91 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **113 / 186（60.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **114 / 186（61.3%）** |
 
 ## 按族
 
@@ -54,7 +54,7 @@
 | client-tcp-ident | 2 | 0 | 2 | 0 |
 | client-tcp-whois | 2 | 0 | 2 | 0 |
 | ? | 1 | 1 | 0 | 0 |
-| client-udp-syslog | 1 | 0 | 1 | 0 |
+| client-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-http | 1 | 0 | 1 | 0 |
 | server-udp-tftp | 1 | 0 | 1 | 0 |
 | server-tcp-ftp | 1 | 0 | 1 | 0 |
@@ -143,6 +143,7 @@
 | 70 | `scan-udp-eth` | Scan UDP (EthIp spoof) |
 | 71 | `scan-arp` | Scan ARP |
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
+| 97 | `syslog-client` | SYSLOG client |
 | 104 | `dns-fixed` | DNS server always answering same values |
 | 105 | `dns-answer` | Sniff and send DNS answers |
 | 110 | `eth-bridge` | Ethernet bridge limiting flow |

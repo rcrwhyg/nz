@@ -14,6 +14,7 @@ pub const html = @import("dat/html.zig");
 pub const regexp = @import("dat/regexp.zig");
 pub const time = @import("dat/time.zig");
 pub const url = @import("dat/url.zig");
+pub const syslog = @import("dat/syslog.zig");
 pub const xor = @import("dat/xor.zig");
 
 pub const ByteBuffer = buffer.ByteBuffer;
@@ -45,6 +46,7 @@ pub const UrlSchemeInfo = url.SchemeInfo;
 pub const decodeUrlScheme = url.decodeScheme;
 pub const canonicalizeUrl = url.canonicalize;
 pub const resolveUrl = url.resolve;
+pub const formatSyslogMessage = syslog.formatMessage;
 
 test {
     std.testing.refAllDecls(@This());
@@ -57,5 +59,6 @@ test {
     _ = @import("dat/regexp.zig");
     _ = @import("dat/time.zig");
     _ = @import("dat/url.zig");
+    _ = @import("dat/syslog.zig");
     _ = @import("dat/xor.zig");
 }
