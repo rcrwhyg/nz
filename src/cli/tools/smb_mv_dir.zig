@@ -9,7 +9,6 @@ const std = @import("std");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
-const memfmt = @import("../memfmt.zig");
 const smb_common = @import("smb_common.zig");
 
 const Fail = cli_mod.Fail;
@@ -33,10 +32,19 @@ pub fn runSmbMvDir(
     );
     switch (parsed) {
         .help => |include_advanced| {
-            return formatHelp(ctx.allocator, include_advanced);
+            return smb_common.formatDirectoryRenameHelp(
+                ctx.allocator,
+                201,
+                include_advanced,
+            );
         },
         .options => |options| {
-            return smb_common.runDirectoryRename(ctx, options, failure);
+            return smb_common.runRenameOperation(
+                ctx,
+                options,
+                .directory,
+                failure,
+            );
         },
     }
 }
@@ -56,62 +64,23 @@ pub fn runSmbMvDirWith(
     );
     switch (parsed) {
         .help => |include_advanced| {
-            return formatHelp(ctx.allocator, include_advanced);
+            return smb_common.formatDirectoryRenameHelp(
+                ctx.allocator,
+                201,
+                include_advanced,
+            );
         },
         .options => |options| {
             try smb_common.ensureTransportSupported(options.common, failure);
-            return smb_common.runDirectoryRenameWithSession(
+            return smb_common.runRenameOperationWithSession(
                 ctx,
                 options,
+                .directory,
                 session,
                 failure,
             );
         },
     }
-}
-
-fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
-    const meta = tool_schemas.textMetaForTool(201).?;
-    var buf = memfmt.Buf.init(allocator);
-    defer buf.deinit();
-    try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
-    try buf.writeAll("\n  -i|--dst-ip        server IP address (required)");
-    try buf.writeAll("\n  -p|--dst-port      SMB port (advanced, default: 139)");
-    try buf.writeAll("\n  -s|--share         share name (required)");
-    try buf.writeAll("\n  -f|--olddirname    old remote directory name (required)");
-    try buf.writeAll("\n  -F|--newdirname    new remote directory name (required)");
-    try buf.writeAll("\n  -u|--user          username");
-    try buf.writeAll("\n  -w|--password      password");
-    try buf.writeAll(
-        "\n  -v|--authversion   auth version " ++
-            "(advanced, 0=Lanman, 1=NTLMv1, 2=NTLMv2, 3=best)",
-    );
-    try buf.writeAll(
-        "\n  -T|--timeout       timeout in milliseconds " ++
-            "(advanced, default: 60000)",
-    );
-    try buf.writeAll("\n  -V|--verbose       display SMB trace (advanced)");
-    try buf.writeAll("\n  -D|--debug         display SMB packets (advanced)");
-    try buf.writeAll(
-        "\n  -N|--netbiosname   server NetBIOS name (advanced)",
-    );
-    try buf.writeAll("\n  -P|--src-port      source port (advanced, default: 0)");
-    try buf.writeAll("\n  -I|--src-ip        source IP address (advanced)");
-    try buf.writeAll("\n  -d|--device        virtual client device (advanced)");
-    try buf.writeAll(
-        "\n  -E|--src-eth       virtual client source Ethernet (advanced)",
-    );
-    try buf.writeAll(
-        "\n  -e|--dst-eth       virtual client destination Ethernet " ++
-            "(advanced)",
-    );
-    try buf.writeAll("\n  -o|--ip4opts       IPv4 options (advanced)");
-    try buf.writeAll("\n  -O|--ip6exts       IPv6 extensions (advanced)");
-    if (include_advanced) {
-        try buf.writeAll("\n(advanced options listed above)");
-    }
-    try buf.print("\nExample: {s}", .{meta.example});
-    return buf.toOwned();
 }
 
 const harness = @import("../test_harness.zig");

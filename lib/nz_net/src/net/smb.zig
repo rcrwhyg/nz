@@ -53,7 +53,7 @@ const fileattr16_directory: u16 = 0x0010;
 const fileattr16_archive: u16 = 0x0020;
 const directory_search_attributes: u16 = fileattr16_directory |
     fileattr16_hidden | fileattr16_system | fileattr16_archive;
-const file_delete_attributes: u16 = fileattr16_hidden |
+const file_search_attributes: u16 = fileattr16_hidden |
     fileattr16_system | fileattr16_archive;
 const fileattr32_directory: u32 = 0x00000010;
 
@@ -467,7 +467,7 @@ pub const Client = struct {
             io,
             transport,
             filename,
-            file_delete_attributes,
+            file_search_attributes,
             command_delete_file,
             "netwox_smbcli_file_delete",
         );
@@ -486,6 +486,22 @@ pub const Client = struct {
             names,
             directory_search_attributes,
             "netwox_smbcli_dir_rename",
+        );
+    }
+
+    /// 在当前共享树中重命名文件。
+    pub fn renameFile(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        names: RenameNames,
+    ) Error!void {
+        return self.renamePath(
+            io,
+            transport,
+            names,
+            file_search_attributes,
+            "netwox_smbcli_file_rename",
         );
     }
 
@@ -2951,7 +2967,12 @@ test "smb_dir_delete" {
     try runDirectoryOperationTest(.delete);
 }
 
-test "smb_dir_rename" {
+const RenameTestOperation = enum {
+    directory,
+    file,
+};
+
+fn runRenameOperationTest(operation: RenameTestOperation) !void {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
@@ -2989,10 +3010,14 @@ test "smb_dir_rename" {
     };
     var client = Client.init(allocator, config, 0x1234);
     try client.begin(io, &fake);
-    try client.renameDirectory(io, &fake, .{
+    const names: RenameNames = .{
         .old_path = "old/dir",
         .new_path = "new/dir2",
-    });
+    };
+    switch (operation) {
+        .directory => try client.renameDirectory(io, &fake, names),
+        .file => try client.renameFile(io, &fake, names),
+    }
     try client.end(io, &fake);
 
     try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
@@ -3000,9 +3025,13 @@ test "smb_dir_rename" {
     try std.testing.expectEqual(@as(usize, 78), request.len);
     try std.testing.expectEqual(command_rename, request[8]);
     try std.testing.expectEqual(@as(u8, 1), request[36]);
+    const attributes: u8 = switch (operation) {
+        .directory => 0x36,
+        .file => 0x26,
+    };
     try std.testing.expectEqualSlices(
         u8,
-        &.{ 0x36, 0 },
+        &.{ attributes, 0 },
         request[37..39],
     );
     try std.testing.expectEqualSlices(
@@ -3030,6 +3059,14 @@ test "smb_dir_rename" {
         },
         request[60..78],
     );
+}
+
+test "smb_dir_rename" {
+    try runRenameOperationTest(.directory);
+}
+
+test "smb_file_rename" {
+    try runRenameOperationTest(.file);
 }
 
 test "smb_dir_ls_file_and_dir_lines" {

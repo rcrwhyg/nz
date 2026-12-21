@@ -110,6 +110,14 @@ pub const RenameOptions = struct {
     new_path: []const u8,
 };
 
+/// 双路径重命名对象类型。
+pub const RenameOperation = enum {
+    /// 重命名目录。
+    directory,
+    /// 重命名文件。
+    file,
+};
+
 /// 双路径重命名工具解析结果。
 pub const RenameParseOutcome = union(enum) {
     /// 请求帮助；值表示是否包含 Advanced。
@@ -404,10 +412,11 @@ pub fn runPathOperationWithSession(
     return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
 }
 
-/// 运行真实 TCP 上的目录重命名工具。
-pub fn runDirectoryRename(
+/// 运行真实 TCP 上的路径重命名工具。
+pub fn runRenameOperation(
     ctx: *RunCtx,
     options: RenameOptions,
+    comptime operation: RenameOperation,
     failure: ?*Fail,
 ) Error![]u8 {
     try ensureTransportSupported(options.common, failure);
@@ -421,18 +430,20 @@ pub fn runDirectoryRename(
         .ctx = ctx,
         .transport = &transport,
     };
-    return runDirectoryRenameWithSession(
+    return runRenameOperationWithSession(
         ctx,
         options,
+        operation,
         &session,
         failure,
     );
 }
 
-/// 在注入的 SMB 会话上运行目录重命名工具。
-pub fn runDirectoryRenameWithSession(
+/// 在注入的 SMB 会话上运行路径重命名工具。
+pub fn runRenameOperationWithSession(
     ctx: *RunCtx,
     options: RenameOptions,
+    comptime operation: RenameOperation,
     session: anytype,
     failure: ?*Fail,
 ) Error![]u8 {
@@ -440,11 +451,22 @@ pub fn runDirectoryRenameWithSession(
     session.begin(config) catch |session_error| {
         return failSmb(session_error, failure, "SMB session");
     };
-    session.renameDirectory(
-        options.old_path,
-        options.new_path,
-    ) catch |session_error| {
-        return failSmb(session_error, failure, "SMB directory rename");
+    const operation_result = switch (operation) {
+        .directory => session.renameDirectory(
+            options.old_path,
+            options.new_path,
+        ),
+        .file => session.renameFile(
+            options.old_path,
+            options.new_path,
+        ),
+    };
+    operation_result catch |session_error| {
+        const subject: []const u8 = switch (operation) {
+            .directory => "SMB directory rename",
+            .file => "SMB file rename",
+        };
+        return failSmb(session_error, failure, subject);
     };
     session.end() catch |session_error| {
         return failSmb(session_error, failure, "SMB disconnect");
@@ -477,6 +499,36 @@ pub fn formatFileHelp(
         allocator,
         tool_id,
         "\n  -f|--filename      remote file name (required)",
+        include_advanced,
+    );
+}
+
+/// 格式化目录重命名工具帮助（201）。
+pub fn formatDirectoryRenameHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--olddirname    old remote directory name (required)" ++
+            "\n  -F|--newdirname    new remote directory name (required)",
+        include_advanced,
+    );
+}
+
+/// 格式化文件重命名工具帮助（204）。
+pub fn formatFileRenameHelp(
+    allocator: std.mem.Allocator,
+    tool_id: u32,
+    include_advanced: bool,
+) ![]u8 {
+    return formatSinglePathHelp(
+        allocator,
+        tool_id,
+        "\n  -f|--oldfilename   old remote file name (required)" ++
+            "\n  -F|--newfilename   new remote file name (required)",
         include_advanced,
     );
 }
@@ -652,6 +704,23 @@ pub const TcpSession = struct {
     ) smb.Error!void {
         const client = try self.activeClient();
         return client.renameDirectory(
+            self.ctx.io,
+            self.transport,
+            .{
+                .old_path = old_path,
+                .new_path = new_path,
+            },
+        );
+    }
+
+    /// 在当前共享树重命名文件。
+    pub fn renameFile(
+        self: *TcpSession,
+        old_path: []const u8,
+        new_path: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.renameFile(
             self.ctx.io,
             self.transport,
             .{
