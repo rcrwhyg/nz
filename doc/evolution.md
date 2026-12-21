@@ -51,6 +51,8 @@
 
 **首个产出**：一个可被其他程序读取的工具目录与参数 schema，以及至少一个工具的 JSON/NDJSON 输出。
 
+**接口原则**：人类、机器/AI、GUI 共享 schema 驱动的规范工具模型；工具 0 的最终呈现形态与 GUI 选型联动、待定，详见 [interface-architecture.md](interface-architecture.md)。
+
 ### E2：确定性网络实验室与 record 回放
 
 把 record 从静态文件提升为可执行场景：

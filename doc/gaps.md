@@ -5,10 +5,12 @@
 ## 待拍板
 
 - GUI 技术选型（第 6 闸前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案闸 6 前按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
+- 工具 0 最终呈现/传输形态及是否调整/重构：待未来 native GUI/TUI 选型与 E1 机器接口设计确定；能力面继续保留并可测，详见 [interface-architecture.md](interface-architecture.md)。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
 
 ## 已关闭
 
+- **工具接口架构（方案 C，2026-12-21 拍板）**：人类、机器/AI、GUI 同为一等消费者；由单一工具模型（registry + `ArgSchema` + 文本/执行元数据）派生多视图；机器/AI 使用机器可读 schema 与显式 opt-in 的 JSON/NDJSON 及结构化错误；工具 0 能力面保留但最终形态待定。详见 [interface-architecture.md](interface-architecture.md)。
 - **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内
 - netwox 每工具 HTML：`tools/N.html`
