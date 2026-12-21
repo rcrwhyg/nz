@@ -42,10 +42,17 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const LocalEndpoint = struct {
+/// 本机路由选出的 Ethernet 端点。
+pub const LocalEndpoint = struct {
     device_name: []const u8,
     source_ip: Ipv4Address,
     source_ethernet: EthernetAddress,
+};
+
+/// 从 Ethernet 帧中解码出的 ARP Reply 地址对。
+pub const ArpReply = struct {
+    sender_protocol: Ipv4Address,
+    sender_hardware: EthernetAddress,
 };
 
 const ArpProbe = struct {
@@ -65,27 +72,13 @@ const ArpProbe = struct {
         _ = config;
         _ = id;
         _ = random;
-        const packet = ArpPacket{
-            .operation = .request,
-            .sender_hardware = self.source_ethernet,
-            .sender_protocol = self.source_ip,
-            .target_hardware = zero_ethernet,
-            .target_protocol = self.destination_ip,
-        };
-        const payload = packet.encode(allocator) catch {
-            setOperationFailure(failure, "packet encode");
-            return PingArpError.Encode;
-        };
-        defer allocator.free(payload);
-        const frame = EthernetFrame{
-            .destination = broadcast_ethernet,
-            .source = self.source_ethernet,
-            .ether_type = .arp,
-        };
-        return frame.encodeWithPayload(allocator, payload) catch {
-            setOperationFailure(failure, "packet encode");
-            return PingArpError.Encode;
-        };
+        return buildArpRequest(
+            allocator,
+            self.source_ip,
+            self.source_ethernet,
+            self.destination_ip,
+            failure,
+        );
     }
 
     /// 匹配目的 MAC、操作码、ARP 目标地址与发送方协议地址。
@@ -97,20 +90,69 @@ const ArpProbe = struct {
         frame: []const u8,
     ) bool {
         _ = id;
-        if (dlt != .ether) return false;
-        const link = EthernetFrame.decode(frame) catch return false;
-        if (!link.frame.resolvedEtherType().eql(.arp)) return false;
         const expected_destination = config.expected_destination_ethernet orelse
             return false;
-        if (!link.frame.destination.eql(expected_destination)) return false;
-
-        const reply = ArpPacket.decode(link.payload) catch return false;
-        if (reply.operation != .reply) return false;
-        if (!reply.target_protocol.eql(self.source_ip)) return false;
-        if (!reply.target_hardware.eql(self.source_ethernet)) return false;
+        const reply = decodeArpReply(
+            self.source_ip,
+            expected_destination,
+            dlt,
+            frame,
+        ) orelse return false;
         return reply.sender_protocol.eql(self.destination_ip);
     }
 };
+
+/// 构造一次广播 ARP Request。
+pub fn buildArpRequest(
+    allocator: std.mem.Allocator,
+    source_ip: Ipv4Address,
+    source_ethernet: EthernetAddress,
+    destination_ip: Ipv4Address,
+    failure: ?*Fail,
+) PingArpError![]u8 {
+    const packet = ArpPacket{
+        .operation = .request,
+        .sender_hardware = source_ethernet,
+        .sender_protocol = source_ip,
+        .target_hardware = zero_ethernet,
+        .target_protocol = destination_ip,
+    };
+    const payload = packet.encode(allocator) catch {
+        setOperationFailure(failure, "packet encode");
+        return PingArpError.Encode;
+    };
+    defer allocator.free(payload);
+    const frame = EthernetFrame{
+        .destination = broadcast_ethernet,
+        .source = source_ethernet,
+        .ether_type = .arp,
+    };
+    return frame.encodeWithPayload(allocator, payload) catch {
+        setOperationFailure(failure, "packet encode");
+        return PingArpError.Encode;
+    };
+}
+
+/// 校验发往本机端点的 ARP Reply，并返回发送方地址对。
+pub fn decodeArpReply(
+    source_ip: Ipv4Address,
+    source_ethernet: EthernetAddress,
+    dlt: Dlt,
+    frame: []const u8,
+) ?ArpReply {
+    if (dlt != .ether) return null;
+    const link = EthernetFrame.decode(frame) catch return null;
+    if (!link.frame.resolvedEtherType().eql(.arp)) return null;
+    if (!link.frame.destination.eql(source_ethernet)) return null;
+    const reply = ArpPacket.decode(link.payload) catch return null;
+    if (reply.operation != .reply) return null;
+    if (!reply.target_protocol.eql(source_ip)) return null;
+    if (!reply.target_hardware.eql(source_ethernet)) return null;
+    return .{
+        .sender_protocol = reply.sender_protocol,
+        .sender_hardware = reply.sender_hardware,
+    };
+}
 
 /// 默认入口：解析本机路由并打开 Ethernet sniff/spoof 通道。
 pub fn runPingArp(
@@ -264,7 +306,8 @@ pub fn runArpLoop(
     );
 }
 
-fn selectLocalEndpoint(
+/// 将路由可达性转换为本机 Ethernet 设备、源 IP 与源 MAC。
+pub fn selectLocalEndpoint(
     devices: []const nz_net.net.Device,
     reach: nz_net.net.conf.Reachability,
     failure: ?*Fail,

@@ -1126,6 +1126,19 @@ pub fn tool70Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool70_specs, null) catch unreachable;
 }
 
+/// 工具 71 参数表（对照 `000071.c` / `spec/netwox/diagnose/071.md`）。
+const tool71_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "list/range of IPv4 addresses"),
+    adv(ArgSpec.optionalU32('m', "min-ms", "min delay between packets", 0)),
+    adv(ArgSpec.optionalU32('M', "max-ms", "max millisecond wait for answers", 5000)),
+    adv(ArgSpec.optionalBool('u', "disp-useful", "only display useful info")),
+    adv(ArgSpec.optionalU32('n', "numtargets", "number of simultaneous targets", 20)),
+};
+
+pub fn tool71Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool71_specs, null) catch unreachable;
+}
+
 /// 工具 140 参数表（对照 `000140.c` / `spec/netwox/spoof/140.md`）。
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -1576,6 +1589,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         68 => tool68Schema(),
         69 => tool69Schema(),
         70 => tool70Schema(),
+        71 => tool71Schema(),
         192 => tool192Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
@@ -1961,6 +1975,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan UDP ports using explicit Ethernet/IP fields.",
             .example = "nz 70 --ips 192.0.2.1 --ports 53 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 192.0.2.8",
             .usage = "nz 70|-|scan-udp-eth -i ips -p ports [-d device] [-E eth] [-I ip] [-m uint32] [-M uint32] [-u|+u] [-n uint32]",
+        },
+        71 => .{
+            .help = "Scan IPv4 hosts using ARP requests.",
+            .example = "nz 71 --ips 192.0.2.0/24",
+            .usage = "nz 71|-|scan-arp -i ips [-m uint32] [-M uint32] [-u|+u] [-n uint32]",
         },
         192 => .{
             .help = "Send hardcoded packet samples with an IPv4 Strict Source Route option.",
