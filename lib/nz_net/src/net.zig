@@ -52,6 +52,8 @@ pub const UdpServer = sock.UdpServer;
 pub const FakeUdpServer = sock.FakeUdpServer;
 pub const TcpClient = sock.TcpClient;
 pub const FakeTcpClient = sock.FakeTcpClient;
+pub const SystemHostResolver = @import("net/host.zig").SystemHostResolver;
+pub const FakeHostResolver = @import("net/host.zig").FakeHostResolver;
 pub const localToUrl = spider.localToUrl;
 pub const urlToLocal = spider.urlToLocal;
 
@@ -64,5 +66,6 @@ test {
     _ = @import("net/ip_set.zig");
     _ = @import("net/conf.zig");
     _ = @import("net/system_inventory.zig");
+    _ = @import("net/host.zig");
     _ = @import("net/spider.zig");
 }

@@ -1695,6 +1695,16 @@ pub fn tool196Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool196_specs, null) catch unreachable;
 }
 
+/// 工具 197 参数表（对照 `000197.c` / `spec/netwox/whois/197.md`）。
+const tool197_specs = [_]ArgSpec{
+    ArgSpec.requiredString('q', "query", "information to query"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool197Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool197_specs, null) catch unreachable;
+}
+
 /// 工具 186 参数表（对照 `000186.c` / `spec/netwox/files/186.md`）。
 const tool186_specs = [_]ArgSpec{
     ArgSpec.requiredU32('m', "millisecond", "number of milliseconds"),
@@ -1975,6 +1985,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         181 => tool181Schema(),
         188 => tool188Schema(),
         196 => tool196Schema(),
+        197 => tool197Schema(),
         190 => tool190Schema(),
         191 => tool191Schema(),
         213 => tool213Schema(),
@@ -2568,6 +2579,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Query a WHOIS server and display its raw response.",
             .example = "nz 196 --dst-ip whois.internic.net --query example.org",
             .usage = "nz 196|-|whois -i ip -q query [-p port] [-T uint32] [advanced]",
+        },
+        197 => .{
+            .help = "Guess a WHOIS server from the query and display its raw response.",
+            .example = "nz 197 --query enterprise.fr",
+            .usage = "nz 197|-|whois-guess -q query [-T uint32]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

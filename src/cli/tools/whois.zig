@@ -20,8 +20,10 @@ const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
 const SockInfo = client_socket.SockInfo;
 
-const default_whois_port: u16 = 43;
-const default_timeout_ms: u32 = 60000;
+/// WHOIS 协议缺省 TCP 目的端口。
+pub const default_port: u16 = 43;
+/// WHOIS 查询缺省总等待时限（毫秒）。
+pub const default_timeout_ms: u32 = 60000;
 const read_buffer_len: usize = 8192;
 
 /// 工具 196 失败。
@@ -90,7 +92,13 @@ pub fn runWhois(
                 },
             };
             defer client.close();
-            try query(ctx, options, &client, failure);
+            try queryWithClient(
+                ctx,
+                options.query,
+                options.timeout_ms,
+                &client,
+                failure,
+            );
             return ctx.allocator.dupe(u8, "");
         },
     }
@@ -110,7 +118,13 @@ pub fn runWhoisWith(
         },
         .options => |options| {
             try ensureTransportSupported(options, failure);
-            try query(ctx, options, client, failure);
+            try queryWithClient(
+                ctx,
+                options.query,
+                options.timeout_ms,
+                client,
+                failure,
+            );
             return ctx.allocator.dupe(u8, "");
         },
     }
@@ -186,7 +200,7 @@ fn parseOptions(
                 values,
                 'p',
                 "dst-port",
-                default_whois_port,
+                default_port,
                 failure,
             );
             const source_port = try parsePortOption(
@@ -232,18 +246,22 @@ fn parseOptions(
     }
 }
 
-fn query(
+/// 向已连接的 WHOIS 客户端发送 `query + CRLF` 并流式输出响应。
+///
+/// `timeout_ms == 0` 表示无限等待；否则所有响应读取共享同一 deadline。
+pub fn queryWithClient(
     ctx: *RunCtx,
-    options: Options,
+    request_query: []const u8,
+    timeout_ms: u32,
     client: anytype,
     failure: ?*Fail,
 ) WhoisError!void {
-    const request = ctx.allocator.alloc(u8, options.query.len + 2) catch
+    const request = ctx.allocator.alloc(u8, request_query.len + 2) catch
         return error.OutOfMemory;
     defer ctx.allocator.free(request);
-    @memcpy(request[0..options.query.len], options.query);
-    request[options.query.len] = '\r';
-    request[options.query.len + 1] = '\n';
+    @memcpy(request[0..request_query.len], request_query);
+    request[request_query.len] = '\r';
+    request[request_query.len + 1] = '\n';
 
     client.write(request) catch |write_error| switch (write_error) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -257,19 +275,19 @@ fn query(
         },
     };
 
-    const deadline: ?std.Io.Clock.Timestamp = if (options.timeout_ms == 0)
+    const deadline: ?std.Io.Clock.Timestamp = if (timeout_ms == 0)
         null
     else
         std.Io.Clock.Timestamp.fromNow(ctx.io, .{
             .clock = .awake,
             .raw = std.Io.Duration.fromMilliseconds(
-                @intCast(options.timeout_ms),
+                @intCast(timeout_ms),
             ),
         });
     var first_read = true;
     while (true) {
         const wait_ms: ?u32 = if (deadline) |deadline_value| blk: {
-            if (first_read) break :blk options.timeout_ms;
+            if (first_read) break :blk timeout_ms;
             break :blk try remainingTimeout(
                 ctx,
                 deadline_value,
@@ -333,10 +351,10 @@ fn parsePortOption(
     values: *const ParsedArgs,
     key: u8,
     field: []const u8,
-    default_port: u16,
+    fallback_port: u16,
     failure: ?*Fail,
 ) WhoisError!u16 {
-    if (!values.isset(key)) return default_port;
+    if (!values.isset(key)) return fallback_port;
     const raw = values.getU32(key).?;
     if (raw > std.math.maxInt(u16)) {
         setInvalid(failure, field, "expected 0-65535");
