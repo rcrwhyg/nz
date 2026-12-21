@@ -1476,6 +1476,20 @@ pub fn tool133Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool133_specs, null) catch unreachable;
 }
 
+/// 工具 134 参数表（对照 `000134.c` / `spec/netwox/http/134.md`）。
+const tool134_specs = [_]ArgSpec{
+    ArgSpec.requiredString('f', "filename", "HTML file"),
+    ArgSpec.optionalBool('h', "display-http", "display http:// uris"),
+    ArgSpec.optionalBool('s', "display-https", "display https:// uris"),
+    ArgSpec.optionalBool('t', "display-ftp", "display ftp:// uris"),
+    ArgSpec.optionalBool('n', "display-none", "display local uris"),
+    ArgSpec.optionalBool('u', "display-unknown", "display unknown uris"),
+};
+
+pub fn tool134Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool134_specs, null) catch unreachable;
+}
+
 /// 工具 19 参数表（对照 `000019.c` / `spec/netwox/record/019.md`）。
 const tool19_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "input record file"),
@@ -1765,6 +1779,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         128 => tool128Schema(),
         129 => tool129Schema(),
         133 => tool133Schema(),
+        134 => tool134Schema(),
         169 => tool169Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
@@ -2250,6 +2265,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Normalize an URL/URI.",
             .example = "nz 133 --uri \"http://server/path/../foo\"",
             .usage = "nz 133|-|url-convert -u uri",
+        },
+        134 => .{
+            .help = "Obtain URLs/URIs in an HTML file.",
+            .example = "nz 134 --filename file.html",
+            .usage = "nz 134|-|html-urls -f filename [-h|+h] [-s|+s] [-t|+t] [-n|+n] [-u|+u]",
         },
         186 => .{
             .help = "Sleep for a requested number of milliseconds.",

@@ -334,6 +334,9 @@ pub const FileJoinError = file_join.FileJoinError;
 pub const url_convert = @import("url_convert.zig");
 pub const runUrlConvert = url_convert.runUrlConvert;
 pub const UrlConvertError = url_convert.UrlConvertError;
+pub const html_urls = @import("html_urls.zig");
+pub const runHtmlUrls = html_urls.runHtmlUrls;
+pub const HtmlUrlsError = html_urls.HtmlUrlsError;
 pub const dlt_compat = @import("dlt_compat.zig");
 pub const net_conf_simple = @import("net_conf_simple.zig");
 pub const runNetConfSimple = net_conf_simple.runNetConfSimple;
@@ -493,6 +496,7 @@ test {
     _ = @import("file_split.zig");
     _ = @import("file_join.zig");
     _ = @import("url_convert.zig");
+    _ = @import("html_urls.zig");
     _ = @import("chunk_files.zig");
     _ = @import("file_io.zig");
     _ = @import("dlt_compat.zig");
