@@ -925,10 +925,12 @@ pub fn tool198Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool198_specs, null) catch unreachable;
 }
 
-/// 工具 199 参数表（对照 `000199.c` / `spec/netwox/smb/199.md`）。
-const tool199_specs = smb_client_socket_specs ++ [_]ArgSpec{
+const smb_share_client_specs = smb_client_socket_specs ++ [_]ArgSpec{
     ArgSpec.requiredString('s', "share", "share name"),
-} ++ smb_client_common_specs ++ [_]ArgSpec{
+} ++ smb_client_common_specs;
+
+/// 工具 199 参数表（对照 `000199.c` / `spec/netwox/smb/199.md`）。
+const tool199_specs = smb_share_client_specs ++ [_]ArgSpec{
     ArgSpec.requiredString('f', "dirname", "directory name"),
 };
 
@@ -941,6 +943,16 @@ const tool200_specs = tool199_specs;
 
 pub fn tool200Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool200_specs, null) catch unreachable;
+}
+
+/// 工具 201 参数表（对照 `000201.c` / `spec/netwox/smb/201.md`）。
+const tool201_specs = smb_share_client_specs ++ [_]ArgSpec{
+    ArgSpec.requiredString('f', "olddirname", "old directory name"),
+    ArgSpec.requiredString('F', "newdirname", "new directory name"),
+};
+
+pub fn tool201Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool201_specs, null) catch unreachable;
 }
 
 /// 工具 49 参数表（对照 `000049.c` / `spec/netwox/diagnose/049.md`）。
@@ -2101,6 +2113,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         198 => tool198Schema(),
         199 => tool199Schema(),
         200 => tool200Schema(),
+        201 => tool201Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -2754,6 +2767,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Delete an empty directory on an SMB/CIFS share.",
             .example = "nz 200 --dst-ip 192.0.2.1 --share public --dirname olddir",
             .usage = "nz 200|-|smb-rmdir -i ip -s share -f dirname [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
+        },
+        201 => .{
+            .help = "Rename a directory on an SMB/CIFS share.",
+            .example = "nz 201 --dst-ip 192.0.2.1 --share public --olddirname a --newdirname b",
+            .usage = "nz 201|-|smb-mv-dir -i ip -s share -f old -F new [-p port] [-u username] [-w password] [-v uint32] [-T uint32] [-V|+V] [-D|+D] [-N name] [advanced]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

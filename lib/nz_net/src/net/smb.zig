@@ -26,6 +26,7 @@ const command_tree_disconnect: u8 = 0x71;
 const command_transaction: u8 = 0x25;
 const command_create_directory: u8 = 0x00;
 const command_delete_directory: u8 = 0x01;
+const command_rename: u8 = 0x07;
 
 const flag_reply: u8 = 0x80;
 const flag_case_insensitive_paths: u8 = 0x08;
@@ -43,6 +44,13 @@ const capability_nt_error: u32 = 0x00000040;
 const capability_large_read: u32 = 0x00004000;
 const capability_large_write: u32 = 0x00008000;
 const capability_extended_security: u32 = 0x80000000;
+
+const fileattr16_hidden: u16 = 0x0002;
+const fileattr16_system: u16 = 0x0004;
+const fileattr16_directory: u16 = 0x0010;
+const fileattr16_archive: u16 = 0x0020;
+const directory_rename_attributes: u16 = fileattr16_directory |
+    fileattr16_hidden | fileattr16_system | fileattr16_archive;
 
 const security_mode_user_level: u8 = 0x01;
 
@@ -124,6 +132,14 @@ pub const Share = struct {
     comment: []u8,
     /// 0=disk、1=printer、2=comm、3=IPC。
     share_type: u16,
+};
+
+/// 同共享内重命名的源路径与目标路径。
+pub const RenameNames = struct {
+    /// 原路径。
+    old_path: []const u8,
+    /// 新路径。
+    new_path: []const u8,
 };
 
 /// 释放共享数组及其字符串。
@@ -358,6 +374,22 @@ pub const Client = struct {
         );
     }
 
+    /// 在当前共享树中重命名目录。
+    pub fn renameDirectory(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        names: RenameNames,
+    ) Error!void {
+        return self.renamePath(
+            io,
+            transport,
+            names,
+            directory_rename_attributes,
+            "netwox_smbcli_dir_rename",
+        );
+    }
+
     fn directoryCommand(
         self: *Client,
         io: std.Io,
@@ -403,6 +435,68 @@ pub const Client = struct {
         var reply = try self.readMessage(io, transport, allocator);
         defer reply.deinit(allocator);
         try self.validateReply(&reply, command, false);
+        if (reply.header.status != 0) return Error.CommandFailed;
+        if (reply.words.len != 0 or reply.data.len != 0) {
+            return Error.Protocol;
+        }
+    }
+
+    fn renamePath(
+        self: *Client,
+        io: std.Io,
+        transport: anytype,
+        names: RenameNames,
+        search_attributes: u16,
+        trace_name: []const u8,
+    ) Error!void {
+        try self.traceRenamePhase(trace_name, names);
+        const allocator = self.allocator;
+        const unicode = (self.capabilities & capability_unicode) != 0;
+        const data_start = SMB_HEADER_LEN + 1 + 2 + 2;
+
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        try appendSmbPathData(
+            allocator,
+            &data,
+            data_start,
+            names.old_path,
+            unicode,
+        );
+        try appendSmbPathData(
+            allocator,
+            &data,
+            data_start,
+            names.new_path,
+            unicode,
+        );
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendU16Le(&words, allocator, search_attributes);
+
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(allocator);
+        try self.appendHeader(
+            allocator,
+            &request,
+            command_rename,
+            header_flags_default,
+            self.requestFlags2(),
+            self.tree_id,
+            self.user_id,
+        );
+        try appendCommandBody(
+            &request,
+            allocator,
+            words.items,
+            data.items,
+        );
+        try self.writeFrame(transport, request.items);
+
+        var reply = try self.readMessage(io, transport, allocator);
+        defer reply.deinit(allocator);
+        try self.validateReply(&reply, command_rename, false);
         if (reply.header.status != 0) return Error.CommandFailed;
         if (reply.words.len != 0 or reply.data.len != 0) {
             return Error.Protocol;
@@ -1021,6 +1115,20 @@ pub const Client = struct {
         if (self.config.trace) |writer| {
             writer.print("Function {s} of {s}\n", .{ name, path }) catch
                 return Error.Channel;
+        }
+    }
+
+    fn traceRenamePhase(
+        self: *Client,
+        name: []const u8,
+        names: RenameNames,
+    ) Error!void {
+        if (!self.config.verbose) return;
+        if (self.config.trace) |writer| {
+            writer.print(
+                "Function {s} of {s} to {s}\n",
+                .{ name, names.old_path, names.new_path },
+            ) catch return Error.Channel;
         }
     }
 
@@ -1963,7 +2071,7 @@ fn appendTestTransactionChunk(
     );
 }
 
-fn appendTestDirectoryResponse(
+fn appendTestNoPayloadResponse(
     stream: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
     process_id: u32,
@@ -2185,7 +2293,7 @@ fn runDirectoryOperationTest(operation: DirectoryTestOperation) !void {
         .create => command_create_directory,
         .delete => command_delete_directory,
     };
-    try appendTestDirectoryResponse(
+    try appendTestNoPayloadResponse(
         &responses,
         allocator,
         0x1234,
@@ -2241,6 +2349,87 @@ test "smb_dir_create" {
 
 test "smb_dir_delete" {
     try runDirectoryOperationTest(.delete);
+}
+
+test "smb_dir_rename" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var responses: std.ArrayList(u8) = .empty;
+    try appendTestNegotiateResponse(&responses, allocator, 0x1234);
+    try appendTestSessionResponse(&responses, allocator, 0x1234);
+    try appendTestTreeConnectResponse(&responses, allocator, 0x1234);
+    try appendTestNoPayloadResponse(
+        &responses,
+        allocator,
+        0x1234,
+        command_rename,
+    );
+    try appendTestDisconnectAndLogoff(&responses, allocator, 0x1234);
+
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = responses.items },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    const config = Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = Client.init(allocator, config, 0x1234);
+    try client.begin(io, &fake);
+    try client.renameDirectory(io, &fake, .{
+        .old_path = "old/dir",
+        .new_path = "new/dir2",
+    });
+    try client.end(io, &fake);
+
+    try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
+    const request = fake.sent.items[3];
+    try std.testing.expectEqual(@as(usize, 78), request.len);
+    try std.testing.expectEqual(command_rename, request[8]);
+    try std.testing.expectEqual(@as(u8, 1), request[36]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x36, 0 },
+        request[37..39],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 37, 0 },
+        request[39..41],
+    );
+    try std.testing.expectEqual(smb_buffer_format_unicode, request[41]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            'o', 0, 'l', 0, 'd', 0, '\\', 0,
+            'd', 0, 'i', 0, 'r', 0, 0,    0,
+        },
+        request[42..58],
+    );
+    try std.testing.expectEqual(smb_buffer_format_unicode, request[58]);
+    try std.testing.expectEqual(@as(u8, 0), request[59]);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            'n', 0, 'e', 0, 'w', 0, '\\', 0,
+            'd', 0, 'i', 0, 'r', 0, '2',  0,
+            0,   0,
+        },
+        request[60..78],
+    );
 }
 
 fn absoluteSlice(

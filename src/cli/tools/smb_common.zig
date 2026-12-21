@@ -98,6 +98,24 @@ pub const PathOperation = enum {
     delete_directory,
 };
 
+/// 同共享内双路径重命名工具参数。
+pub const RenameOptions = struct {
+    /// SMB 客户共用字段。
+    common: Options,
+    /// 原路径。
+    old_path: []const u8,
+    /// 新路径。
+    new_path: []const u8,
+};
+
+/// 双路径重命名工具解析结果。
+pub const RenameParseOutcome = union(enum) {
+    /// 请求帮助；值表示是否包含 Advanced。
+    help: bool,
+    /// 已验证工具参数。
+    options: RenameOptions,
+};
+
 /// 解析工具参数并把参数错误统一映射为 `Parse`。
 pub fn parseArguments(
     ctx: *RunCtx,
@@ -203,6 +221,31 @@ pub fn parsePathOptions(
             return .{ .options = .{
                 .common = try parseOptions(values, true, failure),
                 .dirname = values.getString('f').?,
+            } };
+        },
+    }
+}
+
+/// 解析 share 模式和 `--olddirname` / `--newdirname` 双路径参数。
+pub fn parseRenameOptions(
+    ctx: *RunCtx,
+    schema: *const nz_arg.ArgSchema,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) Error!RenameParseOutcome {
+    const outcome = try parseArguments(
+        ctx,
+        schema,
+        tool_arguments,
+        failure,
+    );
+    switch (outcome) {
+        .help => |help| return .{ .help = help.include_advanced },
+        .parsed => |*values| {
+            return .{ .options = .{
+                .common = try parseOptions(values, true, failure),
+                .old_path = values.getString('f').?,
+                .new_path = values.getString('F').?,
             } };
         },
     }
@@ -357,6 +400,55 @@ pub fn runPathOperationWithSession(
     return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
 }
 
+/// 运行真实 TCP 上的目录重命名工具。
+pub fn runDirectoryRename(
+    ctx: *RunCtx,
+    options: RenameOptions,
+    failure: ?*Fail,
+) Error![]u8 {
+    try ensureTransportSupported(options.common, failure);
+    var transport = try openClient(
+        ctx.io,
+        buildSockInfo(options.common),
+        failure,
+    );
+    defer transport.close();
+    var session = TcpSession{
+        .ctx = ctx,
+        .transport = &transport,
+    };
+    return runDirectoryRenameWithSession(
+        ctx,
+        options,
+        &session,
+        failure,
+    );
+}
+
+/// 在注入的 SMB 会话上运行目录重命名工具。
+pub fn runDirectoryRenameWithSession(
+    ctx: *RunCtx,
+    options: RenameOptions,
+    session: anytype,
+    failure: ?*Fail,
+) Error![]u8 {
+    const config = buildConfig(ctx, options.common, false);
+    session.begin(config) catch |session_error| {
+        return failSmb(session_error, failure, "SMB session");
+    };
+    session.renameDirectory(
+        options.old_path,
+        options.new_path,
+    ) catch |session_error| {
+        return failSmb(session_error, failure, "SMB directory rename");
+    };
+    session.end() catch |session_error| {
+        return failSmb(session_error, failure, "SMB disconnect");
+    };
+    try flushOutput(ctx, failure);
+    return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
+}
+
 /// 格式化 199/200 共用的单目录工具帮助。
 pub fn formatPathHelp(
     allocator: std.mem.Allocator,
@@ -494,6 +586,23 @@ pub const TcpSession = struct {
     ) smb.Error!void {
         const client = try self.activeClient();
         return client.deleteDirectory(self.ctx.io, self.transport, dirname);
+    }
+
+    /// 在当前共享树重命名目录。
+    pub fn renameDirectory(
+        self: *TcpSession,
+        old_path: []const u8,
+        new_path: []const u8,
+    ) smb.Error!void {
+        const client = try self.activeClient();
+        return client.renameDirectory(
+            self.ctx.io,
+            self.transport,
+            .{
+                .old_path = old_path,
+                .new_path = new_path,
+            },
+        );
     }
 
     /// 断开共享树并注销会话。
