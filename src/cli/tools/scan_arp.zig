@@ -454,7 +454,8 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     return buf.toOwned();
 }
 
-fn printReply(
+/// 输出 `{ip} : {eth}` 单行并刷新。
+pub fn printReply(
     ctx: *RunCtx,
     destination: Ipv4Address,
     ethernet: EthernetAddress,
