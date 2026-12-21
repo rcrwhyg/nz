@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 101 |
-| 已登记未实现 | 104 |
+| 已实现 | 102 |
+| 已登记未实现 | 103 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **101 / 186（54.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **102 / 186（54.8%）** |
 
 ## 按族
 
@@ -35,7 +35,7 @@
 | client-tcp-http-spider | 6 | 0 | 6 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
-| sniff | 5 | 4 | 1 | 0 |
+| sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 0 | 5 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
@@ -143,6 +143,7 @@
 | 70 | `scan-udp-eth` | Scan UDP (EthIp spoof) |
 | 71 | `scan-arp` | Scan ARP |
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
+| 110 | `eth-bridge` | Ethernet bridge limiting flow |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |
