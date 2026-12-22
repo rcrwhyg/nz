@@ -2,7 +2,7 @@
 
 - 模块：pkt / dns
 - 对照：`netwib-doc_html/` DNS 段 + `modules/dns/`；工具 102–105
-- 状态：partial（首期：DNS 头/查询编解码、安全压缩名称解码、A/NS/PTR/MX 固定应答、NOTIMP/ignore 与 array 展示；104/105 已接入，UDP/TCP 主动查询待接入工具 102/103）
+- 状态：partial（查询编解码、UDP/TCP query、TXT RDATA 与固定应答均已实现；103 入口待接）
 
 ## 能力
 
@@ -18,7 +18,8 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
 ## Zig 形状
 
 `DnsQuestion` + `encodeQuestion` / `decodeQuestion` / `DecodedPacket.decode` /
-`buildFixedAnswer`；`queryUdp` / `queryTcp` 待续。禁止 `netwib_*`。本闸不加运行时依赖。
+`buildFixedAnswer` + `queryUdp` / `queryTcp` / `decodeTxtRdata`。
+禁止 `netwib_*`。本闸不加运行时依赖。
 
 ## 非目标
 
@@ -29,7 +30,8 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
 ## 验收
 
 - [x] `dns_ptr_inaddrarpa_from_ip4`
-- [ ] `dns_query_matches_id_udp`
+- [x] `dns_query_matches_id_udp`
+- [x] `dns_query_matches_id_tcp`
 - [x] `dns_fixed_answer_a_uses_hostnameip`
 - [x] `dns_fixed_answer_ptr_uses_hostname`
 - [x] `dns_fixed_answer_mx_pref_10`
@@ -47,6 +49,9 @@ DNS 报文编解码与查询/固定应答，供 102–105 共用：
   控制。
 - `ptrNameFromIp` 对齐 `dns_inaddrarpa`：IPv4 生成 `in-addr.arpa.`，
   IPv6 生成历史 `ip6.int.`。
+- `queryUdp` / `queryTcp` 按 DNS ID 跳过不匹配应答；TCP 使用两字节长度
+  前缀，并在后续版本为 103 Bind version 提供 TXT 应答解码。
+- `decodeTxtRdata` 解码连续长度前缀字符段并拼接（工具 103 复用）。
 - 工具 104 以 `ignore_unimplemented=false` 接入固定应答，工具 105 以
   `true` 接入；两者共享同一编解码、展示与安全名称解码实现。
 
@@ -56,8 +61,8 @@ array 展示。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：`queryUdp` / `queryTcp` 与 DNS ID 匹配待
-工具 102/103 实现；真 UDP/TCP 53 在 CI 不测，仅假 IO 计入。
+库代码目标 ≥ 95%。缺口：工具 103 Bind version 入口尚未接线；真 UDP/TCP
+53 在 CI 不测，仅假 IO 计入。
 
 ## 依赖
 

@@ -183,6 +183,29 @@ pub fn tool11Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool11_specs, null) catch unreachable;
 }
 
+/// 工具 102 参数表（对照 `000102.c` / `spec/netwox/dns/102.md`）。
+const tool102_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 53)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('n', "name", "name to query"),
+    ArgSpec.optionalString('y', "type", "type (a, ptr, ns, etc.)", "a"),
+    adv(ArgSpec.optionalString('c', "class", "class (in, ch, etc.)", "in")),
+    adv(ArgSpec.optionalBool('u', "recurdesired", "recursion desired")),
+    ArgSpec.optionalBool('C', "tcp", "use TCP instead of UDP"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool102Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool102_specs, null) catch unreachable;
+}
+
 /// 工具 104 参数表（对照 `000104.c` / `spec/netwox/dns/104.md`）。
 const tool104_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2653,6 +2676,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         9 => tool9Schema(),
         10 => tool10Schema(),
         11 => tool11Schema(),
+        102 => tool102Schema(),
         104 => tool104Schema(),
         105 => tool105Schema(),
         12 => tool12Schema(),
@@ -2867,6 +2891,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and verify IP/UDP/TCP/ICMP checksums.",
             .example = "nz 11",
             .usage = "nz 11|-|sniff-csum [-d device] [-f filter] [advanced]",
+        },
+        102 => .{
+            .help = "Query a DNS server over UDP or TCP.",
+            .example = "nz 102 --dst-ip 192.0.2.1 --name www.example.com --type a",
+            .usage = "nz 102|-|dns-query [-d device] [-E eth] [-e eth] [-I ip] -i ip [-P port] [-p port] [-o mixed] [-O mixed] -n hostname [-y type] [-c class] [-u|+u] [-C|+C] [-T uint32]",
         },
         104 => .{
             .help = "Run a simple DNS server with fixed answers.",

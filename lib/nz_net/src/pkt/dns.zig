@@ -10,6 +10,7 @@ const std = @import("std");
 const err = @import("../err.zig");
 const dat = @import("../dat.zig");
 const ip = @import("../net/ip.zig");
+const sock = @import("../net/sock.zig");
 
 pub const Ipv4Address = ip.Ipv4Address;
 pub const Ipv6Address = ip.Ipv6Address;
@@ -479,6 +480,44 @@ pub fn validateDomainName(name: []const u8) err.Error!void {
     }
 }
 
+/// 按 `netwox_dnsrr_type_init_buf` 解析 RR 类型名；未知值对应数值 0。
+pub fn parseRecordType(text: []const u8) RecordType {
+    const pairs = [_]struct { []const u8, RecordType }{
+        .{ "a", .a },
+        .{ "ns", .ns },
+        .{ "cname", .cname },
+        .{ "soa", .soa },
+        .{ "wks", .wks },
+        .{ "ptr", .ptr },
+        .{ "hinfo", .hinfo },
+        .{ "mx", .mx },
+        .{ "txt", .txt },
+        .{ "rp", .rp },
+        .{ "aaaa", .aaaa },
+        .{ "loc", .loc },
+        .{ "srv", .srv },
+        .{ "a6", .a6 },
+        .{ "opt", .opt },
+        .{ "axfr", .axfr },
+        .{ "any", .any },
+        .{ "all", .any },
+    };
+    for (pairs) |pair| {
+        if (std.ascii.eqlIgnoreCase(text, pair[0])) return pair[1];
+    }
+    return .{ .other = 0 };
+}
+
+/// 按 `netwox_dnsrr_class_init_buf` 解析 RR 类名；未知值回落 IN。
+pub fn parseRecordClass(text: []const u8) RecordClass {
+    if (std.ascii.eqlIgnoreCase(text, "in")) return .in;
+    if (std.ascii.eqlIgnoreCase(text, "cs")) return .cs;
+    if (std.ascii.eqlIgnoreCase(text, "ch")) return .ch;
+    if (std.ascii.eqlIgnoreCase(text, "hs")) return .hs;
+    if (std.ascii.eqlIgnoreCase(text, "all")) return .all;
+    return .in;
+}
+
 /// 把 IPv4/IPv6 地址转为反向查询域名；IPv6 对照 netwox 使用 `ip6.int.`。
 pub fn ptrNameFromIp(allocator: std.mem.Allocator, address: IpAddress) err.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -509,6 +548,29 @@ pub fn ptrNameFromIp(allocator: std.mem.Allocator, address: IpAddress) err.Error
     return out.toOwnedSlice(allocator);
 }
 
+/// 解码 TXT RDATA 中连续的长度前缀字符段并拼接。
+pub fn decodeTxtRdata(
+    allocator: std.mem.Allocator,
+    rdata: []const u8,
+) err.Error![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    var cursor: usize = 0;
+    while (cursor < rdata.len) {
+        const length = rdata[cursor];
+        cursor += 1;
+        if (cursor + length > rdata.len) {
+            return err.Error.InvalidParameter;
+        }
+        output.appendSlice(
+            allocator,
+            rdata[cursor .. cursor + length],
+        ) catch return err.Error.OutOfMemory;
+        cursor += length;
+    }
+    return output.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
+}
+
 /// 编码单个 DNS 查询（头 + 一个问题）。
 pub fn encodeQuestion(
     allocator: std.mem.Allocator,
@@ -529,6 +591,94 @@ pub fn encodeQuestion(
     try appendU16(allocator, &out, question.record_type.asU16());
     try appendU16(allocator, &out, question.record_class.asU16());
     return out.toOwnedSlice(allocator);
+}
+
+/// 发送 UDP DNS question，跳过事务 ID 不匹配的应答并返回首个匹配报文。
+pub fn queryUdp(
+    allocator: std.mem.Allocator,
+    transport: anytype,
+    question: []const u8,
+    timeout_ms: u32,
+) err.Error![]u8 {
+    const question_header = try DnsHeader.decode(question);
+    transport.send(question) catch |send_error| return send_error;
+    var buffer: [65536]u8 = undefined;
+    while (true) {
+        const maybe_datagram = transport.receive(
+            &buffer,
+            timeout_ms,
+        ) catch |receive_error| return receive_error;
+        const datagram = maybe_datagram orelse return err.Error.DataEnded;
+        if (datagram.truncated) return err.Error.InvalidParameter;
+        if (datagram.data.len < header_wire_len) continue;
+        const answer_header = DnsHeader.decode(datagram.data) catch continue;
+        if (answer_header.id != question_header.id) continue;
+        return allocator.dupe(u8, datagram.data) catch err.Error.OutOfMemory;
+    }
+}
+
+/// 发送带两字节长度前缀的 TCP DNS question，按 ID 匹配应答。
+pub fn queryTcp(
+    allocator: std.mem.Allocator,
+    transport: anytype,
+    question: []const u8,
+    timeout_ms: u32,
+) err.Error![]u8 {
+    if (question.len > std.math.maxInt(u16)) {
+        return err.Error.InvalidParameter;
+    }
+    const question_header = try DnsHeader.decode(question);
+    const frame = allocator.alloc(u8, question.len + 2) catch
+        return err.Error.OutOfMemory;
+    defer allocator.free(frame);
+    std.mem.writeInt(
+        u16,
+        frame[0..2],
+        @intCast(question.len),
+        .big,
+    );
+    @memcpy(frame[2..], question);
+    transport.write(frame) catch |write_error| return write_error;
+
+    while (true) {
+        var prefix: [2]u8 = undefined;
+        try readExactTcp(transport, &prefix, timeout_ms);
+        const length = std.mem.readInt(u16, &prefix, .big);
+        if (length < header_wire_len) return err.Error.InvalidParameter;
+        const packet = allocator.alloc(u8, length) catch
+            return err.Error.OutOfMemory;
+        readExactTcp(transport, packet, timeout_ms) catch |read_error| {
+            allocator.free(packet);
+            return read_error;
+        };
+        const answer_header = DnsHeader.decode(packet) catch {
+            allocator.free(packet);
+            return err.Error.InvalidParameter;
+        };
+        if (answer_header.id == question_header.id) return packet;
+        allocator.free(packet);
+    }
+}
+
+fn readExactTcp(
+    transport: anytype,
+    buffer: []u8,
+    timeout_ms: u32,
+) err.Error!void {
+    var filled: usize = 0;
+    while (filled < buffer.len) {
+        const result = transport.read(
+            buffer[filled..],
+            timeout_ms,
+        ) catch |read_error| return read_error;
+        switch (result) {
+            .data => |bytes| {
+                if (bytes.len == 0) return err.Error.DataEnded;
+                filled += bytes.len;
+            },
+            .ended, .timeout => return err.Error.DataEnded,
+        }
+    }
 }
 
 /// 解码报文头与首个问题；应答报文、零问题或畸形名称返回错误。
@@ -1465,6 +1615,124 @@ test "dns_ptr_inaddrarpa_from_ip4" {
     defer allocator.free(ipv6_name);
     try std.testing.expect(std.mem.startsWith(u8, ipv6_name, "1.0.0.0."));
     try std.testing.expect(std.mem.endsWith(u8, ipv6_name, "ip6.int."));
+}
+
+test "dns_query_matches_id_udp" {
+    const allocator = std.testing.allocator;
+    const question = try encodeQuestion(allocator, .{
+        .header = DnsHeader.defaultQuestion(0x1234),
+        .name = "www.example.com",
+        .record_type = .a,
+        .record_class = .in,
+    });
+    defer allocator.free(question);
+    const fixed = try buildFixedAnswer(allocator, question, .{
+        .hostname = "www.example.com",
+        .hostname_ip = try IpAddress.parse("192.0.2.10"),
+        .authority_name_server = "ns.example.com",
+        .authority_name_server_ip = try IpAddress.parse("192.0.2.1"),
+        .ttl = 10,
+        .ignore_unimplemented = false,
+    });
+    const answer = switch (fixed) {
+        .answer => |packet| packet,
+        .ignored => unreachable,
+    };
+    defer allocator.free(answer);
+    const wrong = try allocator.dupe(u8, answer);
+    defer allocator.free(wrong);
+    std.mem.writeInt(u16, wrong[0..2], 0x9999, .big);
+    const responses = [_]sock.FakeResponse{
+        .{
+            .source = try IpAddress.parse("192.0.2.1"),
+            .source_port = 53,
+            .payload = wrong,
+        },
+        .{
+            .source = try IpAddress.parse("192.0.2.1"),
+            .source_port = 53,
+            .payload = answer,
+        },
+    };
+    var fake = sock.FakeUdpClient.init(allocator, &responses);
+    defer fake.deinit();
+
+    const response = try queryUdp(
+        allocator,
+        &fake,
+        question,
+        1000,
+    );
+    defer allocator.free(response);
+    try std.testing.expectEqualSlices(u8, answer, response);
+    try std.testing.expectEqualSlices(u8, question, fake.sent.items[0]);
+}
+
+test "dns_query_matches_id_tcp" {
+    const allocator = std.testing.allocator;
+    const question = try encodeQuestion(allocator, .{
+        .header = DnsHeader.defaultQuestion(0x2222),
+        .name = "www.example.com",
+        .record_type = .a,
+        .record_class = .in,
+    });
+    defer allocator.free(question);
+    const fixed = try buildFixedAnswer(allocator, question, .{
+        .hostname = "www.example.com",
+        .hostname_ip = try IpAddress.parse("192.0.2.10"),
+        .authority_name_server = "ns.example.com",
+        .authority_name_server_ip = try IpAddress.parse("192.0.2.1"),
+        .ttl = 10,
+        .ignore_unimplemented = false,
+    });
+    const answer = switch (fixed) {
+        .answer => |packet| packet,
+        .ignored => unreachable,
+    };
+    defer allocator.free(answer);
+    const wrong = try allocator.dupe(u8, answer);
+    defer allocator.free(wrong);
+    std.mem.writeInt(u16, wrong[0..2], 0x9999, .big);
+    var stream: std.ArrayList(u8) = .empty;
+    defer stream.deinit(allocator);
+    try appendFramed(&stream, allocator, wrong);
+    try appendFramed(&stream, allocator, answer);
+    const events = [_]sock.FakeTcpEvent{.{ .data = stream.items }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+
+    const response = try queryTcp(
+        allocator,
+        &fake,
+        question,
+        1000,
+    );
+    defer allocator.free(response);
+    try std.testing.expectEqualSlices(u8, answer, response);
+    try std.testing.expectEqual(
+        @as(u16, @intCast(question.len)),
+        std.mem.readInt(u16, fake.sent.items[0][0..2], .big),
+    );
+}
+
+fn appendFramed(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    packet: []const u8,
+) !void {
+    var prefix: [2]u8 = undefined;
+    std.mem.writeInt(u16, &prefix, @intCast(packet.len), .big);
+    try out.appendSlice(allocator, &prefix);
+    try out.appendSlice(allocator, packet);
+}
+
+test "dns_txt_rdata_decode" {
+    const text = try decodeTxtRdata(
+        std.testing.allocator,
+        "\x053.4.1\x051.2.3",
+    );
+    defer std.testing.allocator.free(text);
+    try std.testing.expectEqualStrings("3.4.11.2.3", text);
 }
 
 test "dns_fixed_answer_a_uses_hostnameip" {
