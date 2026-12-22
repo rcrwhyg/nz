@@ -7,7 +7,7 @@
 | 文件 | 号 | 建议名 | 状态 |
 |------|----|--------|------|
 | [107.md](107.md) | 107 | `nntp-post` | `implemented` |
-| [108.md](108.md) | 108 | `nntp-list` | `draft` |
+| [108.md](108.md) | 108 | `nntp-list` | `implemented` |
 | [109.md](109.md) | 109 | `nntp-get` | `draft` |
 | [172.md](172.md) | 172 | `nntp-range` | `draft` |
 | [173.md](173.md) | 173 | `nntp-over` | `draft` |

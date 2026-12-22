@@ -28,6 +28,8 @@ pub const Error = nntp.Error || error{
     NotImplemented,
     /// 本地正文或附件读取失败。
     FileIo,
+    /// 终端列表输出失败。
+    Output,
 };
 
 /// NNTP 客户连接参数。
@@ -208,6 +210,12 @@ pub fn failNntp(
 /// 构造工具成功返回的空文本。
 pub fn emptyResult(ctx: *RunCtx) Error![]u8 {
     return ctx.allocator.dupe(u8, "") catch error.OutOfMemory;
+}
+
+/// 记录 NNTP 列表输出失败并返回 `Output`。
+pub fn failOutput(failure: ?*Fail) Error {
+    setOperationFailure(failure, "NNTP output");
+    return error.Output;
 }
 
 fn mapOpenError(

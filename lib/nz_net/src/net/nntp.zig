@@ -47,6 +47,31 @@ pub const Reply = struct {
     }
 };
 
+/// 一条多行 NNTP 应答正文。
+pub const Lines = struct {
+    /// 按接收顺序保存的数据行；不含结束点 `"."`，每行已去除行结束符。
+    items: [][]u8,
+
+    /// 释放所有正文行及索引数组。
+    pub fn deinit(self: *Lines, allocator: std.mem.Allocator) void {
+        for (self.items) |line| allocator.free(line);
+        allocator.free(self.items);
+        self.items = &.{};
+    }
+};
+
+/// 标准 LIST 应答中的一行。
+pub const ListEntry = struct {
+    /// 新闻组名。
+    name: []const u8,
+    /// 该组最后一篇文章编号。
+    last_article: u32,
+    /// 该组第一篇文章编号。
+    first_article: u32,
+    /// 原版 `canpost` 字段（通常为 `y`/`m`/`n`）。
+    can_post: []const u8,
+};
+
 /// 基于任意 TCP 文本通道的 NNTP 客户端。
 pub fn Client(comptime Transport: type) type {
     return struct {
@@ -135,6 +160,22 @@ pub fn Client(comptime Transport: type) type {
             try self.writeDotStuffed(message);
             try self.writeAll(".\r\n");
             try self.expectReply(240, null);
+        }
+
+        /// 发送 LIST 并读取 215 之后的多行新闻组列表。
+        pub fn list(
+            self: *@This(),
+            user: []const u8,
+            password: []const u8,
+        ) Error!Lines {
+            try self.sendExpectWithAuth(
+                "LIST\r\n",
+                user,
+                password,
+                215,
+                null,
+            );
+            return self.readMultiline();
         }
 
         /// 发送 QUIT 并接受 205。
@@ -245,6 +286,40 @@ pub fn Client(comptime Transport: type) type {
                 return mapTransportError(write_error);
         }
 
+        fn readMultiline(self: *@This()) Error!Lines {
+            var lines: std.ArrayList([]u8) = .empty;
+            errdefer {
+                for (lines.items) |line| self.allocator.free(line);
+                lines.deinit(self.allocator);
+            }
+            while (true) {
+                const result = self.line_reader.readLine(
+                    self.io,
+                    self.config.timeout_ms,
+                ) catch |read_error| return mapTransportError(read_error);
+                const line = switch (result) {
+                    .line => |value| value,
+                    .ended => return error.Channel,
+                    .timeout => return error.Timeout,
+                };
+                if (std.mem.eql(u8, line, ".")) {
+                    return .{
+                        .items = lines.toOwnedSlice(
+                            self.allocator,
+                        ) catch return error.OutOfMemory,
+                    };
+                }
+                const owned = self.allocator.dupe(
+                    u8,
+                    line,
+                ) catch return error.OutOfMemory;
+                lines.append(self.allocator, owned) catch {
+                    self.allocator.free(owned);
+                    return error.OutOfMemory;
+                };
+            }
+        }
+
         fn expectReply(
             self: *@This(),
             expected: u16,
@@ -331,8 +406,36 @@ pub fn Client(comptime Transport: type) type {
     };
 }
 
+/// 按工具 108 的 `%{buf} %{uint32:08} %{uint32:08} %{buf}` 口径解析 LIST 行。
+///
+/// 返回切片借用 `line`；格式不匹配时返回 `null`，由调用方回退为原样输出。
+pub fn parseListEntry(line: []const u8) ?ListEntry {
+    var tokens = std.mem.tokenizeAny(u8, line, " \t");
+    const name = tokens.next() orelse return null;
+    const last_text = tokens.next() orelse return null;
+    const first_text = tokens.next() orelse return null;
+    const can_post = tokens.next() orelse return null;
+    const last_article = parseDecimalU32(last_text) orelse return null;
+    const first_article = parseDecimalU32(first_text) orelse return null;
+    return .{
+        .name = name,
+        .last_article = last_article,
+        .first_article = first_article,
+        .can_post = can_post,
+    };
+}
+
 fn containsLineBreak(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "\r\n") != null;
+}
+
+fn parseDecimalU32(text: []const u8) ?u32 {
+    const digits = if (text.len != 0 and text[0] == '+') text[1..] else text;
+    if (digits.len == 0) return null;
+    for (digits) |byte| {
+        if (!std.ascii.isDigit(byte)) return null;
+    }
+    return std.fmt.parseInt(u32, digits, 10) catch null;
 }
 
 fn mapTransportError(value: anyerror) Error {
@@ -402,4 +505,91 @@ test "nntp_post_dot_stuffs_and_auths" {
         wire.items,
         "body\r\n..dot\r\n",
     ) != null);
+}
+
+test "nntp_list_reads_multiline_and_auths" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{
+        .data = "200 ready\r\n" ++
+            "200 reader\r\n" ++
+            "480 auth required\r\n" ++
+            "381 password\r\n" ++
+            "281 ok\r\n" ++
+            "215 list follows\r\n" ++
+            "comp.test 10 1 y\r\n" ++
+            "\r\n" ++
+            "alt.test 3 2 n\r\n" ++
+            ".\r\n" ++
+            "205 bye\r\n",
+    }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    try client.banner();
+    try client.modeReader("alice", "secret");
+    var lines = try client.list("alice", "secret");
+    defer lines.deinit(allocator);
+    try client.quit();
+
+    try std.testing.expectEqual(@as(usize, 3), lines.items.len);
+    try std.testing.expectEqualStrings("comp.test 10 1 y", lines.items[0]);
+    try std.testing.expectEqualStrings("", lines.items[1]);
+    try std.testing.expectEqualStrings("alt.test 3 2 n", lines.items[2]);
+    try std.testing.expectEqual(@as(usize, 6), fake.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "AUTHINFO USER alice\r\n",
+        fake.sent.items[2],
+    );
+    try std.testing.expectEqualStrings(
+        "LIST\r\n",
+        fake.sent.items[4],
+    );
+}
+
+test "nntp_parse_list_entry_matches_netwox_format" {
+    const entry = parseListEntry("  comp.test\t10 1 y ignored").?;
+    try std.testing.expectEqualStrings("comp.test", entry.name);
+    try std.testing.expectEqual(@as(u32, 10), entry.last_article);
+    try std.testing.expectEqual(@as(u32, 1), entry.first_article);
+    try std.testing.expectEqualStrings("y", entry.can_post);
+    try std.testing.expect(parseListEntry("comp.test 10 1") == null);
+    try std.testing.expect(parseListEntry("comp.test x 1 y") == null);
+}
+
+test "nntp_list_empty_response" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{
+        .data = "200 ready\r\n" ++
+            "200 reader\r\n" ++
+            "215 list follows\r\n" ++
+            ".\r\n" ++
+            "205 bye\r\n",
+    }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    try client.banner();
+    try client.modeReader("", "");
+    var lines = try client.list("", "");
+    defer lines.deinit(allocator);
+    try client.quit();
+    try std.testing.expectEqual(@as(usize, 0), lines.items.len);
 }
