@@ -1624,6 +1624,26 @@ pub fn tool117Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool117_specs, null) catch unreachable;
 }
 
+/// 工具 118 参数表（对照 `000118.c` / `spec/netwox/http/118.md`）。
+const tool118_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri to download"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
+    ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
+    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    ArgSpec.optionalBool('b', "display-body", "display body to screen"),
+    ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+};
+
+pub fn tool118Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool118_specs, null) catch unreachable;
+}
+
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2495,6 +2515,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         115 => tool115Schema(),
         116 => tool116Schema(),
         117 => tool117Schema(),
+        118 => tool118Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -2985,6 +3006,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Recursively delete a remote FTP directory.",
             .example = "nz 117 --dst-ip 192.0.2.1 --remote-dir /tmp/stale",
             .usage = "nz 117|-|ftp-rm-dir -i ip -F remote-dir [-u login] [-a pass] [-V|+V] [-p port] [-T uint32] [advanced]",
+        },
+        118 => .{
+            .help = "Send an HTTP GET request.",
+            .example = "nz 118 --uri http://192.0.2.1/",
+            .usage = "nz 118|-|http-get -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-b|+b] [-B file] [-T ms]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",

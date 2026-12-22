@@ -2,7 +2,7 @@
 
 - 模块：net / http + url
 - 对照：`modules/http/`、`modules/url/`；工具 118–125、136、175、182
-- 状态：draft
+- 状态：partial（首期：HTTP/1.0 GET、代理、响应头与 body 读取）
 
 ## 能力
 
@@ -18,7 +18,21 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 
 ## Zig 形状
 
-`HttpClientCtx` + `request(method, uri, …)` + `UrlDownload` + `HttpServerCtx` + 静态多客户端 serve。禁止 `netwox_*`。
+`net.http.Config` + `Method` + `Client` + `PreparedRequest` +
+`ResponseInfo` + `dat.url.parseUri`；后续扩展 POST/PUT 请求体、
+`UrlDownload` 与 `HttpServer` 静态多客户端 serve。禁止 `netwox_*`。
+
+## 首期实现（2026-12-10）
+
+- `dat.url.parseUri` 输出 scheme、解码后的 user/password/host、端口、
+  path?query（去 fragment）及不含 userinfo 的完整 URL。
+- `http.Client.prepareRequest` 生成 HTTP/1.0 请求行、Host、可选
+  Authorization/Proxy-Authorization Basic 与仅非空才发送的 User-Agent；
+  直连只接受 `http://`，代理模式使用完整 URL。
+- `http.Client.execute` 读状态行与响应头，记录首个 Content-Length、
+  Location、Content-Type；可选输出原始状态行与头。
+- body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
+  先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
 
 - 不做 HTTPS/TLS（modern 闸）
@@ -27,16 +41,17 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 
 ## 验收
 
-- [ ] `http_get_fake_status_and_body`
-- [ ] `http_no_user_agent_when_unset`
-- [ ] `http_proxy_full_url_when_enabled`
-- [ ] `http_non_http_scheme_fails_direct`
+- [x] `http_get_fake_status_and_body`
+- [x] `http_no_user_agent_when_unset`
+- [x] `http_proxy_full_url_when_enabled`
+- [x] `http_non_http_scheme_fails_direct`
 - [ ] `url_download_size_prints_uint32`
 - [ ] `http_server_rootdir_default_dot`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 TCP 80/443 在 CI 不测。
+库代码目标 ≥ 95%。缺口：POST/PUT 请求体、URL 下载与静态 HTTP 服务
+端尚未实现；真 TCP 80 在 CI 不测，HTTPS 属 modern。
 
 ## 依赖
 

@@ -25,6 +25,34 @@ pub const SchemeInfo = struct {
     prefix_len: usize,
 };
 
+/// 规范化并拆分后的绝对 URI。
+pub const ParsedUri = struct {
+    /// scheme 分类。
+    scheme: Scheme,
+    /// 解码后的用户名；空串表示无。
+    user: []u8,
+    /// 解码后的密码；空串表示无。
+    password: []u8,
+    /// 解码后的主机名或 IP 文本（IPv6 不带方括号）。
+    host: []u8,
+    /// 实际端口（未显式给出时为 scheme 缺省端口）。
+    port: u16,
+    /// 编码后的 path?query，去掉 fragment。
+    path_query: []u8,
+    /// 不含 userinfo 的完整 URL，供 HTTP 代理请求行使用。
+    absolute_without_userinfo: []u8,
+
+    /// 释放各字段。
+    pub fn deinit(self: *ParsedUri, allocator: std.mem.Allocator) void {
+        allocator.free(self.user);
+        allocator.free(self.password);
+        allocator.free(self.host);
+        allocator.free(self.path_query);
+        allocator.free(self.absolute_without_userinfo);
+        self.* = undefined;
+    }
+};
+
 const PartType = enum {
     path,
     query,
@@ -40,9 +68,9 @@ const ParsedPqf = struct {
 };
 
 const ParsedAuthority = struct {
-    user: []const u8,
-    password: []const u8,
-    host: []const u8,
+    user: []u8,
+    password: []u8,
+    host: []u8,
     port: u16,
 };
 
@@ -182,6 +210,69 @@ pub fn resolve(
         try out.appendSlice(allocator, resolved_tail);
     }
     return out.toOwnedSlice(allocator);
+}
+
+/// 解析绝对 URI 为连接、Host 与请求行所需组件。
+pub fn parseUri(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error!ParsedUri {
+    const canonical = try canonicalize(allocator, input);
+    defer allocator.free(canonical);
+
+    const scheme = decodeScheme(canonical);
+    if (scheme.scheme == .none or scheme.scheme == .unknown) {
+        return err.Error.InvalidParameter;
+    }
+    const rest = canonical[scheme.prefix_len..];
+    const slash_index = std.mem.indexOfScalar(u8, rest, '/') orelse
+        return err.Error.InvalidParameter;
+    const authority = try parseAuthority(
+        allocator,
+        scheme.scheme,
+        rest[0..slash_index],
+    );
+    errdefer {
+        allocator.free(authority.user);
+        allocator.free(authority.password);
+        allocator.free(authority.host);
+    }
+
+    const tail = rest[slash_index..];
+    const fragment_index = std.mem.indexOfScalar(u8, tail, '#') orelse
+        tail.len;
+    const path_query = try allocator.dupe(u8, tail[0..fragment_index]);
+    errdefer allocator.free(path_query);
+
+    var absolute: std.ArrayList(u8) = .empty;
+    errdefer absolute.deinit(allocator);
+    try absolute.appendSlice(allocator, schemeText(scheme.scheme));
+    var scratch_state = std.heap.ArenaAllocator.init(allocator);
+    defer scratch_state.deinit();
+    try appendAuthority(
+        scratch_state.allocator(),
+        allocator,
+        &absolute,
+        scheme.scheme,
+        .{
+            .user = "",
+            .password = "",
+            .host = authority.host,
+            .port = authority.port,
+        },
+    );
+    try absolute.appendSlice(allocator, path_query);
+    const absolute_uri = try absolute.toOwnedSlice(allocator);
+
+    return .{
+        .scheme = scheme.scheme,
+        .user = authority.user,
+        .password = authority.password,
+        .host = authority.host,
+        .port = authority.port,
+        .path_query = path_query,
+        .absolute_without_userinfo = absolute_uri,
+    };
 }
 
 fn baseDirectory(path: []const u8) err.Error![]const u8 {
@@ -328,8 +419,12 @@ fn parseAuthority(
 ) err.Error!ParsedAuthority {
     if (raw.len == 0) return err.Error.InvalidParameter;
 
-    var user: []const u8 = "";
-    var password: []const u8 = "";
+    var user: []u8 = allocator.alloc(u8, 0) catch
+        return err.Error.OutOfMemory;
+    errdefer allocator.free(user);
+    var password: []u8 = allocator.alloc(u8, 0) catch
+        return err.Error.OutOfMemory;
+    errdefer allocator.free(password);
     var host_port = raw;
 
     if (std.mem.indexOfScalar(u8, raw, '@')) |at_index| {
@@ -338,10 +433,28 @@ fn parseAuthority(
         if (host_port.len == 0) return err.Error.InvalidParameter;
 
         if (std.mem.indexOfScalar(u8, userinfo, ':')) |colon_index| {
-            user = try percentDecode(allocator, userinfo[0..colon_index], false);
-            password = try percentDecode(allocator, userinfo[colon_index + 1 ..], false);
+            const decoded_user = try percentDecode(
+                allocator,
+                userinfo[0..colon_index],
+                false,
+            );
+            allocator.free(user);
+            user = decoded_user;
+            const decoded_password = try percentDecode(
+                allocator,
+                userinfo[colon_index + 1 ..],
+                false,
+            );
+            allocator.free(password);
+            password = decoded_password;
         } else {
-            user = try percentDecode(allocator, userinfo, false);
+            const decoded_user = try percentDecode(
+                allocator,
+                userinfo,
+                false,
+            );
+            allocator.free(user);
+            user = decoded_user;
         }
     }
 
@@ -642,7 +755,7 @@ fn parsePort(text: []const u8) err.Error!u16 {
     return @intCast(value);
 }
 
-fn defaultPort(scheme: Scheme) ?u16 {
+pub fn defaultPort(scheme: Scheme) ?u16 {
     return switch (scheme) {
         .http => 80,
         .https => 443,
@@ -651,7 +764,7 @@ fn defaultPort(scheme: Scheme) ?u16 {
     };
 }
 
-fn schemeText(scheme: Scheme) []const u8 {
+pub fn schemeText(scheme: Scheme) []const u8 {
     return switch (scheme) {
         .http => "http://",
         .https => "https://",
@@ -885,5 +998,34 @@ test "url_resolve_rejects_unsupported_or_invalid_inputs" {
     try std.testing.expectError(
         err.Error.InvalidParameter,
         resolve(std.testing.allocator, "http://host/R/", "", "http://x/%zz"),
+    );
+}
+
+test "url_parse_uri_components" {
+    const allocator = std.testing.allocator;
+    var parsed = try parseUri(
+        allocator,
+        "http://user:pa%73s@[2001:db8::1]:8080/a%20b?x=1#frag",
+    );
+    defer parsed.deinit(allocator);
+
+    try std.testing.expectEqual(Scheme.http, parsed.scheme);
+    try std.testing.expectEqualStrings("user", parsed.user);
+    try std.testing.expectEqualStrings("pass", parsed.password);
+    try std.testing.expectEqualStrings("2001:db8::1", parsed.host);
+    try std.testing.expectEqual(@as(u16, 8080), parsed.port);
+    try std.testing.expectEqualStrings("/a%20b?x=1", parsed.path_query);
+    try std.testing.expectEqualStrings(
+        "http://[2001:db8::1]:8080/a%20b?x=1",
+        parsed.absolute_without_userinfo,
+    );
+
+    var default_port = try parseUri(allocator, "http://example.test");
+    defer default_port.deinit(allocator);
+    try std.testing.expectEqual(@as(u16, 80), default_port.port);
+    try std.testing.expectEqualStrings("/", default_port.path_query);
+    try std.testing.expectEqualStrings(
+        "http://example.test/",
+        default_port.absolute_without_userinfo,
     );
 }

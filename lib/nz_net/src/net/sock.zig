@@ -405,6 +405,28 @@ pub fn TcpLineReader(comptime Reader: type) type {
             }
         }
 
+        /// 在行解析结束后继续读取原始字节，先交付行缓冲中已预读的剩余内容。
+        pub fn read(
+            self: *@This(),
+            buffer: []u8,
+            timeout_ms: ?u32,
+        ) err.Error!TcpReadResult {
+            if (buffer.len == 0) return err.Error.InvalidParameter;
+            const available = self.buffer.items[self.start..];
+            if (available.len != 0) {
+                const length = @min(buffer.len, available.len);
+                @memcpy(buffer[0..length], available[0..length]);
+                self.start += length;
+                if (self.start == self.buffer.items.len) {
+                    self.buffer.clearRetainingCapacity();
+                    self.start = 0;
+                }
+                return .{ .data = buffer[0..length] };
+            }
+            if (self.end_reached) return .ended;
+            return self.reader.read(buffer, timeout_ms);
+        }
+
         fn compact(self: *@This()) void {
             if (self.start == 0) return;
             const remaining = self.buffer.items[self.start..];
@@ -1714,4 +1736,20 @@ test "sock_tcp_line_reader_timeout_zero_expires_immediately" {
     defer ready_reader.deinit();
     try expectLine(try ready_reader.readLine(io, 60000), "one");
     try expectLine(try ready_reader.readLine(io, 0), "two");
+}
+
+test "sock_tcp_line_reader_raw_read_drains_buffered_body" {
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{ .data = "head\r\n\r\nbody" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var reader = TcpLineReader(*FakeTcpClient).init(allocator, &fake);
+    defer reader.deinit();
+
+    try expectLine(try reader.readLine(std.testing.io, 1000), "head");
+    try expectLine(try reader.readLine(std.testing.io, 1000), "");
+    var buffer: [16]u8 = undefined;
+    const body = try reader.read(&buffer, 1000);
+    try std.testing.expectEqualStrings("body", body.data);
+    try std.testing.expect((try reader.read(&buffer, 1000)) == .ended);
 }

@@ -47,7 +47,8 @@
 - 新增 `TcpLineReader(Reader)` 与 `LineReadResult`：在任意具备
   `read(buffer, ?u32)` 的 TCP 通道上提供文本行读取，识别 LF、CRLF 与裸
   CR，跨分片保留未消费数据并在 EOF 时交付非空尾行；每次 `readLine` 的
-  多个底层读取共享同一 deadline。
+  多个底层读取共享同一 deadline；`read` 可先排空行解析预读缓冲再续读
+  原始字节，用于 HTTP headers 后的 body 等混合场景。
 - 新增 `TcpServer`：基于 `std.Io.net.IpAddress.listen` 监听 IPv4/IPv6
   TCP，`accept` 返回带真实对端地址、本端地址与本地端口的 `TcpClient`，
   `localPort` 返回系统绑定端口，`close` 幂等；`FakeTcpServer` 按脚本交付
@@ -77,6 +78,7 @@
 - [x] `sock_tcp_line_reader_handles_lf_crlf_bare_cr_and_fragments`：跨分片文本行与三种行结束符
 - [x] `sock_tcp_line_reader_strips_trailing_cr_at_eof`：EOF 非空尾行清洗
 - [x] `sock_tcp_line_reader_timeout_zero_expires_immediately`：零超时立即到期与已缓冲完整行
+- [x] `sock_tcp_line_reader_raw_read_drains_buffered_body`：行解析后原始续读不丢预读字节
 - [x] `sock_tcp_server_rejects_virt_options_and_wrong_type`：监听首期未实现路径与错误类型显式失败
 - [x] `sock_tcp_server_loopback_accept_roundtrip`：真实回环监听、接受、对端/本地端口与双向收发
 - [x] `sock_tcp_server_accepted_local_address_on_wildcard_bind`：通配监听接受后保留实际本端 IP
