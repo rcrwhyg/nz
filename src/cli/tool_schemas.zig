@@ -1628,6 +1628,28 @@ pub fn tool94Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool94_specs, null) catch unreachable;
 }
 
+/// 工具 95 参数表（对照 `000095.c` / `spec/netwox/remadm/095.md`）。
+const tool95_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    ArgSpec.requiredU32('p', "dst-port", "destination port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('f', "file", "remote filename"),
+    ArgSpec.optionalString('F', "dst-file", "local file for output", null),
+    ArgSpec.optionalString('w', "password", "remadm password", "netwox"),
+    adv(ArgSpec.optionalBool('x', "cypher", "enable weak stream encryption")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 100)),
+};
+
+pub fn tool95Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool95_specs, null) catch unreachable;
+}
+
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3206,6 +3228,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         92 => tool92Schema(),
         93 => tool93Schema(),
         94 => tool94Schema(),
+        95 => tool95Schema(),
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
@@ -3743,6 +3766,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Execute a command on a remadm server and capture its output.",
             .example = "nz 94 --dst-ip 192.0.2.1 --dst-port 1234 --command \"/bin/sh -c ls\"",
             .usage = "nz 94|-|remadm-exec -i ip -p port -c command [-F outfile] [-w pass] [-x|+x] [-T sec]",
+        },
+        95 => .{
+            .help = "Download a file from a remadm server.",
+            .example = "nz 95 --dst-ip 192.0.2.1 --dst-port 1234 --file /tmp/remote.txt",
+            .usage = "nz 95|-|remadm-get -i ip -p port -f file [-F localfile] [-w pass] [-x|+x] [-T sec]",
         },
         97 => .{
             .help = "Send a message to a SYSLOG server over UDP.",

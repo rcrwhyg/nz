@@ -507,6 +507,17 @@ pub fn ClientSession(comptime Transport: type) type {
             };
         }
 
+        /// 下载远端文件并返回完整内容，调用方负责释放。
+        pub fn get(self: *@This(), remote_file: []const u8) Error![]u8 {
+            try self.wire.writeUint(command_get);
+            try self.wire.writeBuf(remote_file);
+            try ensureStatus(try self.wire.readUint());
+            const output = try self.wire.readIoBytes();
+            errdefer self.wire.allocator.free(output);
+            try ensureStatus(try self.wire.readUint());
+            return output;
+        }
+
         /// 发送 QUIT 并等待服务端确认。
         pub fn quit(self: *@This()) Error!void {
             try self.wire.writeUint(command_quit);

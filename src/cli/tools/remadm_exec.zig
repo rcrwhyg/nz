@@ -4,19 +4,15 @@
 //! 可选先启用弱 XOR 加密，再进行口令认证、执行命令、输出结果并发送 QUIT。
 
 const std = @import("std");
-const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
+const client_common = @import("remadm_client_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
-const IpAddress = nz_net.net.ip.IpAddress;
-const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
-const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
-const SockInfo = client_socket.SockInfo;
 const remadm = nz_net.net.remadm;
 
 /// 工具 94 失败。
@@ -34,20 +30,9 @@ pub const RemadmExecError = error{
 } || error{OutOfMemory};
 
 const Options = struct {
-    destination_ip: IpAddress,
-    destination_port: u16,
-    source_ip: ?IpAddress,
-    source_port: u16,
-    device: ?[]const u8,
-    source_ethernet: ?EthernetAddress,
-    destination_ethernet: ?EthernetAddress,
-    ip4_options: []const u8,
-    ip6_extensions: []const u8,
+    transport: client_common.TransportOptions,
     command: []const u8,
     dst_file: ?[]const u8,
-    password: []const u8,
-    cypher: bool,
-    timeout_sec: u32,
 };
 
 const ParseOutcome = union(enum) {
@@ -67,13 +52,9 @@ pub fn runRemadmExec(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
-            const info = buildSockInfo(options);
-            var client = client_socket.openTcpClient(
-                ctx.io,
-                info,
-            ) catch |open_error| return mapOpenError(
-                open_error,
+            var client = try client_common.openClient(
+                ctx,
+                options.transport,
                 failure,
             );
             defer client.close();
@@ -104,51 +85,14 @@ pub fn runRemadmExecWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
+            try client_common.ensureTransportSupported(
+                options.transport,
+                failure,
+            );
             try execute(ctx, options, client, random_source, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
     }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) RemadmExecError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
-    }
-}
-
-fn buildSockInfo(options: Options) SockInfo {
-    return .{
-        .socket_type = .tcp_client,
-        .init_mode = client_socket.clientInitMode(
-            options.device != null,
-            options.source_ethernet != null,
-            options.destination_ethernet != null,
-        ),
-        .local_ip = options.source_ip,
-        .local_port = options.source_port,
-        .remote_ip = options.destination_ip,
-        .remote_port = options.destination_port,
-        .device = options.device,
-        .source_ethernet = options.source_ethernet,
-        .destination_ethernet = options.destination_ethernet,
-        .ip4_options = options.ip4_options,
-        .ip6_extensions = options.ip6_extensions,
-    };
 }
 
 fn execute(
@@ -161,54 +105,27 @@ fn execute(
     var session = remadm.ClientSession(@TypeOf(client)).init(
         ctx.allocator,
         client,
-        options.timeout_sec,
+        options.transport.timeout_sec,
         random_source,
     );
     defer session.deinit();
-    if (options.cypher) {
-        session.cypher(options.password) catch |session_error|
-            return mapSessionError(session_error, failure);
+    if (options.transport.cypher) {
+        session.cypher(options.transport.password) catch |session_error|
+            return client_common.mapSessionError(session_error, failure);
     }
-    session.auth(options.password) catch |session_error|
-        return mapSessionError(session_error, failure);
+    session.auth(options.transport.password) catch |session_error|
+        return client_common.mapSessionError(session_error, failure);
     const outcome = session.exec(options.command) catch |session_error|
-        return mapSessionError(session_error, failure);
+        return client_common.mapSessionError(session_error, failure);
     defer ctx.allocator.free(outcome.output);
-    try writeOutput(ctx, options, outcome.output, failure);
+    try client_common.writeOutput(
+        ctx,
+        options.dst_file,
+        outcome.output,
+        failure,
+    );
     session.quit() catch |session_error|
-        return mapSessionError(session_error, failure);
-}
-
-fn writeOutput(
-    ctx: *RunCtx,
-    options: Options,
-    output: []const u8,
-    failure: ?*Fail,
-) RemadmExecError!void {
-    if (options.dst_file) |path| {
-        const file = std.Io.Dir.cwd().createFile(
-            ctx.io,
-            path,
-            .{ .truncate = true },
-        ) catch {
-            setOperationFailure(failure, "remadm output file");
-            return error.Output;
-        };
-        defer file.close(ctx.io);
-        file.writeStreamingAll(ctx.io, output) catch {
-            setOperationFailure(failure, "remadm output file");
-            return error.Output;
-        };
-        return;
-    }
-    ctx.stdout.writeAll(output) catch {
-        setOperationFailure(failure, "remadm output");
-        return error.Output;
-    };
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "remadm output");
-        return error.Output;
-    };
+        return client_common.mapSessionError(session_error, failure);
 }
 
 fn parseOptions(
@@ -231,199 +148,19 @@ fn parseOptions(
     switch (outcome) {
         .help => |help| return .{ .help = help.include_advanced },
         .parsed => |*values| {
-            const destination_text = values.getString('i').?;
-            const destination_ip = IpAddress.parse(destination_text) catch {
-                setInvalid(failure, "dst-ip", destination_text);
-                return error.Parse;
-            };
+            const transport = try client_common.parseTransportOptions(
+                values,
+                failure,
+            );
             return .{ .options = .{
-                .destination_ip = destination_ip,
-                .destination_port = try parseRequiredPortOption(
-                    values,
-                    'p',
-                    "dst-port",
-                    failure,
-                ),
-                .source_ip = try parseOptionalIp(
-                    values,
-                    'I',
-                    "src-ip",
-                    failure,
-                ),
-                .source_port = try parseOptionalPortOption(
-                    values,
-                    'P',
-                    "src-port",
-                    0,
-                    failure,
-                ),
-                .device = optionalNonEmpty(values.getString('d')),
-                .source_ethernet = try parseOptionalEthernet(
-                    values,
-                    'E',
-                    "src-eth",
-                    failure,
-                ),
-                .destination_ethernet = try parseOptionalEthernet(
-                    values,
-                    'e',
-                    "dst-eth",
-                    failure,
-                ),
-                .ip4_options = values.getString('o') orelse "",
-                .ip6_extensions = values.getString('O') orelse "",
+                .transport = transport,
                 .command = values.getString('c').?,
-                .dst_file = optionalNonEmpty(values.getString('F')),
-                .password = values.getString('w') orelse "netwox",
-                .cypher = values.getBool('x') orelse false,
-                .timeout_sec = values.getU32('T') orelse 100,
+                .dst_file = client_common.optionalNonEmpty(
+                    values.getString('F'),
+                ),
             } };
         },
     }
-}
-
-fn parseRequiredPortOption(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) RemadmExecError!u16 {
-    const raw = values.getU32(key).?;
-    if (raw == 0 or raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 1-65535");
-        return error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalPortOption(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    fallback_port: u16,
-    failure: ?*Fail,
-) RemadmExecError!u16 {
-    if (!values.isset(key)) return fallback_port;
-    const raw = values.getU32(key).?;
-    if (raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 0-65535");
-        return error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalIp(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) RemadmExecError!?IpAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return IpAddress.parse(text) catch {
-        setInvalid(failure, field, text);
-        return error.Parse;
-    };
-}
-
-fn parseOptionalEthernet(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) RemadmExecError!?EthernetAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return nz_net.net.ethernet.parseEthernetAddress(text) catch {
-        setInvalid(failure, field, text);
-        return error.Parse;
-    };
-}
-
-fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
-    const value = text orelse return null;
-    return if (value.len == 0) null else value;
-}
-
-fn mapOpenError(
-    open_error: nz_net.err.Error,
-    failure: ?*Fail,
-) RemadmExecError {
-    return switch (open_error) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.InvalidParameter => {
-            setInvalid(failure, "TCP endpoint", "invalid");
-            return error.Parse;
-        },
-        error.NotImplemented => {
-            setNotImplemented(failure, "remadm TCP client");
-            return error.NotImplemented;
-        },
-        else => {
-            setOperationFailure(failure, "remadm TCP client socket");
-            return error.Channel;
-        },
-    };
-}
-
-fn mapSessionError(
-    session_error: remadm.Error,
-    failure: ?*Fail,
-) RemadmExecError {
-    return switch (session_error) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.NotImplemented => {
-            setNotImplemented(failure, "remadm protocol");
-            return error.NotImplemented;
-        },
-        error.Channel => {
-            setOperationFailure(failure, "remadm channel");
-            return error.Channel;
-        },
-        error.Auth => {
-            setOperationFailure(failure, "remadm authentication");
-            return error.Protocol;
-        },
-        error.NotAllowed => {
-            setOperationFailure(failure, "remadm permission");
-            return error.Protocol;
-        },
-        error.Timeout => {
-            setOperationFailure(failure, "remadm timeout");
-            return error.Protocol;
-        },
-        error.Protocol => {
-            setOperationFailure(failure, "remadm protocol");
-            return error.Protocol;
-        },
-        error.ExecFailed => {
-            setOperationFailure(failure, "remadm command");
-            return error.Protocol;
-        },
-        error.FileFailed => {
-            setOperationFailure(failure, "remadm file");
-            return error.Protocol;
-        },
-    };
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
-    }
-}
-
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
-}
-
-fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
-    if (failure) |f| f.* = .{ .operation_failed = operation };
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
@@ -527,9 +264,15 @@ test "t094_password_default_netwox" {
     switch (parsed) {
         .help => return error.TestUnexpectedResult,
         .options => |options| {
-            try std.testing.expectEqualStrings("netwox", options.password);
-            try std.testing.expectEqual(@as(u32, 100), options.timeout_sec);
-            try std.testing.expect(!options.cypher);
+            try std.testing.expectEqualStrings(
+                "netwox",
+                options.transport.password,
+            );
+            try std.testing.expectEqual(
+                @as(u32, 100),
+                options.transport.timeout_sec,
+            );
+            try std.testing.expect(!options.transport.cypher);
         },
     }
 }
