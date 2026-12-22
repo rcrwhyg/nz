@@ -673,6 +673,10 @@ pub const snmp_inform = @import("snmp_inform.zig");
 pub const runSnmpInform = snmp_inform.runSnmpInform;
 pub const runSnmpInformWith = snmp_inform.runSnmpInformWith;
 pub const SnmpInformError = snmp_inform.SnmpInformError;
+pub const snmp_set = @import("snmp_set.zig");
+pub const runSnmpSet = snmp_set.runSnmpSet;
+pub const runSnmpSetWith = snmp_set.runSnmpSetWith;
+pub const SnmpSetError = snmp_set.SnmpSetError;
 pub const sntp_server = @import("sntp_server.zig");
 pub const runSntpServer = sntp_server.runSntpServer;
 pub const runSntpServerWith = sntp_server.runSntpServerWith;
@@ -859,4 +863,5 @@ test {
     _ = @import("snmp_trap.zig");
     _ = @import("snmp_trap2.zig");
     _ = @import("snmp_inform.zig");
+    _ = @import("snmp_set.zig");
 }

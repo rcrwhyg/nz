@@ -260,6 +260,9 @@ pub const GetResult = struct {
     }
 };
 
+/// SET 成功结果，展示语义与 GET 相同。
+pub const SetResult = GetResult;
+
 /// GETNEXT 单步结果。
 pub const NextResult = struct {
     allocator: std.mem.Allocator,
@@ -283,11 +286,12 @@ pub fn encodeGetRequest(
     oid: asn1.Oid,
     request_id: i64,
 ) Error![]u8 {
-    return encodeSingleVarbindRequest(
+    return encodeVarbindRequest(
         allocator,
         config,
         .get_request,
         oid,
+        .{ .tag = 0x05, .data = &.{} },
         request_id,
     );
 }
@@ -299,11 +303,30 @@ pub fn encodeGetNextRequest(
     oid: asn1.Oid,
     request_id: i64,
 ) Error![]u8 {
-    return encodeSingleVarbindRequest(
+    return encodeVarbindRequest(
         allocator,
         config,
         .get_next_request,
         oid,
+        .{ .tag = 0x05, .data = &.{} },
+        request_id,
+    );
+}
+
+/// 编码 v1/v2c SETREQUEST。
+pub fn encodeSetRequest(
+    allocator: std.mem.Allocator,
+    config: Config,
+    oid: asn1.Oid,
+    value: Value,
+    request_id: i64,
+) Error![]u8 {
+    return encodeVarbindRequest(
+        allocator,
+        config,
+        .set_request,
+        oid,
+        value,
         request_id,
     );
 }
@@ -456,14 +479,17 @@ fn encodeV2Notification(
     return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
-fn encodeSingleVarbindRequest(
+fn encodeVarbindRequest(
     allocator: std.mem.Allocator,
     config: Config,
     pdu_type: PduType,
     oid: asn1.Oid,
+    value: Value,
     request_id: i64,
 ) Error![]u8 {
-    if (pdu_type != .get_request and pdu_type != .get_next_request) {
+    if (pdu_type != .get_request and pdu_type != .get_next_request and
+        pdu_type != .set_request)
+    {
         return error.InvalidParameter;
     }
     if (config.version == .v3) return error.NotImplemented;
@@ -474,7 +500,7 @@ fn encodeSingleVarbindRequest(
         allocator,
         &varbind_list,
         oid,
-        .{ .tag = 0x05, .data = &.{} },
+        value,
     );
     var varlist: std.ArrayList(u8) = .empty;
     defer varlist.deinit(allocator);
@@ -814,8 +840,31 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送 GETREQUEST 并等待匹配 RESPONSE。
         pub fn get(self: *@This(), oid: asn1.Oid) Error!GetResult {
-            var message = try self.request(.get_request, oid);
+            var message = try self.request(
+                .get_request,
+                oid,
+                .{ .tag = 0x05, .data = &.{} },
+            );
             defer message.deinit();
+            return self.resultForOid(&message, oid);
+        }
+
+        /// 发送 SETREQUEST 并等待匹配 RESPONSE。
+        pub fn set(
+            self: *@This(),
+            oid: asn1.Oid,
+            value: Value,
+        ) Error!SetResult {
+            var message = try self.request(.set_request, oid, value);
+            defer message.deinit();
+            return self.resultForOid(&message, oid);
+        }
+
+        fn resultForOid(
+            self: *@This(),
+            message: *const DecodedMessage,
+            oid: asn1.Oid,
+        ) Error!GetResult {
             if (message.error_status != 0) return error.Protocol;
             if (message.varbinds.items.len != 1) return error.Protocol;
             const varbind = message.varbinds.items[0];
@@ -835,7 +884,11 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送一步 GETNEXTREQUEST；`null` 表示 walk 正常结束。
         pub fn getNext(self: *@This(), oid: asn1.Oid) Error!?NextResult {
-            var message = try self.request(.get_next_request, oid);
+            var message = try self.request(
+                .get_next_request,
+                oid,
+                .{ .tag = 0x05, .data = &.{} },
+            );
             defer message.deinit();
             if (message.error_status != 0) return null;
             if (message.varbinds.items.len != 1) return error.Protocol;
@@ -867,6 +920,7 @@ pub fn Session(comptime Transport: type) type {
             self: *@This(),
             pdu_type: PduType,
             oid: asn1.Oid,
+            value: Value,
         ) Error!DecodedMessage {
             if (self.config.version == .v3) return error.NotImplemented;
             const request_id = self.nextRequestId();
@@ -881,6 +935,13 @@ pub fn Session(comptime Transport: type) type {
                     self.allocator,
                     self.config,
                     oid,
+                    request_id,
+                ),
+                .set_request => try encodeSetRequest(
+                    self.allocator,
+                    self.config,
+                    oid,
+                    value,
                     request_id,
                 ),
                 else => return error.InvalidParameter,
@@ -1169,6 +1230,51 @@ test "snmp_get_prints_synth_value" {
     defer result.deinit();
     try std.testing.expectEqualStrings("'router'", result.value_text);
     try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+}
+
+test "snmp_set_prints_set_value" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.4.0");
+    defer oid.deinit();
+    const payload = try makeResponse(
+        allocator,
+        .v1,
+        "public",
+        0x7777,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x02, .data = &.{9} },
+    );
+    defer allocator.free(payload);
+    const responses = [_]FakeResponse{.{
+        .source = try ipAddress(allocator, "192.0.2.1"),
+        .source_port = 161,
+        .payload = payload,
+    }};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{ .request_id_seed = 0x7777 },
+    );
+
+    var result = try session.set(oid, .{ .tag = 0x02, .data = &.{1} });
+    defer result.deinit();
+    try std.testing.expectEqualStrings("9", result.value_text);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    var request = try decodeMessage(allocator, transport.sent.items[0]);
+    defer request.deinit();
+    try std.testing.expectEqual(PduType.set_request, request.pdu_type);
+    try std.testing.expectEqual(@as(usize, 1), request.varbinds.items.len);
+    try std.testing.expectEqual(@as(u8, 0x02), request.varbinds.items[0].value.tag);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{1},
+        request.varbinds.items[0].value.data,
+    );
 }
 
 test "snmp_walk_getnext_until_dataend" {

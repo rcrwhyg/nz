@@ -563,11 +563,15 @@
     `Session.inform`，复用三 varbind 布局并等待匹配 RESPONSE，只校验
     error-status 与第三 varbind OID；新增 `snmp-inform` CLI，完成等待响应、
     错误第三 OID 与错误状态回放验收；capability ledger 更新为 173/186。
+158. **工具 164 落地**：泛化单 varbind 请求编码器支持 SET 用户值，新增
+    `SetResult`/`encodeSetRequest`/`Session.set`；新增 `snmp-set` CLI，完成
+    SET 回显、坏应答与全部 12 种 `oidtype` 验收；SNMP 族 159–164 的工具页
+    全部完成，v3 USM 作为共用后续缺口保留；capability ledger 更新为 174/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、97、102–106、110–125、127–129、133–147、148–149、150–151、159–163、165–169、171、174–177、179–182、186–217、219–223；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、97、102–106、110–125、127–129、133–147、148–149、150–151、159–164、165–169、171、174–177、179–182、186–217、219–223；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

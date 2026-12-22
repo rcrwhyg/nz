@@ -2607,6 +2607,38 @@ pub fn tool163Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool162_specs, null) catch unreachable;
 }
 
+/// 工具 164 参数表（对照 `000164.c` / `spec/netwox/snmp/164.md`）。
+const tool164_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 161)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
+    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
+    adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
+    adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
+    adv(ArgSpec.optionalString('A', "authoritativeengineid", "SNMPv3 authoritative engine ID", null)),
+    adv(ArgSpec.optionalU32('B', "authoritativeengineboots", "SNMPv3 authoritative engine boots", 0)),
+    adv(ArgSpec.optionalU32('M', "authoritativeenginetime", "SNMPv3 authoritative engine time", 0)),
+    adv(ArgSpec.optionalString('C', "contextengineid", "SNMPv3 context engine ID", null)),
+    adv(ArgSpec.optionalString('N', "contextname", "SNMPv3 context name", null)),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
+    adv(ArgSpec.optionalBool('y', "display", "display packets")),
+    ArgSpec.requiredString('n', "name", "OID to set"),
+    ArgSpec.requiredString('t', "type", "varbind type (i,s,m,n,o,a,c,g,t,M,u,U)"),
+    ArgSpec.requiredString('V', "value", "new varbind value"),
+};
+
+pub fn tool164Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool164_specs, null) catch unreachable;
+}
+
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3059,6 +3091,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         161 => tool161Schema(),
         162 => tool162Schema(),
         163 => tool163Schema(),
+        164 => tool164Schema(),
         181 => tool181Schema(),
         182 => tool182Schema(),
         188 => tool188Schema(),
@@ -3849,6 +3882,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send a request and wait for an SNMP Inform response.",
             .example = "nz 163 --version 2 --dst-ip 192.0.2.1 --enterprise .1.3.6.1.4.1.9 --timestamp 200 --oidname .1.3.6.1.4.1.9.1.1 --oidtype s --oidvalue info",
             .usage = "nz 163|-|snmp-inform -i ip -r oid -z uint32 -n oid -t oidtype -V value [-p port] [advanced]",
+        },
+        164 => .{
+            .help = "Set one SNMP object and display the returned value.",
+            .example = "nz 164 --dst-ip 192.0.2.1 --name .1.3.6.1.2.1.1.4.0 --type s --value admin@lab",
+            .usage = "nz 164|-|snmp-set -i ip -n oid -t oidtype -V value [-p port] [advanced]",
         },
         181 => .{
             .help = "Act as an SNTP server using the local clock.",

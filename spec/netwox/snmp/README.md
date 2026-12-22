@@ -13,6 +13,6 @@ CI 假通道，不对公网。
 | [163.md](163.md) | 163 | `snmp-inform` |
 | [164.md](164.md) | 164 | `snmp-set` |
 
-状态：159–163（`snmp-get`、`snmp-walk`、`snmp-trap`、`snmp-trap2`、
-`snmp-inform`）为 `implemented`（v1/v2c GET/GETNEXT、v1 Trap、v2 Trap2
-与 Inform）；164 仍为 `draft`。SNMPv3 USM 是 SNMP 族的共用后续缺口。
+状态：159–164（`snmp-get`、`snmp-walk`、`snmp-trap`、`snmp-trap2`、
+`snmp-inform`、`snmp-set`）均为 `implemented`。SNMPv3 USM 与完整 array
+展示是 SNMP 族的共用后续缺口。
