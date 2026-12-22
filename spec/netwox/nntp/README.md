@@ -9,7 +9,7 @@
 | [107.md](107.md) | 107 | `nntp-post` | `implemented` |
 | [108.md](108.md) | 108 | `nntp-list` | `implemented` |
 | [109.md](109.md) | 109 | `nntp-get` | `implemented` |
-| [172.md](172.md) | 172 | `nntp-range` | `draft` |
+| [172.md](172.md) | 172 | `nntp-range` | `implemented` |
 | [173.md](173.md) | 173 | `nntp-over` | `draft` |
 
 CI 假通道，不对公网执行 NNTP 会话。

@@ -74,6 +74,14 @@ pub const ListEntry = struct {
     can_post: []const u8,
 };
 
+/// 新闻组当前文章编号范围。
+pub const ArticleRange = struct {
+    /// 第一篇文章编号（GROUP 211 的 low）。
+    first_article: u32,
+    /// 最后一篇文章编号（GROUP 211 的 high）。
+    last_article: u32,
+};
+
 /// 基于任意 TCP 文本通道的 NNTP 客户端。
 pub fn Client(comptime Transport: type) type {
     return struct {
@@ -134,15 +142,25 @@ pub fn Client(comptime Transport: type) type {
             user: []const u8,
             password: []const u8,
         ) Error!void {
+            var reply = try self.groupReply(newsgroup, user, password);
+            defer reply.deinit(self.allocator);
+        }
+
+        /// 发送 GROUP，返回 211 应答以读取文章数量、low、high 与组名。
+        pub fn groupReply(
+            self: *@This(),
+            newsgroup: []const u8,
+            user: []const u8,
+            password: []const u8,
+        ) Error!Reply {
             const command = try self.buildCommand("GROUP ", newsgroup);
             defer self.allocator.free(command);
-            try self.sendExpectWithAuth(
-                command,
-                user,
-                password,
-                211,
-                null,
-            );
+            var reply = try self.requestWithAuth(command, user, password);
+            if (reply.code != 211) {
+                reply.deinit(self.allocator);
+                return error.Protocol;
+            }
+            return reply;
         }
 
         /// 提交完整文章，执行 POST/340、点填充正文、结束点与 240。
@@ -473,8 +491,46 @@ pub fn parseListEntry(line: []const u8) ?ListEntry {
     };
 }
 
+/// 按工具 172 的 `%{*;uint32:08} %{uint32:08} %{uint32:08} ` 口径解析 GROUP。
+///
+/// GROUP 211 文本格式为 `<count> <low> <high> <group>`；返回 low/high。
+pub fn parseGroupRange(message: []const u8) ?ArticleRange {
+    var cursor: usize = 0;
+    _ = parseDecimalToken(message, &cursor) orelse return null;
+    if (!consumeWhitespace(message, &cursor)) return null;
+    const first_article = parseDecimalToken(message, &cursor) orelse return null;
+    if (!consumeWhitespace(message, &cursor)) return null;
+    const last_article = parseDecimalToken(message, &cursor) orelse return null;
+    if (!consumeWhitespace(message, &cursor)) return null;
+    return .{
+        .first_article = first_article,
+        .last_article = last_article,
+    };
+}
+
 fn containsLineBreak(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "\r\n") != null;
+}
+
+fn parseDecimalToken(text: []const u8, cursor: *usize) ?u32 {
+    const start = cursor.*;
+    while (cursor.* < text.len) {
+        const byte = text[cursor.*];
+        if (byte != '+' and !std.ascii.isDigit(byte)) break;
+        cursor.* += 1;
+    }
+    if (cursor.* == start) return null;
+    return parseDecimalU32(text[start..cursor.*]);
+}
+
+fn consumeWhitespace(text: []const u8, cursor: *usize) bool {
+    const start = cursor.*;
+    while (cursor.* < text.len) {
+        const byte = text[cursor.*];
+        if (byte != ' ' and byte != '\t') break;
+        cursor.* += 1;
+    }
+    return cursor.* != start;
 }
 
 fn parseDecimalU32(text: []const u8) ?u32 {
@@ -699,4 +755,46 @@ test "nntp_article_unstuffs_and_maps_not_found" {
     try std.testing.expectEqualStrings("ARTICLE 2\r\n", fake.sent.items[6]);
     try std.testing.expectEqualStrings("ARTICLE 3\r\n", fake.sent.items[7]);
     try std.testing.expectEqualStrings("QUIT\r\n", fake.sent.items[8]);
+}
+
+test "nntp_group_reply_returns_211_message" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{
+        .data = "200 ready\r\n" ++
+            "200 reader\r\n" ++
+            "211 0 5 42 comp.test\r\n" ++
+            "205 bye\r\n",
+    }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    try client.banner();
+    try client.modeReader("", "");
+    var reply = try client.groupReply("comp.test", "", "");
+    defer reply.deinit(allocator);
+    try client.quit();
+
+    try std.testing.expectEqual(@as(u16, 211), reply.code);
+    try std.testing.expectEqualStrings("0 5 42 comp.test", reply.message);
+}
+
+test "nntp_parse_group_range_matches_netwox_format" {
+    const range = parseGroupRange("0 5 42 comp.test").?;
+    try std.testing.expectEqual(@as(u32, 5), range.first_article);
+    try std.testing.expectEqual(@as(u32, 42), range.last_article);
+    try std.testing.expect(parseGroupRange("0 5 42") == null);
+    try std.testing.expect(parseGroupRange(" 0 5 42 comp.test") == null);
+    try std.testing.expect(parseGroupRange("0 x 42 comp.test") == null);
+    const trailing_whitespace = parseGroupRange("0 5 42 ").?;
+    try std.testing.expectEqual(@as(u32, 5), trailing_whitespace.first_article);
+    try std.testing.expectEqual(@as(u32, 42), trailing_whitespace.last_article);
 }
