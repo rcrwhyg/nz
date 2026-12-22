@@ -239,6 +239,13 @@ pub fn Client(comptime Transport: type) type {
             self.line_reader.deinit();
         }
 
+        /// 读 220 问候后仅发送 QUIT 并等待 221。
+        pub fn probe(self: *@This()) Error!void {
+            try self.expectReply(220, null);
+            try self.writeAll("QUIT\r\n");
+            try self.expectReply(221, null);
+        }
+
         /// 按 220→HELO→MAIL→RCPT→DATA→正文→QUIT 顺序投递一封邮件。
         pub fn send(
             self: *@This(),
@@ -703,6 +710,23 @@ test "smtp_rejects_malformed_reply" {
         error.Protocol,
         client.send("a@example.com", "b@example.org", "\r\n"),
     );
+}
+
+test "smtp_probe_quit_only_177" {
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{ .data = "220 ready\r\n221 bye\r\n" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+    try client.probe();
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    try std.testing.expectEqualStrings("QUIT\r\n", fake.sent.items[0]);
 }
 
 test "mailex_body_attachment_multipart" {

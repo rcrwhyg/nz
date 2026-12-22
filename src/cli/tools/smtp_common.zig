@@ -18,6 +18,8 @@ const SockInfo = client_socket.SockInfo;
 pub const default_port: u16 = smtp.default_port;
 /// 工具 106/223 缺省超时（毫秒）。
 pub const default_timeout_ms: u32 = smtp.default_timeout_ms;
+/// 工具 177 探测缺省超时（毫秒）。
+pub const probe_timeout_ms: u32 = 60_000;
 
 /// SMTP 工具族公共失败集合。
 pub const Error = smtp.Error || error{
@@ -46,6 +48,7 @@ pub const ConnectionOptions = struct {
 /// 从已解析参数提取 SMTP 连接配置。
 pub fn parseConnectionOptions(
     values: *const ParsedArgs,
+    fallback_timeout_ms: u32,
     failure: ?*Fail,
 ) Error!ConnectionOptions {
     const destination_text = values.getString('i').?;
@@ -85,7 +88,7 @@ pub fn parseConnectionOptions(
         ),
         .ip4_options = values.getString('o') orelse "",
         .ip6_extensions = values.getString('O') orelse "",
-        .timeout_ms = values.getU32('T') orelse default_timeout_ms,
+        .timeout_ms = values.getU32('T') orelse fallback_timeout_ms,
     };
 }
 

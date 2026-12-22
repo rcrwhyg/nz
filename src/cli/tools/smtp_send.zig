@@ -199,6 +199,7 @@ fn parseOptions(
             return .{ .options = .{
                 .connection = try smtp_common.parseConnectionOptions(
                     values,
+                    smtp_common.default_timeout_ms,
                     failure,
                 ),
                 .from = from,
