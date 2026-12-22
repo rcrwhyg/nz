@@ -621,6 +621,9 @@ pub const udp_relay = @import("udp_relay.zig");
 pub const runUdpRelay = udp_relay.runUdpRelay;
 pub const runUdpRelayWith = udp_relay.runUdpRelayWith;
 pub const UdpRelayError = udp_relay.UdpRelayError;
+pub const tcp_mulrelay = @import("tcp_mulrelay.zig");
+pub const runTcpMulRelay = tcp_mulrelay.runTcpMulRelay;
+pub const TcpMulRelayError = tcp_mulrelay.TcpMulRelayError;
 pub const dhcp_client = @import("dhcp_client.zig");
 pub const runDhcpClient = dhcp_client.runDhcpClient;
 pub const runDhcpClientWith = dhcp_client.runDhcpClientWith;
@@ -900,6 +903,7 @@ test {
     _ = @import("perf_udp_client.zig");
     _ = @import("tcp_relay.zig");
     _ = @import("udp_relay.zig");
+    _ = @import("tcp_mulrelay.zig");
     _ = @import("dhcp_client.zig");
     _ = @import("dhcp_inform.zig");
     _ = @import("http_get.zig");

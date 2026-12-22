@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 202 |
-| 已登记未实现 | 3 |
+| 已实现 | 203 |
+| 已登记未实现 | 2 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **202 / 205（98.5%）** |
+| **能力覆盖（已实现 / 已登记）** | **203 / 205（99.0%）** |
 
 ## 按族
 
@@ -39,7 +39,7 @@
 | netaudit-icmp | 6 | 0 | 0 | 6 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
-| server-tcp-generic | 5 | 4 | 1 | 0 |
+| server-tcp-generic | 5 | 5 | 0 | 0 |
 | remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
 | server-udp-generic | 4 | 4 | 0 | 0 |
@@ -243,6 +243,7 @@
 | 182 | `web-size` | Obtain size of a web file (http://... or ftp://...) |
 | 183 | `tcp-relay` | TCP relay |
 | 184 | `udp-relay` | UDP relay |
+| 185 | `tcp-mulrelay` | TCP multiclient relay |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
 | 188 | `syslog-server` | SYSLOG server |
