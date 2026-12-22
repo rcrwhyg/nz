@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 150 |
-| 已登记未实现 | 55 |
+| 已实现 | 151 |
+| 已登记未实现 | 54 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **150 / 186（80.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **151 / 186（81.2%）** |
 
 ## 按族
 
@@ -31,7 +31,7 @@
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
-| client-tcp-http | 7 | 4 | 3 | 0 |
+| client-tcp-http | 7 | 5 | 2 | 0 |
 | client-tcp-http-spider | 6 | 3 | 3 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
@@ -158,6 +158,7 @@
 | 119 | `http-head` | HTTP HEAD |
 | 120 | `http-post` | HTTP POST |
 | 121 | `http-put` | HTTP PUT |
+| 122 | `http-delete` | HTTP DELETE |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

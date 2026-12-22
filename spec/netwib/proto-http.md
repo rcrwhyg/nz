@@ -39,6 +39,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - `prepareRequestWithContentLength` 与 `executeWithFile` 支持文件请求体：
   PUT 按文件大小发精确 Content-Length，再以 8 KiB 块流式发送内容，
   不添加 Content-Type（工具 121）。
+- `Method.delete` 复用同一请求构造，无请求体；`execute` 的 body sink
+  为 null 时只读取状态行与响应头，不消费正文（工具 122）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
