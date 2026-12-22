@@ -14,6 +14,7 @@ const IpAddress = nz_net.net.ip.IpAddress;
 const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
 const http = nz_net.net.http;
+const hash = nz_net.dat.hash;
 
 /// HTTP 缺省代理端口。
 pub const default_proxy_port: u16 = http.default_proxy_port;
@@ -165,36 +166,11 @@ fn executeRealInternal(
     ) catch |prepare_error| return prepare_error;
     defer request.deinit(ctx.allocator);
 
-    var resolver = nz_net.net.SystemHostResolver{ .io = ctx.io };
-    const connect_ip = try resolveConnectIp(
+    var transport = try openRealTransport(
+        ctx,
         &request,
-        &resolver,
         failure,
     );
-    var transport = client_socket.openTcpClient(
-        ctx.io,
-        .{
-            .socket_type = .tcp_client,
-            .init_mode = .real_easy,
-            .remote_ip = connect_ip,
-            .remote_port = request.connect_port,
-            .address_family = addressFamily(connect_ip),
-        },
-    ) catch |open_error| switch (open_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidParameter => {
-            setOperationFailure(failure, "HTTP TCP endpoint");
-            return error.Channel;
-        },
-        error.NotImplemented => {
-            setOperationFailure(failure, "HTTP TCP client");
-            return error.Channel;
-        },
-        else => {
-            setOperationFailure(failure, "HTTP TCP connect");
-            return error.Channel;
-        },
-    };
     defer transport.close();
     try executeWithTransport(
         ctx,
@@ -206,6 +182,34 @@ fn executeRealInternal(
         body_output,
         failure,
     );
+}
+
+/// 打开真实 TCP 连接并流式计算响应 body 摘要。
+pub fn executeHashReal(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    alg: hash.HashAlg,
+    failure: ?*Fail,
+) Error!hash.Digest {
+    var client = buildClient(ctx, options);
+    var request = prepareRequest(
+        ctx,
+        &client,
+        options,
+        method,
+        null,
+        null,
+        failure,
+    ) catch |prepare_error| return prepare_error;
+    defer request.deinit(ctx.allocator);
+    var transport = try openRealTransport(ctx, &request, failure);
+    defer transport.close();
+    return client.executeHash(
+        &transport,
+        &request,
+        alg,
+    ) catch |request_error| failHttp(request_error, failure);
 }
 
 /// 注入 TCP 通道与解析器执行请求。
@@ -230,6 +234,35 @@ pub fn executeWithInjected(
         resolver,
         failure,
     );
+}
+
+/// 注入 TCP 通道并流式计算响应 body 摘要。
+pub fn executeHashInjected(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    alg: hash.HashAlg,
+    transport: anytype,
+    resolver: anytype,
+    failure: ?*Fail,
+) Error!hash.Digest {
+    var client = buildClient(ctx, options);
+    var request = try prepareRequest(
+        ctx,
+        &client,
+        options,
+        method,
+        null,
+        null,
+        failure,
+    );
+    defer request.deinit(ctx.allocator);
+    _ = try resolveConnectIp(&request, resolver, failure);
+    return client.executeHash(
+        transport,
+        &request,
+        alg,
+    ) catch |request_error| failHttp(request_error, failure);
 }
 
 /// 注入 TCP 通道并流式发送本地文件作为请求体。
@@ -317,6 +350,43 @@ fn prepareRequest(
         if (body) |value| value.bytes else null,
         if (body) |value| value.content_type else null,
     ) catch |prepare_error| failHttp(prepare_error, failure);
+}
+
+fn openRealTransport(
+    ctx: *RunCtx,
+    request: *const http.PreparedRequest,
+    failure: ?*Fail,
+) Error!client_socket.TcpClient {
+    var resolver = nz_net.net.SystemHostResolver{ .io = ctx.io };
+    const connect_ip = try resolveConnectIp(
+        request,
+        &resolver,
+        failure,
+    );
+    return client_socket.openTcpClient(
+        ctx.io,
+        .{
+            .socket_type = .tcp_client,
+            .init_mode = .real_easy,
+            .remote_ip = connect_ip,
+            .remote_port = request.connect_port,
+            .address_family = addressFamily(connect_ip),
+        },
+    ) catch |open_error| switch (open_error) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidParameter => {
+            setOperationFailure(failure, "HTTP TCP endpoint");
+            return error.Channel;
+        },
+        error.NotImplemented => {
+            setOperationFailure(failure, "HTTP TCP client");
+            return error.Channel;
+        },
+        else => {
+            setOperationFailure(failure, "HTTP TCP connect");
+            return error.Channel;
+        },
+    };
 }
 
 fn resolveConnectIp(

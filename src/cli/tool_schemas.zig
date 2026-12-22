@@ -1819,6 +1819,23 @@ pub fn tool174Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool174_specs, null) catch unreachable;
 }
 
+/// 工具 175 参数表（对照 `000175.c` / `spec/netwox/http/175.md`）。
+const tool175_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri to download"),
+    ArgSpec.requiredString('m', "md5", "expected MD5 digest"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+};
+
+pub fn tool175Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool175_specs, null) catch unreachable;
+}
+
 /// 工具 168 参数表（对照 `000168.c` / `spec/netwox/ftp/168.md`）。
 const tool168_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2716,6 +2733,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         212 => tool212Schema(),
         169 => tool169Schema(),
         174 => tool174Schema(),
+        175 => tool175Schema(),
         168 => tool168Schema(),
         165 => tool165Schema(),
         166 => tool166Schema(),
@@ -3396,6 +3414,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Download a remote FTP file and verify its MD5.",
             .example = "nz 174 --dst-ip 192.0.2.1 --remote-file /pub/file --md5 d41d8cd98f00b204e9800998ecf8427e",
             .usage = "nz 174|-|ftp-get-md5 -i ip -F remote -m md5 [-u login] [-a pass] [-V|+V] [-p port] [-T uint32] [advanced]",
+        },
+        175 => .{
+            .help = "Download an HTTP or FTP URL and verify its MD5 digest.",
+            .example = "nz 175 --uri http://192.0.2.1/file --md5 d41d8cd98f00b204e9800998ecf8427e",
+            .usage = "nz 175|-|web-get-md5 -u uri -m md5 [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-f|+f] [-T ms]",
         },
         168 => .{
             .help = "Serve an FTP root directory.",

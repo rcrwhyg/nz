@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const encode = @import("../dat/encode.zig");
+const hash = @import("../dat/hash.zig");
 const url = @import("../dat/url.zig");
 const ip = @import("ip.zig");
 const sock = @import("sock.zig");
@@ -364,6 +365,30 @@ pub const Client = struct {
             header_output,
             body_output,
         );
+    }
+
+    /// 发送请求并把响应 body 流式送入指定哈希算法。
+    pub fn executeHash(
+        self: *Client,
+        transport: anytype,
+        request: *const PreparedRequest,
+        alg: hash.HashAlg,
+    ) Error!hash.Digest {
+        transport.write(request.request_bytes) catch |write_error|
+            return mapTransportError(write_error);
+        var buffer: [4096]u8 = undefined;
+        var hashing = std.Io.Writer.Hashing(hash.Hasher).initHasher(
+            hash.Hasher.init(alg),
+            &buffer,
+        );
+        var response = try self.readResponse(
+            transport,
+            null,
+            &hashing.writer,
+        );
+        defer response.deinit(self.allocator);
+        hashing.writer.flush() catch return error.Output;
+        return hashing.hasher.final();
     }
 
     fn readResponse(
@@ -823,4 +848,31 @@ test "http_put_streams_file_body" {
     );
     try std.testing.expectEqualStrings("payload", fake.sent.items[1]);
     try std.testing.expectEqual(@as(u16, 200), response.status_code);
+}
+
+test "http_download_hash_streams_body" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{ .data = "HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello" }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client.init(allocator, std.testing.io, .{});
+    var request = try client.prepareRequest(
+        .get,
+        "http://example.test/file",
+    );
+    defer request.deinit(allocator);
+
+    const digest = try client.executeHash(&fake, &request, .md5);
+    const hex = try hash.hexDigest(allocator, &digest);
+    defer allocator.free(hex);
+    try std.testing.expectEqualStrings(
+        "5d41402abc4b2a76b9719d911017c592",
+        hex,
+    );
+    try std.testing.expectEqualStrings(
+        "GET /file HTTP/1.0\r\n" ++
+            "Host: example.test\r\n" ++
+            "\r\n",
+        fake.sent.items[0],
+    );
 }

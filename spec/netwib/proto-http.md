@@ -53,6 +53,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - `net.url_download.parseTarget` 识别 `http://`/`ftp://`，拆分解码后的
   userinfo、主机、端口与 path；HTTP 下载复用 `http.Client`，FTP 下载
   复用 `ftp.Session.getFile`（工具 136）。
+- `http.Client.executeHash` 通过 `std.Io.Writer.Hashing` 将响应 body
+  流式送入 MD5 等摘要算法，不落临时文件（工具 175）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -71,6 +73,7 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_post_sends_parameters`
 - [x] `http_put_streams_file_body`
 - [x] `url_download_parse_target`
+- [x] `http_download_hash_streams_body`
 - [ ] `url_download_size_prints_uint32`
 - [x] `http_server_rootdir_default_dot`
 

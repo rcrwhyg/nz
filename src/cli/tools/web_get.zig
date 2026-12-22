@@ -11,6 +11,7 @@ const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
 const http_common = @import("http_common.zig");
 const ftp_common = @import("ftp_common.zig");
+const download_common = @import("url_download_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -20,7 +21,7 @@ const ftp = nz_net.net.ftp;
 const url_download = nz_net.net.url_download;
 
 /// 工具 136 失败。
-pub const WebGetError = http_common.Error || ftp_common.Error;
+pub const WebGetError = http_common.Error || ftp_common.Error || download_common.Error;
 
 const Options = struct {
     common: http_common.Options,
@@ -45,7 +46,11 @@ pub fn runWebGet(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            var target = try parseTarget(ctx, options, failure);
+            var target = try download_common.parseTarget(
+                ctx,
+                options.common.uri,
+                failure,
+            );
             defer target.deinit(ctx.allocator);
             if (options.common.proxy_ip != null or target.scheme == .http) {
                 try http_common.executeReal(
@@ -58,12 +63,12 @@ pub fn runWebGet(
                 );
             } else {
                 var resolver = nz_net.net.SystemHostResolver{ .io = ctx.io };
-                const destination_ip = try resolveHost(
+                const destination_ip = try download_common.resolveHost(
                     &resolver,
                     target.host,
                     failure,
                 );
-                var control = try openControl(
+                var control = try download_common.openControl(
                     ctx,
                     destination_ip,
                     target.port,
@@ -100,10 +105,14 @@ pub fn runWebGetWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            var target = try parseTarget(ctx, options, failure);
+            var target = try download_common.parseTarget(
+                ctx,
+                options.common.uri,
+                failure,
+            );
             defer target.deinit(ctx.allocator);
             if (options.common.proxy_ip == null and target.scheme == .ftp) {
-                setUnsupported(failure, "FTP transport");
+                download_common.setUnsupported(failure, "FTP transport");
                 return WebGetError.NotImplemented;
             }
             try http_common.executeWithInjected(
@@ -136,13 +145,17 @@ pub fn runWebGetFtpWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            var target = try parseTarget(ctx, options, failure);
+            var target = try download_common.parseTarget(
+                ctx,
+                options.common.uri,
+                failure,
+            );
             defer target.deinit(ctx.allocator);
             if (target.scheme != .ftp or options.common.proxy_ip != null) {
-                setUnsupported(failure, "FTP URL");
+                download_common.setUnsupported(failure, "FTP URL");
                 return WebGetError.NotImplemented;
             }
-            const destination_ip = try resolveHost(
+            const destination_ip = try download_common.resolveHost(
                 resolver,
                 target.host,
                 failure,
@@ -228,7 +241,7 @@ fn executeFtp(
                 ctx.io,
                 "<HTML><BODY>Error : FTP url not found</BODY></HTML>\n",
             ) catch {
-                setOperationFailure(failure, "FTP local file write");
+                download_common.setOperationFailure(failure, "FTP local file write");
                 return error.FileIo;
             };
         },
@@ -241,88 +254,13 @@ fn executeFtp(
 
     if (options.common.display_status) {
         ctx.stdout.print("{d}\n", .{status_code}) catch {
-            setOperationFailure(failure, "status output");
+            download_common.setOperationFailure(failure, "status output");
             return error.Output;
         };
     }
     ctx.stdout.flush() catch {
-        setOperationFailure(failure, "status output");
+        download_common.setOperationFailure(failure, "status output");
         return error.Output;
-    };
-}
-
-fn parseTarget(
-    ctx: *RunCtx,
-    options: Options,
-    failure: ?*Fail,
-) WebGetError!url_download.Target {
-    return url_download.parseTarget(
-        ctx.allocator,
-        options.common.uri,
-    ) catch |target_error| switch (target_error) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.InvalidParameter => {
-            setInvalid(failure, "uri", options.common.uri);
-            return error.Parse;
-        },
-        error.NotImplemented => {
-            setUnsupported(failure, "URL scheme");
-            return error.NotImplemented;
-        },
-        else => {
-            setOperationFailure(failure, "URL parse");
-            return error.Channel;
-        },
-    };
-}
-
-fn resolveHost(
-    resolver: anytype,
-    host: []const u8,
-    failure: ?*Fail,
-) WebGetError!IpAddress {
-    return resolver.resolveFirstIp(host) catch |resolve_error| switch (resolve_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidParameter => {
-            setInvalid(failure, "uri host", host);
-            return error.Parse;
-        },
-        else => {
-            setOperationFailure(failure, "URL DNS resolve");
-            return error.Channel;
-        },
-    };
-}
-
-fn openControl(
-    ctx: *RunCtx,
-    destination_ip: IpAddress,
-    destination_port: u16,
-    failure: ?*Fail,
-) WebGetError!client_socket.TcpClient {
-    return client_socket.openTcpClient(
-        ctx.io,
-        .{
-            .socket_type = .tcp_client,
-            .init_mode = .real_easy,
-            .remote_ip = destination_ip,
-            .remote_port = destination_port,
-            .address_family = addressFamily(destination_ip),
-        },
-    ) catch |open_error| switch (open_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidParameter => {
-            setInvalid(failure, "FTP endpoint", "invalid");
-            return error.Parse;
-        },
-        error.NotImplemented => {
-            setUnsupported(failure, "TCP FTP client");
-            return error.NotImplemented;
-        },
-        else => {
-            setOperationFailure(failure, "FTP TCP connect");
-            return error.Channel;
-        },
     };
 }
 
@@ -378,32 +316,6 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     }
     try buf.print("\nExample: {s}", .{meta.example});
     return buf.toOwned();
-}
-
-fn addressFamily(address: IpAddress) client_socket.AddressFamily {
-    return switch (address) {
-        .v4 => .ip4,
-        .v6 => .ip6,
-    };
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
-    }
-}
-
-fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject } };
-}
-
-fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
-    if (failure) |f| f.* = .{ .operation_failed = operation };
 }
 
 const harness = @import("../test_harness.zig");

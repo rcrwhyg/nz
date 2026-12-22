@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 155 |
-| 已登记未实现 | 50 |
+| 已实现 | 156 |
+| 已登记未实现 | 49 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **155 / 186（83.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **156 / 186（83.9%）** |
 
 ## 按族
 
@@ -26,7 +26,7 @@
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 12 | 0 | 0 |
 | scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 9 | 2 | 0 |
+| client-tcp-ftp | 11 | 10 | 1 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
@@ -188,6 +188,7 @@
 | 168 | `ftp-server` | FTP server |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
+| 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |
 | 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |
