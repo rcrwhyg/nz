@@ -2763,6 +2763,25 @@ pub fn tool155Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool155_specs, null) catch unreachable;
 }
 
+/// 工具 156 参数表（对照 `000156.c` / `spec/netwox/transport/156.md`）。
+const tool156_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    ArgSpec.requiredU32('p', "dst-port", "destination port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalU32('s', "chunksize", "DATA chunk size", 500)),
+    adv(ArgSpec.optionalU32('u', "duration", "test duration in ms", 5000)),
+};
+
+pub fn tool156Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool156_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3491,6 +3510,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         153 => tool153Schema(),
         154 => tool154Schema(),
         155 => tool155Schema(),
+        156 => tool156Schema(),
         192 => tool192Schema(),
         193 => tool193Schema(),
         194 => tool194Schema(),
@@ -4176,6 +4196,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Run the TCP server side of the network performance measurement.",
             .example = "nz 155 --src-port 5001",
             .usage = "nz 155|-|perf-tcp-server [-d device] [-E eth] [-I ip] -P port [-o mixed] [-O mixed] [-t iptype] [advanced]",
+        },
+        156 => .{
+            .help = "Run the TCP client side of the network performance measurement.",
+            .example = "nz 156 --dst-ip 192.0.2.1 --dst-port 5001 --duration 100",
+            .usage = "nz 156|-|perf-tcp-client [-d device] [-E eth] [-e eth] [-I ip] -i ip [-P port] -p port [-o mixed] [-O mixed] [-s uint32] [-u uint32] [advanced]",
         },
         214 => .{
             .help = "Discover a graph of network topology using ICMP, TCP and UDP traceroutes.",

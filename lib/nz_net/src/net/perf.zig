@@ -87,6 +87,36 @@ pub const Error = error{
     Channel,
 };
 
+/// 性能客户端失败集合。
+pub const ClientError = Error || error{
+    /// 标准输出失败。
+    Output,
+};
+
+/// 时钟源；与真实 `netwib_time` 相同，全部使用实时钟。
+pub const TimeSource = struct {
+    context: ?*anyopaque = null,
+    now_ns: *const fn (?*anyopaque, std.Io) i96,
+
+    /// 读取当前 Unix 纳秒时间。
+    pub fn nowNs(self: TimeSource, io: std.Io) i96 {
+        return self.now_ns(self.context, io);
+    }
+
+    /// 使用系统实时钟。
+    pub fn real() TimeSource {
+        return .{ .now_ns = realNowNs };
+    }
+};
+
+/// 性能客户端配置。
+pub const ClientConfig = struct {
+    /// 请求服务端发送的 DATA 帧长度。
+    chunk_size: u32 = 500,
+    /// 请求测试时长（毫秒）；发送 HELLO 时额外加 200 ms。
+    duration_ms: u32 = 5000,
+};
+
 const hello_size: usize = 20;
 const data_header_size: usize = 24;
 const bye_size: usize = 12;
@@ -160,7 +190,12 @@ pub fn encode(
 
 /// 当前实时时间，截断到 `u32` 字段范围。
 pub fn timestampNow(io: std.Io) Timestamp {
-    const nanoseconds = std.Io.Timestamp.now(io, .real).nanoseconds;
+    return timestampFromNanoseconds(
+        std.Io.Timestamp.now(io, .real).nanoseconds,
+    );
+}
+
+fn timestampFromNanoseconds(nanoseconds: i96) Timestamp {
     if (nanoseconds <= 0) return .{};
     const seconds = @divFloor(nanoseconds, std.time.ns_per_s);
     if (seconds > std.math.maxInt(u32)) {
@@ -170,6 +205,10 @@ pub fn timestampNow(io: std.Io) Timestamp {
         .sec = @intCast(seconds),
         .nsec = @intCast(@mod(nanoseconds, std.time.ns_per_s)),
     };
+}
+
+fn realNowNs(_: ?*anyopaque, io: std.Io) i96 {
+    return std.Io.Timestamp.now(io, .real).nanoseconds;
 }
 
 const DecodeProgress = union(enum) {
@@ -425,6 +464,154 @@ pub fn serve(
             .timeout => return error.Timeout,
         }
     }
+}
+
+/// 运行 TCP 性能客户端，向 `output` 写周期统计和结束提示。
+pub fn runTcpClient(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    output: *std.Io.Writer,
+    config: ClientConfig,
+) ClientError!void {
+    return runTcpClientWithClock(
+        allocator,
+        io,
+        transport,
+        output,
+        config,
+        TimeSource.real(),
+    );
+}
+
+/// 使用注入时钟运行 TCP 性能客户端（测试/回放）。
+pub fn runTcpClientWithClock(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    output: *std.Io.Writer,
+    config: ClientConfig,
+    clock: TimeSource,
+) ClientError!void {
+    const start_ns = clock.nowNs(io);
+    var display_deadline = start_ns + std.time.ns_per_s;
+    const extra_ms: i96 = @as(i96, config.duration_ms) + 1000;
+    const end_deadline = start_ns + extra_ms * std.time.ns_per_ms;
+
+    const hello = try encode(allocator, .{ .hello = .{
+        .version = 1,
+        .duration_ms = config.duration_ms +% 200,
+        .data_size = config.chunk_size,
+    } });
+    defer allocator.free(hello);
+    try writeAll(transport, hello);
+
+    var reader = Reader(@TypeOf(transport)).init(allocator, io, transport);
+    defer reader.deinit();
+    var num_data_recv: u32 = 0;
+    var total_recv: u64 = 0;
+    var jitter_usec: i64 = 0;
+    var last_delay_usec: i64 = 0;
+    var num_data_sent: ?u32 = null;
+
+    receive_loop: while (true) {
+        const now_ns = clock.nowNs(io);
+        if (now_ns >= end_deadline) break :receive_loop;
+        const remaining_ns = end_deadline - now_ns;
+        const remaining_ms: u32 = @intCast(@min(
+            @divCeil(remaining_ns, @as(i96, std.time.ns_per_ms)),
+            @as(i96, std.math.maxInt(u32)),
+        ));
+        const event = try reader.next(remaining_ms);
+        switch (event) {
+            .timeout, .ended => break :receive_loop,
+            .message => |message| switch (message) {
+                .bye => |bye| {
+                    num_data_sent = bye.num_data_sent;
+                    const ack = try encode(allocator, .bye_ack);
+                    defer allocator.free(ack);
+                    try writeAll(transport, ack);
+                    break :receive_loop;
+                },
+                .data => |data| {
+                    const recv_ns = clock.nowNs(io);
+                    const recv_time = timestampFromNanoseconds(recv_ns);
+                    const delay_usec = diffUsec(data.send_time, recv_time);
+                    if (num_data_recv != 0) {
+                        const difference = if (delay_usec >= last_delay_usec)
+                            delay_usec - last_delay_usec
+                        else
+                            last_delay_usec - delay_usec;
+                        jitter_usec += @divTrunc(
+                            difference - jitter_usec,
+                            16,
+                        );
+                    }
+                    last_delay_usec = delay_usec;
+                    num_data_recv +%= 1;
+                    total_recv += data.total_size;
+
+                    const display_now = clock.nowNs(io);
+                    if (display_now >= display_deadline) {
+                        const elapsed_ms: u64 = @intCast(@divFloor(
+                            display_now - display_deadline,
+                            std.time.ns_per_ms,
+                        ));
+                        const msec = elapsed_ms + 1000;
+                        const bps64 = @divTrunc(total_recv * 1000, msec);
+                        const bps: u32 = @intCast(@min(
+                            bps64,
+                            @as(u64, std.math.maxInt(u32)),
+                        ));
+                        const kbit64 = (19 * @as(u64, bps)) / 2120;
+                        const kbit: u32 = @intCast(@min(
+                            kbit64,
+                            @as(u64, std.math.maxInt(u32)),
+                        ));
+                        const nonnegative_jitter: u64 = @intCast(
+                            @max(jitter_usec, 0),
+                        );
+                        const jitter: u32 = @intCast(@min(
+                            nonnegative_jitter,
+                            @as(u64, std.math.maxInt(u32)),
+                        ));
+                        output.print(
+                            "{d:>10} Bytes/sec [=~= {d:>7} kbit/sec]    " ++
+                                "jitter={d:>8} usec\n",
+                            .{ bps, kbit, jitter },
+                        ) catch return error.Output;
+                        output.flush() catch return error.Output;
+                        total_recv = 0;
+                        display_deadline = display_now + std.time.ns_per_s;
+                    }
+                },
+                else => {},
+            },
+        }
+    }
+
+    if (num_data_recv == 0) {
+        output.writeAll(
+            "No packet was received (did you setup the server side ?).\n",
+        ) catch return error.Output;
+    } else if (num_data_sent == null) {
+        output.writeAll(
+            "No packet received during last second: ",
+        ) catch return error.Output;
+        output.writeAll(
+            "connection was perhaps lost.\n",
+        ) catch return error.Output;
+    }
+    output.flush() catch return error.Output;
+}
+
+fn diffUsec(send: Timestamp, recv: Timestamp) i64 {
+    const send_ns = @as(i128, send.sec) * std.time.ns_per_s + send.nsec;
+    const recv_ns = @as(i128, recv.sec) * std.time.ns_per_s + recv.nsec;
+    return @intCast(@divTrunc(
+        recv_ns - send_ns,
+        std.time.ns_per_us,
+    ));
 }
 
 fn writeAll(transport: anytype, bytes: []const u8) Error!void {
