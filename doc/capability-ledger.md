@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 195 |
-| 已登记未实现 | 10 |
+| 已实现 | 196 |
+| 已登记未实现 | 9 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **195 / 205（95.1%）** |
+| **能力覆盖（已实现 / 已登记）** | **196 / 205（95.6%）** |
 
 ## 按族
 
@@ -43,7 +43,7 @@
 | remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
-| client-tcp-irc | 4 | 3 | 1 | 0 |
+| client-tcp-irc | 4 | 4 | 0 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
 | netaudit-tcp | 4 | 0 | 0 | 4 |
 | info-netw | 3 | 2 | 1 | 0 |
@@ -232,6 +232,7 @@
 | 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |
 | 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
 | 177 | `smtp-probe` | Check if a SMTP server is up |
+| 178 | `irc-probe` | Check if an IRC server is up |
 | 179 | `dhcp-inform` | DHCP client requesting an INFORM |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |

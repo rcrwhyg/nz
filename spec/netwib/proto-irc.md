@@ -1,8 +1,8 @@
 # 库能力 spec
 
 - 模块：net / irc
-- 对照：`modules/irc/irc.c`、`modules/irc/ircses.c`；工具 152–154
-- 状态：partial（工具 152–154 所需会话已实现；178 待续）
+- 对照：`modules/irc/irc.c`、`modules/irc/ircses.c`；工具 152–154、178
+- 状态：implemented（IRC 工具族所需会话均已实现）
 
 ## 能力
 
@@ -47,10 +47,12 @@ IRC 文本协议（缺省端口 6667）：
 - [x] CLI `t154_help_parses`
 - [x] CLI `t154_joins_and_listens`
 - [x] CLI `t154_defaults_parse`
+- [x] CLI `t178_help_parses`
+- [x] CLI `t178_probe_quit`
+- [x] CLI `t178_defaults_parse`
 
 ## 已知缺口
 
-- 178 所需的探测会话随对应工具扩展。
 - 不做 IRC over TLS/STARTTLS。
 - 真实 TCP 互操作不在 CI；本轮使用假通道回放。
 - 交互循环在每次 stdin 读取前轮询网络，未实现终端 Control-R 异步刷新。
