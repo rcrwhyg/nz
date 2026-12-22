@@ -518,6 +518,19 @@ pub fn ClientSession(comptime Transport: type) type {
             return output;
         }
 
+        /// 将本地文件内容上传到服务端指定路径。
+        pub fn put(
+            self: *@This(),
+            remote_file: []const u8,
+            contents: []const u8,
+        ) Error!void {
+            try self.wire.writeUint(command_put);
+            try self.wire.writeBuf(remote_file);
+            try ensureStatus(try self.wire.readUint());
+            try self.wire.writeIoBytes(contents);
+            try ensureStatus(try self.wire.readUint());
+        }
+
         /// 发送 QUIT 并等待服务端确认。
         pub fn quit(self: *@This()) Error!void {
             try self.wire.writeUint(command_quit);

@@ -4,18 +4,20 @@
 # 能力对账表
 
 对 nz 对 netwox 5.39.0 能力全集（AGENTS.md「能力口径」）的量化对账。
-状态三源：`IMPLEMENTED_TOOL_IDS`（已实现）、`DEFERRED_TOOL_IDS`（缓议，不列入进度）、
-其余登记项（已登记未实现）。族归属取 `TOOL_TREE_PLACEMENTS` 的顶层族。
+状态三源：`IMPLEMENTED_TOOL_IDS`（已实现）、`DEFERRED_TOOL_IDS`（缓议，未登记）、
+其余登记项（已登记未实现）。`TOOL_ENTRIES` 本身已不含 deferred。
+族归属取 `TOOL_TREE_PLACEMENTS` 的顶层族。
 
 ## 总账
 
 | 状态 | 数量 |
 |---|---:|
-| 登记全集（含工具 0） | 205 |
-| 已实现 | 186 |
-| 已登记未实现 | 19 |
-| deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **186 / 186（100.0%）** |
+| 原版全集（含工具 0） | 224 |
+| 已登记（不含 deferred） | 205 |
+| 已实现 | 187 |
+| 已登记未实现 | 18 |
+| deferred（缓议，未登记） | 19 |
+| **能力覆盖（已实现 / 已登记）** | **187 / 205（91.2%）** |
 
 ## 按族
 
@@ -34,27 +36,31 @@
 | client-tcp-http | 7 | 7 | 0 | 0 |
 | client-tcp-http-spider | 6 | 6 | 0 | 0 |
 | client-udp-snmp | 6 | 6 | 0 | 0 |
+| netaudit-icmp | 6 | 0 | 0 | 6 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 2 | 3 | 0 |
-| remadm | 5 | 3 | 2 | 0 |
+| remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
+| bruteforce | 4 | 0 | 0 | 4 |
+| netaudit-tcp | 4 | 0 | 0 | 4 |
 | info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 3 | 0 | 0 |
 | client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 1 | 1 | 0 |
 | client-udp-generic | 2 | 1 | 1 | 0 |
+| client-udp-syslog | 2 | 1 | 0 | 1 |
 | client-tcp-telnet | 2 | 2 | 0 | 0 |
 | client-udp-dns | 2 | 2 | 0 | 0 |
 | server-udp-dns | 2 | 2 | 0 | 0 |
 | client-udp-dhcp | 2 | 2 | 0 | 0 |
 | client-tcp-ident | 2 | 2 | 0 | 0 |
 | client-tcp-whois | 2 | 2 | 0 | 0 |
+| server-arp | 2 | 0 | 0 | 2 |
 | ? | 1 | 1 | 0 | 0 |
-| client-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-http | 1 | 1 | 0 | 0 |
 | server-udp-tftp | 1 | 1 | 0 | 0 |
 | server-tcp-ftp | 1 | 1 | 0 | 0 |
@@ -65,6 +71,8 @@
 | server-tcp-smtp | 1 | 1 | 0 | 0 |
 | server-tcp-ident | 1 | 1 | 0 | 0 |
 | server-tcp-smb | 1 | 1 | 0 | 0 |
+| netaudit-ip | 1 | 0 | 0 | 1 |
+| netaudit-eth | 1 | 0 | 0 | 1 |
 
 ## 已实现工具
 
@@ -152,6 +160,7 @@
 | 93 | `remadm-server` | TCP remote administration server |
 | 94 | `remadm-exec` | TCP remote administration client (exec) |
 | 95 | `remadm-get` | TCP remote administration client (get file) |
+| 96 | `remadm-put` | TCP remote administration client (put file) |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |

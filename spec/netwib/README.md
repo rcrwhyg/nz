@@ -31,7 +31,7 @@
 | [proto-snmp.md](proto-snmp.md) | SNMP GET/GETNEXT/SET/Trap/Trap2/Inform 与 ASN.1 BER（相位 10，**partial**） |
 | [proto-telnet.md](proto-telnet.md) | TELNET IAC、ECHO/SGA 字符/行模式协商（相位 10，**partial**） |
 | [proto-smb.md](proto-smb.md) | SMB/CIFS 客户端/服务端（相位 10） |
-| [proto-remadm.md](proto-remadm.md) | remadm TCP 服务端协议、认证与弱 XOR 流（相位 11，**partial**） |
+| [proto-remadm.md](proto-remadm.md) | remadm TCP 服务端/94–96 客户端协议、认证与弱 XOR 流（相位 11） |
 
 尚未写（后续相位）：shw、dat regexp/TLV。CLI 见 [../netwox/README.md](../netwox/README.md)。
 

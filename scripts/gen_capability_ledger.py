@@ -91,18 +91,24 @@ def main() -> None:
         "# 能力对账表",
         "",
         "对 nz 对 netwox 5.39.0 能力全集（AGENTS.md「能力口径」）的量化对账。",
-        "状态三源：`IMPLEMENTED_TOOL_IDS`（已实现）、`DEFERRED_TOOL_IDS`（缓议，不列入进度）、",
-        "其余登记项（已登记未实现）。族归属取 `TOOL_TREE_PLACEMENTS` 的顶层族。",
+        "状态三源：`IMPLEMENTED_TOOL_IDS`（已实现）、`DEFERRED_TOOL_IDS`（缓议，未登记）、",
+        "其余登记项（已登记未实现）。`TOOL_ENTRIES` 本身已不含 deferred。",
+        "族归属取 `TOOL_TREE_PLACEMENTS` 的顶层族。",
         "",
         "## 总账",
         "",
         "| 状态 | 数量 |",
         "|---|---:|",
-        f"| 登记全集（含工具 0） | {len(entries)} |",
+        f"| 原版全集（含工具 0） | {len(entries) + len(deferred)} |",
+        f"| 已登记（不含 deferred） | {len(entries)} |",
         f"| 已实现 | {len(implemented_ids)} |",
         f"| 已登记未实现 | {len(registered_pending)} |",
-        f"| deferred（缓议） | {len(deferred)} |",
-        f"| **能力覆盖（已实现 / 全集不含 deferred）** | **{len(implemented_ids)} / {len(entries) - len(deferred)}（{len(implemented_ids) * 100 / (len(entries) - len(deferred)):.1f}%）** |",
+        f"| deferred（缓议，未登记） | {len(deferred)} |",
+        (
+            "| **能力覆盖（已实现 / 已登记）** | "
+            f"**{len(implemented_ids)} / {len(entries)}"
+            f"（{len(implemented_ids) * 100 / len(entries):.1f}%）** |"
+        ),
         "",
         "## 按族",
         "",
@@ -111,16 +117,23 @@ def main() -> None:
     ]
 
     family_totals: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])  # total, impl, pend, def
+    registered_ids: set[int] = set()
     for entry in entries:
+        registered_ids.add(entry["id"])
         family = placements.get(entry["id"], ["?"])[0]
         row = family_totals[family]
         row[0] += 1
         if entry["id"] in implemented_ids:
             row[1] += 1
-        elif entry["id"] in deferred:
-            row[3] += 1
         else:
             row[2] += 1
+    for tool_id in deferred:
+        if tool_id in registered_ids:
+            continue
+        family = placements.get(tool_id, ["?"])[0]
+        row = family_totals[family]
+        row[0] += 1
+        row[3] += 1
     for family in sorted(family_totals, key=lambda f: -family_totals[f][0]):
         total, impl, pend, defr = family_totals[family]
         lines.append(f"| {family} | {total} | {impl} | {pend} | {defr} |")
