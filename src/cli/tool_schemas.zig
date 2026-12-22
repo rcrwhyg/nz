@@ -1557,6 +1557,11 @@ pub fn tool89Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool89_specs, null) catch unreachable;
 }
 
+/// 工具 90 参数表；与工具 89 相同，仅套接字类型和运行循环不同。
+pub fn tool90Schema() ArgSchema {
+    return tool89Schema();
+}
+
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3130,6 +3135,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         87 => tool87Schema(),
         88 => tool88Schema(),
         89 => tool89Schema(),
+        90 => tool90Schema(),
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
@@ -3642,6 +3648,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Listen for one TCP client and exchange keyboard and network data.",
             .example = "nz 89 --src-port 8080",
             .usage = "nz 89|-|tcp-server -P port [-k decode] [-n encode] [advanced]",
+        },
+        90 => .{
+            .help = "Listen for UDP datagrams and reply to the first sender.",
+            .example = "nz 90 --src-port 9999",
+            .usage = "nz 90|-|udp-server -P port [-k decode] [-n encode] [advanced]",
         },
         97 => .{
             .help = "Send a message to a SYSLOG server over UDP.",
