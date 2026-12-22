@@ -4,6 +4,7 @@ const nz_net = @import("nz_net");
 
 const client_socket = nz_net.net.sock;
 const ftp = nz_net.net.ftp;
+const ftp_server = nz_net.net.ftp_server;
 const IpAddress = nz_net.net.ip.IpAddress;
 const FakeTcpClient = client_socket.FakeTcpClient;
 
@@ -73,5 +74,90 @@ pub const FakeDataBackend = struct {
             .client = self.active_client orelse return error.Channel,
             .local_port = self.active_port,
         };
+    }
+};
+
+/// 假 FTP 服务端数据通道后端；按序交付被动连接或返回主动连接。
+pub const FakeFtpServerBackend = struct {
+    /// 与服务端会话兼容的数据连接类型。
+    pub const DataConnection = FakeTcpClient;
+
+    /// PASV/EPSV 返回的固定端口。
+    passive_port: u16 = 50_000,
+    /// 被动传输按序使用的数据连接。
+    passive_clients: []const *FakeTcpClient = &.{},
+    /// 下一个被动连接索引。
+    passive_index: usize = 0,
+    /// PORT/EPRT 主动连接成功时返回的数据连接。
+    active_client: ?*FakeTcpClient = null,
+    /// 强制 PORT/EPRT 连接失败。
+    active_connect_fails: bool = false,
+    /// 最近一次主动连接目标 IP。
+    active_remote_ip: ?IpAddress = null,
+    /// 最近一次主动连接目标端口。
+    active_remote_port: u16 = 0,
+    /// 最近一次被动监听使用的本地 IP。
+    passive_local_ip: ?IpAddress = null,
+    pending_passive: bool = false,
+    active_ready: bool = false,
+    current: ?*FakeTcpClient = null,
+
+    /// 模拟打开被动监听。
+    pub fn openPassive(
+        self: *FakeFtpServerBackend,
+        local_ip: ?IpAddress,
+    ) ftp_server.Error!u16 {
+        self.closeData();
+        self.passive_local_ip = local_ip;
+        self.pending_passive = true;
+        return self.passive_port;
+    }
+
+    /// 模拟接受被动数据连接。
+    pub fn acceptPassive(
+        self: *FakeFtpServerBackend,
+    ) ftp_server.Error!*FakeTcpClient {
+        if (!self.pending_passive or
+            self.passive_index >= self.passive_clients.len)
+        {
+            return error.Channel;
+        }
+        const client = self.passive_clients[self.passive_index];
+        self.passive_index += 1;
+        self.current = client;
+        self.pending_passive = false;
+        return client;
+    }
+
+    /// 模拟 PORT/EPRT 主动连接。
+    pub fn openActive(
+        self: *FakeFtpServerBackend,
+        remote_ip: IpAddress,
+        remote_port: u16,
+    ) ftp_server.Error!void {
+        self.closeData();
+        self.active_remote_ip = remote_ip;
+        self.active_remote_port = remote_port;
+        if (self.active_connect_fails) return error.Channel;
+        self.current = self.active_client orelse return error.Channel;
+        self.active_ready = true;
+    }
+
+    /// 返回已建立的主动连接。
+    pub fn activeData(
+        self: *FakeFtpServerBackend,
+    ) ftp_server.Error!*FakeTcpClient {
+        if (!self.active_ready) return error.Channel;
+        return self.current orelse error.Channel;
+    }
+
+    /// 关闭或解除当前数据连接。
+    pub fn closeData(self: *FakeFtpServerBackend) void {
+        if (self.current) |client| {
+            if (!client.closed) client.close();
+        }
+        self.current = null;
+        self.pending_passive = false;
+        self.active_ready = false;
     }
 };

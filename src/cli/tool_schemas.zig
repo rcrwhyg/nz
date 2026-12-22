@@ -1647,6 +1647,27 @@ pub fn tool174Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool174_specs, null) catch unreachable;
 }
 
+/// 工具 168 参数表（对照 `000168.c` / `spec/netwox/ftp/168.md`）。
+const tool168_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 21)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('l', "login", "login needed to access", null),
+    ArgSpec.optionalString('L', "password", "password needed to access", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    boolWithDefault('U', "allow-put", "allow put/write on server", true),
+};
+
+pub fn tool168Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool168_specs, null) catch unreachable;
+}
+
 /// 工具 150 参数表（对照 `000150.c` / `spec/netwox/diagnose/150.md`）。
 const tool150_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
@@ -2427,6 +2448,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         212 => tool212Schema(),
         169 => tool169Schema(),
         174 => tool174Schema(),
+        168 => tool168Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
         180 => tool180Schema(),
@@ -3057,6 +3079,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Download a remote FTP file and verify its MD5.",
             .example = "nz 174 --dst-ip 192.0.2.1 --remote-file /pub/file --md5 d41d8cd98f00b204e9800998ecf8427e",
             .usage = "nz 174|-|ftp-get-md5 -i ip -F remote -m md5 [-u login] [-a pass] [-V|+V] [-p port] [-T uint32] [advanced]",
+        },
+        168 => .{
+            .help = "Serve an FTP root directory.",
+            .example = "nz 168 --src-port 2121 --rootdir ./ftp-root",
+            .usage = "nz 168|-|ftp-server [-P port] [-r rootdir] [-l login] [-L password] [-c ips] [-U|+U] [-T uint32] [advanced]",
         },
         187 => .{
             .help = "Display date and time.",

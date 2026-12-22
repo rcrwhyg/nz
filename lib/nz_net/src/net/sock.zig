@@ -434,6 +434,7 @@ pub const TcpClient = struct {
     io: std.Io,
     stream: std.Io.net.Stream,
     info: SockInfo,
+    local_ip: ?IpAddress = null,
     local_port: u16,
     closed: bool = false,
 
@@ -460,6 +461,7 @@ pub const TcpClient = struct {
             .io = io,
             .stream = stream,
             .info = info,
+            .local_ip = fromStdAddress(stream.socket.address),
             .local_port = stream.socket.address.getPort(),
         };
     }
@@ -514,7 +516,7 @@ pub const TcpClient = struct {
     /// 系统绑定的本地 IP。
     pub fn localIp(self: *const TcpClient) ?IpAddress {
         if (self.closed) return null;
-        return fromStdAddress(self.stream.socket.address);
+        return self.local_ip;
     }
 
     /// 目标或已接受对端的 IP；缺少对端地址时为 null。
@@ -593,6 +595,8 @@ pub const TcpServer = struct {
                 .remote_ip = remote_ip,
                 .remote_port = remote_address.getPort(),
             },
+            .local_ip = self.info.local_ip orelse
+                acceptedSocketLocalAddress(stream.socket),
             .local_port = self.localPort(),
         };
     }
@@ -999,6 +1003,29 @@ fn fromStdAddress(address: std.Io.net.IpAddress) IpAddress {
         .ip4 => |value| .{ .v4 = Ipv4Address.fromBytes(value.bytes) },
         .ip6 => |value| .{ .v6 = Ipv6Address.fromBytes(value.bytes) },
     };
+}
+
+fn acceptedSocketLocalAddress(socket: std.Io.net.Socket) ?IpAddress {
+    if (builtin.target.os.tag == .windows) return null;
+    const posix = std.posix;
+    var storage: posix.sockaddr.storage = undefined;
+    var length: posix.socklen_t = @sizeOf(@TypeOf(storage));
+    const result = posix.system.getsockname(
+        socket.handle,
+        @ptrCast(&storage),
+        &length,
+    );
+    if (posix.errno(result) != .SUCCESS) return null;
+    if (storage.family == posix.AF.INET) {
+        const address: *const posix.sockaddr.in = @ptrCast(&storage);
+        const bytes: *const [4]u8 = @ptrCast(&address.addr);
+        return .{ .v4 = Ipv4Address.fromBytes(bytes.*) };
+    }
+    if (storage.family == posix.AF.INET6) {
+        const address: *const posix.sockaddr.in6 = @ptrCast(&storage);
+        return .{ .v6 = Ipv6Address.fromBytes(address.addr) };
+    }
+    return null;
 }
 
 fn sendFromSocket(
@@ -1457,6 +1484,7 @@ test "sock_tcp_server_loopback_accept_roundtrip" {
     defer accepted.close();
 
     try std.testing.expect(accepted.remoteIp().?.eql(loopback));
+    try std.testing.expect(accepted.localIp().?.eql(loopback));
     try std.testing.expectEqual(server_port, accepted.localPort());
     try std.testing.expect(client.localIp().?.eql(loopback));
     try client.write("ping");
@@ -1472,6 +1500,32 @@ test "sock_tcp_server_loopback_accept_roundtrip" {
         .data => |bytes| try std.testing.expectEqualStrings("pong", bytes),
         else => return error.TestUnexpectedResult,
     }
+}
+
+test "sock_tcp_server_accepted_local_address_on_wildcard_bind" {
+    if (builtin.target.os.tag == .windows) return;
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const loopback = try IpAddress.parse("127.0.0.1");
+
+    var server = try TcpServer.open(io, .{
+        .socket_type = .tcp_mulser,
+        .local_port = 0,
+        .address_family = .ip4,
+    });
+    defer server.close();
+    var client = try TcpClient.open(io, .{
+        .socket_type = .tcp_client,
+        .remote_ip = loopback,
+        .remote_port = server.localPort(),
+    });
+    defer client.close();
+    var accepted = try server.accept();
+    defer accepted.close();
+
+    try std.testing.expect(accepted.remoteIp().?.eql(loopback));
+    try std.testing.expect(accepted.localIp().?.eql(loopback));
 }
 
 test "sock_fake_tcp_records_query_and_streams_replies" {

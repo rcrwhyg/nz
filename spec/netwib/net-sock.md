@@ -46,8 +46,8 @@
   CR，跨分片保留未消费数据并在 EOF 时交付非空尾行；每次 `readLine` 的
   多个底层读取共享同一 deadline。
 - 新增 `TcpServer`：基于 `std.Io.net.IpAddress.listen` 监听 IPv4/IPv6
-  TCP，`accept` 返回带真实对端地址与本地端口的 `TcpClient`，`localPort`
-  返回系统绑定端口，`close` 幂等；`FakeTcpServer` 按脚本交付
+  TCP，`accept` 返回带真实对端地址、本端地址与本地端口的 `TcpClient`，
+  `localPort` 返回系统绑定端口，`close` 幂等；`FakeTcpServer` 按脚本交付
   `FakeTcpConnection` 并在脚本耗尽时返回 `DataEnded`。
 - 当前 VIRT、TCP 客户端本地绑定与 IPv4/IPv6 选项注入显式返回
   `NotImplemented` 或保持后续切片，不静默降级。TCP 多客户服务端首期按
@@ -76,6 +76,7 @@
 - [x] `sock_tcp_line_reader_timeout_zero_expires_immediately`：零超时立即到期与已缓冲完整行
 - [x] `sock_tcp_server_rejects_virt_options_and_wrong_type`：监听首期未实现路径与错误类型显式失败
 - [x] `sock_tcp_server_loopback_accept_roundtrip`：真实回环监听、接受、对端/本地端口与双向收发
+- [x] `sock_tcp_server_accepted_local_address_on_wildcard_bind`：通配监听接受后保留实际本端 IP
 - [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
 - [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT

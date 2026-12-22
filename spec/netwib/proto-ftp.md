@@ -2,7 +2,7 @@
 
 - 模块：net / ftp
 - 对照：`modules/ftp/`；工具 111–117、168、174
-- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR、DELE、递归 GET/PUT/RM、GET MD5）
+- 状态：implemented（客户端控制会话与主动/被动数据通道、LIST/递归 GET/PUT/RM、GET MD5；多客户 FTP 服务端）
 
 ## 能力
 
@@ -10,8 +10,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 1. **客户端**：TCP 连 `--dst-ip`:`--dst-port`（缺省 21）；登录 `--user`/`--pass` 缺省 `anonymous`/`user@`；`--passive` 缺省关。
 2. **操作**：LIST 目录（111）；RETR/STOR/DELE 单文件（112–114）；递归 get/put/rm 目录（115–117）。
-3. **MD5 get**（174）：下载到临时文件后比 `--md5`，不匹配 `BADVALUE`。
-4. **服务端**（168）：TCP mulser 21；`--timeout` **180000 ms**；`--allow-put` **C 默认开**；`--allowed-clients` 缺省 all；可选 rootdir + login/password。
+3. **MD5 get**（174）：RETR 数据流式计算 MD5 并比对 `--md5`，不匹配 `BadValue`。
+4. **服务端**（168）：TCP mulser 21；`--timeout` **180000 ms**；`--allow-put` **C 默认开**；`--allowed-clients` 缺省 all；可选 rootdir + login/password；支持认证、根目录约束及 RFC 959 常用命令。
 
 默认测试用**假 FTP 通道**，不对公网。
 
@@ -21,8 +21,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 `net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
 `readDirectoryEntries` + `receiveFileData` + `sendFileData` +
 `getDirectoryRecursive` + `putDirectoryRecursive` +
-`deleteDirectoryRecursive` + `getFileMd5` + `receiveFileMd5`；后续扩展
-`FtpServer` 多客户端 serve。
+`deleteDirectoryRecursive` + `getFileMd5` + `receiveFileMd5` +
+`net.ftp_server.Server` + `net.ftp_server.RealBackend`。
 
 ## 首期实现（2026-12-10）
 
@@ -52,6 +52,12 @@ FTP 控制连接 + 数据通道（主动/被动）：
   `Directory not deleted.` 并正常结束（工具 117）。
 - `Session.getFileMd5` 复用主动/被动 RETR 流程，`receiveFileMd5` 把
   数据通道原始字节流式送入 MD5 上下文，不落临时文件（工具 174）。
+- `ftp_server.Server` 提供多客户接受循环与逐连接会话，认证、虚拟根
+  目录隔离、主动/被动数据通道及 `USER/PASS/CWD/CDUP/PWD/TYPE`、
+  `STRU/MODE/PORT/EPRT/PASV/EPSV/RETR/STOR/LIST`、
+  `NLST/DELE/MKD/RMD/RNFR/RNTO/SIZE/NOOP/SYST/QUIT` 命令；
+  `allow_put` 与允许客户端过滤按 C 版
+  状态码处理（工具 168）。
 - `TcpClient.localIp` / `FakeTcpClient.local_ip` 提供控制连接本端地址，
   供主动模式创建数据监听通道。
 
@@ -72,13 +78,19 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - [x] `ftp_recursive_delete_fake_tree`
 - [x] `ftp_recursive_delete_top_level_failure_is_nonfatal`
 - [x] `ftp_get_md5_passive`
-- [ ] `ftp_server_allow_put_default_on`
+- [x] `ftp_server_allow_put_default_on`（工具层 `t168_allow_put_default_on`）
 - [x] `ftp_get_md5_mismatch_badvalue`（工具层 `t174_md5_mismatch`）
+- [x] `ftp_server_commands_and_auth`
+- [x] `ftp_server_allow_put_blocks_writes`
+- [x] `ftp_server_epsv_and_eprt`
+- [x] `ftp_server_port_command`
+- [x] `ftp_server_rejects_unlisted_client`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 PASV/PORT/EPSV/EPRT 与外部 FTP 服务器
-互操作不在 CI；当前仅假通道、临时目录协议解析和 socket 回环基础测试。
+库代码目标 ≥ 95%。缺口：真实 FTP 客户端/服务端外部互操作不在 CI；
+当前客户端与服务端分别使用假控制/数据通道及临时目录完成协议验收，
+`net.sock` 另有本机 socket 回环基础测试。
 
 ## 依赖
 

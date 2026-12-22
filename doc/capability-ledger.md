@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 141 |
-| 已登记未实现 | 64 |
+| 已实现 | 142 |
+| 已登记未实现 | 63 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **141 / 186（75.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **142 / 186（76.3%）** |
 
 ## 按族
 
@@ -57,7 +57,7 @@
 | client-udp-syslog | 1 | 1 | 0 | 0 |
 | server-tcp-http | 1 | 0 | 1 | 0 |
 | server-udp-tftp | 1 | 0 | 1 | 0 |
-| server-tcp-ftp | 1 | 0 | 1 | 0 |
+| server-tcp-ftp | 1 | 1 | 0 | 0 |
 | server-tcp-telnet | 1 | 0 | 1 | 0 |
 | client-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-ntp | 1 | 1 | 0 | 0 |
@@ -173,6 +173,7 @@
 | 149 | `ping-nsolic-eth` | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
+| 168 | `ftp-server` | FTP server |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
 | 180 | `sntp-client` | SNTP client obtaining time |
