@@ -1778,6 +1778,24 @@ pub fn tool125Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool125_specs, null) catch unreachable;
 }
 
+/// 工具 136 参数表（对照 `000136.c` / `spec/netwox/http/136.md`）。
+const tool136_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri to download"),
+    ArgSpec.requiredString('f', "dst-file", "file to write to"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('F', "ftp-passive", "use passive FTP"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
+};
+
+pub fn tool136Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool136_specs, null) catch unreachable;
+}
+
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2657,6 +2675,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         123 => tool123Schema(),
         124 => tool124Schema(),
         125 => tool125Schema(),
+        136 => tool136Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -3187,6 +3206,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Serve static files and directory listings over HTTP.",
             .example = "nz 125 --src-port 8080 --rootdir ./www",
             .usage = "nz 125|-|http-server [-d device] [-E eth] [-I ip] [-P port] [-r rootdir] [-l login] [-L password] [-T ms] [-c ips] [advanced]",
+        },
+        136 => .{
+            .help = "Download an HTTP or FTP URL to a local file.",
+            .example = "nz 136 --uri http://192.0.2.1/file --dst-file out.bin",
+            .usage = "nz 136|-|web-get -u uri -f file [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-F|+F] [-T ms] [-s|+s]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",

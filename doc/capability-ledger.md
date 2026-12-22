@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 154 |
-| 已登记未实现 | 51 |
+| 已实现 | 155 |
+| 已登记未实现 | 50 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **154 / 186（82.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **155 / 186（83.3%）** |
 
 ## 按族
 
@@ -26,7 +26,7 @@
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 12 | 0 | 0 |
 | scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 8 | 3 | 0 |
+| client-tcp-ftp | 11 | 9 | 2 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
@@ -168,6 +168,7 @@
 | 133 | `url-convert` | Convert an url/uri |
 | 134 | `html-urls` | Obtain urls/uris in a HTML file |
 | 135 | `html-abs` | Convert urls/uris in a HTML file to absolute urls |
+| 136 | `web-get` | Web download (http://... or ftp://...) |
 | 137 | `spider-conf-sample` | Create a sample configuration file for tool 138 |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
 | 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |

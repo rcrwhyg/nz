@@ -340,6 +340,50 @@ pub fn Session(comptime Transport: type) type {
             if (reply.code != 250) return error.Protocol;
         }
 
+        /// 通过 RETR 下载远端文件到已打开的本地文件。
+        ///
+        /// 按配置选择被动/主动数据通道，数据结束后校验 226。
+        pub fn getFile(
+            self: *@This(),
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            remote_file: []const u8,
+            local_file: std.Io.File,
+        ) Error!u64 {
+            if (self.config.passive) {
+                const endpoint = try self.enterPassive();
+                const data = try data_backend.connectPassive(endpoint);
+                defer data.close();
+                try self.startRetr(remote_file);
+                const written = try receiveFileData(
+                    self.io,
+                    data,
+                    local_file,
+                    self.config.timeout_ms,
+                );
+                data.close();
+                try self.finishData();
+                return written;
+            }
+
+            const active_ip = local_ip orelse return error.InvalidParameter;
+            var listener = try data_backend.openActive(active_ip);
+            defer listener.close();
+            try self.enterActive(active_ip, listener.localPort());
+            try self.startRetr(remote_file);
+            const data = try listener.accept();
+            defer data.close();
+            const written = try receiveFileData(
+                self.io,
+                data,
+                local_file,
+                self.config.timeout_ms,
+            );
+            data.close();
+            try self.finishData();
+            return written;
+        }
+
         /// 通过 RETR 下载远端文件并返回 MD5 摘要。
         ///
         /// 数据直接流式送入哈希上下文，不创建本地临时文件。

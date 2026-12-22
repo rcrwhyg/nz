@@ -21,7 +21,7 @@ FTP 控制连接 + 数据通道（主动/被动）：
 `net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
 `readDirectoryEntries` + `receiveFileData` + `sendFileData` +
 `getDirectoryRecursive` + `putDirectoryRecursive` +
-`deleteDirectoryRecursive` + `getFileMd5` + `receiveFileMd5` +
+`deleteDirectoryRecursive` + `getFile` + `getFileMd5` + `receiveFileMd5` +
 `net.ftp_server.Server` + `net.ftp_server.RealBackend`。
 
 ## 首期实现（2026-12-10）
@@ -52,6 +52,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
   `Directory not deleted.` 并正常结束（工具 117）。
 - `Session.getFileMd5` 复用主动/被动 RETR 流程，`receiveFileMd5` 把
   数据通道原始字节流式送入 MD5 上下文，不落临时文件（工具 174）。
+- `Session.getFile` 复用主动/被动 RETR 流程，把数据通道原始字节流
+  写入已打开本地文件并校验 226（供 URL 下载复用）。
 - `ftp_server.Server` 提供多客户接受循环与逐连接会话，认证、虚拟根
   目录隔离、主动/被动数据通道及 `USER/PASS/CWD/CDUP/PWD/TYPE`、
   `STRU/MODE/PORT/EPRT/PASV/EPSV/RETR/STOR/LIST`、

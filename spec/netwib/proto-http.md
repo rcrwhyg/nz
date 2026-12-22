@@ -19,8 +19,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 ## Zig 形状
 
 `net.http.Config` + `Method` + `Client` + `PreparedRequest` +
-`ResponseInfo` + `dat.url.parseUri`；后续扩展 POST/PUT 请求体、
-`UrlDownload` 与 `HttpServer` 静态多客户端 serve。禁止 `netwox_*`。
+`ResponseInfo` + `dat.url.parseUri` + `net.url_download.Target` +
+`net.http_server.Server`。禁止 `netwox_*`。
 
 ## 首期实现（2026-12-10）
 
@@ -50,6 +50,9 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - `net.http_server.Server` 实现 GET-only 静态多客户服务：rootdir 路径
   隔离、常规文件、目录列表/尾斜杠 301、最终符号链接说明页、可选 Basic
   认证、客户端 IP 过滤与超时（工具 125）。
+- `net.url_download.parseTarget` 识别 `http://`/`ftp://`，拆分解码后的
+  userinfo、主机、端口与 path；HTTP 下载复用 `http.Client`，FTP 下载
+  复用 `ftp.Session.getFile`（工具 136）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -67,13 +70,14 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_head_no_body_io`
 - [x] `http_post_sends_parameters`
 - [x] `http_put_streams_file_body`
+- [x] `url_download_parse_target`
 - [ ] `url_download_size_prints_uint32`
 - [x] `http_server_rootdir_default_dot`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：URL 下载工具尚未实现；真 TCP 80 在 CI 不测，
-HTTPS 属 modern。
+库代码目标 ≥ 95%。缺口：URL 下载 MD5/size 上层工具尚未实现；真 TCP 80
+在 CI 不测，HTTPS 属 modern。
 
 ## 依赖
 
