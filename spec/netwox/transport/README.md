@@ -21,4 +21,4 @@ CI 假套接字/假通道，不对公网。87–90 registry stdin。
 | [184.md](184.md) | 184 | `udp-relay` |
 | [185.md](185.md) | 185 | `tcp-mulrelay` |
 
-状态：110 `eth-bridge` 已实现；其余仍为 `draft`。
+状态：87 `tcp-client`、110 `eth-bridge` 已实现；其余仍为 `draft`。

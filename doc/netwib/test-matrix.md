@@ -18,7 +18,7 @@
 | `dat_buf.c` | `dat/buffer.zig`：`buf_roundtrip_bytes`、`buffer_from_slice_constructor` | ✅ | 只保留 ByteBuffer 最小 API |
 | `dat_checksum.c` | `dat/checksum.zig`：`checksum_*`、`checksum_netwib_vectors` | ✅ | 官方 5 条向量已搬（见下） |
 | `dat_bufenc.c` | `dat/encode.zig`：`encode_*`（14 条） | ⚠️ | wrap 折行为基础实现（列宽 76）；含 `base64_wrap` 54 字节分块与 C dump 注释列对齐 |
-| `dat_bufdec.c` | `dat/decode.zig`：`decode_*`（10 条） | ✅ | hexa/mixed/base64 语义对齐 |
+| `dat_bufdec.c` | `dat/decode.zig`：`decode_*`（12 条，含格式名解析） | ✅ | hexa/mixed/base64 语义对齐 |
 | `asn1`（netwox `modules/asn1`，netwibtest 无独立用例） | `dat/asn1.zig`：`asn1_oid_roundtrip_and_text`、`asn1_integer_and_synth_values`、`asn1_encode_value_types` | ⚠️ | 覆盖 SNMP BER TLV/OID/12 种类型化值与 synth 展示；完整 ASN.1 array 与 v3 USM 待续 |
 | `dat_array/bufpool/c/c2/debug/fmt/hash/hashi/priv/ptr/regexp/ring/ringi/tlv/uint64` | — | ⏳ | dat 非目标或后续 spec（ring/tlv/regexp/uint64） |
 
@@ -32,7 +32,7 @@
 | `net_port.c` / `net_ports.c` / `net_portsi.c` | `net/port_set.zig`：`port_*`（7 条） | ⚠️ | 文本语法 + 迭代；官方索引 API 不复制 |
 | `net_device.c` | `net/device.zig`：`device_*`（3 条） | ⚠️ | 假表 + 真列举（CI 编译期检查） |
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
-| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 官方用例全部需管理员（`netwibtest_testadm`）且为 5 秒实时抓包：语义部分已移植（含官方过滤器 `ip or not ip`）；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
+| `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig`、`net/sock.zig`；CLI 工具 87 回放 | ⚠️ | 套接字假通道覆盖 TCP/UDP 客户端与工具 87 转发；抓包官方用例需管理员且为实时抓包，真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
 | `telnet`（netwox `modules/telnet`，netwibtest 无独立用例） | `net/telnet.zig`：`telnet_encode_escapes_iac_and_normalizes_eol`、`telnet_decode_handles_negotiation_and_data`、`telnet_line_mode_negotiation`；CLI：工具 99/100/170 回放 | ⚠️ | IAC 编解码、ECHO/SGA 协商、交互客户端、自动 exec 与简化 shell 服务端；SB/SE、LINEMODE 与并行会话待续 |
 | `snmp`（netwox `modules/snmp`，netwibtest 无独立用例） | `net/snmp.zig`：`snmp_v1_community_public_default`、`snmp_get_prints_synth_value`、`snmp_set_prints_set_value`、`snmp_walk_getnext_until_dataend`、`snmp_walk_v1_ends_on_errorstatus`、`snmp_trap_v1_no_reply`、`snmp_trap2_three_varbinds`、`snmp_inform_waits_response`、`snmp_bad_response_is_protocol_error`、`snmp_display_off_by_default`、`snmp_v3_usm_not_implemented` | ⚠️ | v1/v2c GET/GETNEXT/SET、v1 Trap、v2 Trap2/Inform 编解码与会话；v3 USM 与完整 array 展示待续 |

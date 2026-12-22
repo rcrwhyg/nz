@@ -17,6 +17,15 @@ pub const DecodeFormat = enum {
     mixed,
     /// 标准 Base64（含 padding）。
     base64,
+
+    /// 从 CLI 参数名解析解码格式（与工具 12 的取值一致）。
+    pub fn parse(text: []const u8) err.Error!DecodeFormat {
+        if (std.mem.eql(u8, text, "data")) return .data;
+        if (std.mem.eql(u8, text, "hexa")) return .hexa;
+        if (std.mem.eql(u8, text, "mixed")) return .mixed;
+        if (std.mem.eql(u8, text, "base64")) return .base64;
+        return err.Error.InvalidParameter;
+    }
 };
 
 /// 按格式把文本解码为字节（返回分配的切片，调用方负责释放）。
@@ -290,4 +299,15 @@ test "decode_base64_requires_canonical_length_and_padding" {
             decodeInput(allocator, input, .base64),
         );
     }
+}
+
+test "decode_format_parse_names" {
+    try std.testing.expectEqual(DecodeFormat.data, try DecodeFormat.parse("data"));
+    try std.testing.expectEqual(DecodeFormat.hexa, try DecodeFormat.parse("hexa"));
+    try std.testing.expectEqual(DecodeFormat.mixed, try DecodeFormat.parse("mixed"));
+    try std.testing.expectEqual(DecodeFormat.base64, try DecodeFormat.parse("base64"));
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        DecodeFormat.parse("unknown"),
+    );
 }

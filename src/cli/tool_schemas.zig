@@ -1502,6 +1502,25 @@ pub fn tool72Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool72_specs, null) catch unreachable;
 }
 
+/// 工具 87 参数表（对照 `000087.c` / `spec/netwox/transport/087.md`）。
+const tool87_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    ArgSpec.requiredU32('p', "dst-port", "destination port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('k', "decode", "keyboard input encoding", "data")),
+    adv(ArgSpec.optionalString('n', "encode", "network output encoding", "data")),
+};
+
+pub fn tool87Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool87_specs, null) catch unreachable;
+}
+
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3072,6 +3091,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         70 => tool70Schema(),
         71 => tool71Schema(),
         72 => tool72Schema(),
+        87 => tool87Schema(),
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
@@ -3569,6 +3589,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan IPv4 hosts using ARP requests with explicit Ethernet/IP fields.",
             .example = "nz 72 --ips 192.0.2.1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 192.0.2.8",
             .usage = "nz 72|-|scan-arp-eth -i ips [-d device] [-E eth] [-I ip] [-m uint32] [-M uint32] [-u|+u]",
+        },
+        87 => .{
+            .help = "Connect to a TCP server and exchange keyboard and network data.",
+            .example = "nz 87 --dst-ip 192.0.2.1 --dst-port 80",
+            .usage = "nz 87|-|tcp-client -i ip -p port [-P port] [-k decode] [-n encode] [advanced]",
         },
         97 => .{
             .help = "Send a message to a SYSLOG server over UDP.",
