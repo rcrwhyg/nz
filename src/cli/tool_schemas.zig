@@ -1712,6 +1712,27 @@ pub fn tool166Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool166_specs, null) catch unreachable;
 }
 
+/// 工具 167 参数表（对照 `000167.c` / `spec/netwox/ftp/167.md`）。
+const tool167_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 69)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    boolWithDefault('G', "allow-get", "allow get", true),
+    boolWithDefault('U', "allow-put", "allow put", true),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
+    adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
+};
+
+pub fn tool167Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool167_specs, null) catch unreachable;
+}
+
 /// 工具 150 参数表（对照 `000150.c` / `spec/netwox/diagnose/150.md`）。
 const tool150_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
@@ -2495,6 +2516,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         168 => tool168Schema(),
         165 => tool165Schema(),
         166 => tool166Schema(),
+        167 => tool167Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
         180 => tool180Schema(),
@@ -3140,6 +3162,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Upload a file to a TFTP server.",
             .example = "nz 166 --dst-ip 192.0.2.1 --local-file boot.bin --remote-file boot.bin",
             .usage = "nz 166|-|tftp-put -i ip -f local-file -F remote-file [-m mode] [-p port] [-T uint32] [-R uint32] [advanced]",
+        },
+        167 => .{
+            .help = "Serve TFTP read and write requests in a root directory.",
+            .example = "nz 167 --src-port 6969 --rootdir ./tftp",
+            .usage = "nz 167|-|tftp-server [-P port] [-r rootdir] [-c ips] [-G|+G] [-U|+U] [-T uint32] [-R uint32] [advanced]",
         },
         187 => .{
             .help = "Display date and time.",

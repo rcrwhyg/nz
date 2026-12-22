@@ -22,5 +22,5 @@ CI 假通道，不对公网。
 
 状态：111 `ftp-ls`、112 `ftp-get`、113 `ftp-put`、114 `ftp-rm`、
 115 `ftp-get-dir`、116 `ftp-put-dir`、117 `ftp-rm-dir`、
-165 `tftp-get`、166 `tftp-put`、168 `ftp-server`、174 `ftp-get-md5`
-已实现；其余工具仍为 `draft`。
+165 `tftp-get`、166 `tftp-put`、167 `tftp-server`、168 `ftp-server`、
+174 `ftp-get-md5` 已实现；其余工具仍为 `draft`。
