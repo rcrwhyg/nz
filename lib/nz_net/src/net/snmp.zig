@@ -1,13 +1,14 @@
-//! SNMPv1/v2c 基础消息与 GET/GETNEXT 客户端。
+//! SNMPv1/v2c 基础消息、GET/GETNEXT 与 Trap 发送。
 //!
 //! 对照 `spec/netwib/proto-snmp.md`、`modules/snmp/snmpmsg.c`、
-//! `snmppdu.c` 与 `snmpex.c`：当前切片支持 v1/v2c GET/GETNEXT，按请求
-//! ID 匹配 RESPONSE，校验唯一 varbind 并输出 synth 值。v3 USM 后续补齐。
+//! `snmppdu.c` 与 `snmpex.c`：当前切片支持 v1/v2c GET/GETNEXT 和
+//! SNMPv1 Trap 编码/发送。v3 USM 后续补齐。
 
 const std = @import("std");
 const err = @import("../err.zig");
 const asn1 = @import("../dat/asn1.zig");
 const encode = @import("../dat/encode.zig");
+const ip = @import("ip.zig");
 const sock = @import("sock.zig");
 
 /// SNMP 缺省 UDP 端口。
@@ -174,12 +175,46 @@ pub const VarBind = struct {
     value: Value,
 };
 
+/// SNMPv1 Trap PDU 字段。
+pub const TrapFields = struct {
+    /// 企业 OID。
+    enterprise: asn1.Oid,
+    /// 发起 Trap 的代理 IPv4 地址。
+    agent_address: ip.Ipv4Address,
+    /// generic trap 类型。
+    trap_type: i64,
+    /// enterprise-specific trap 编号。
+    specific_trap: i64,
+    /// sysUpTime 类时间戳（ticks）。
+    timestamp: u64,
+};
+
+/// 待编码/发送的 SNMPv1 Trap。
+pub const Trap = struct {
+    /// 企业 OID。
+    enterprise: asn1.Oid,
+    /// 发起 Trap 的代理 IPv4 地址。
+    agent_address: ip.Ipv4Address,
+    /// generic trap 类型。
+    trap_type: u32 = 3,
+    /// enterprise-specific trap 编号。
+    specific_trap: u32 = 0,
+    /// sysUpTime 类时间戳（ticks）。
+    timestamp: u32,
+    /// 唯一 varbind 的 OID。
+    oid_name: asn1.Oid,
+    /// 唯一 varbind 的值。
+    value: Value,
+};
+
 /// 解码后的 SNMPv1/v2c 消息。
 pub const DecodedMessage = struct {
     allocator: std.mem.Allocator,
     version: Version,
     community: []const u8,
     pdu_type: PduType,
+    /// Trap PDU 专有字段；非 Trap 消息为 null。
+    trap: ?TrapFields = null,
     request_id: i64,
     error_status: i64,
     error_index: i64,
@@ -187,6 +222,7 @@ pub const DecodedMessage = struct {
 
     /// 释放所有 OID 与 varbind 列表。
     pub fn deinit(self: *DecodedMessage) void {
+        if (self.trap) |*trap| trap.enterprise.deinit();
         for (self.varbinds.items) |*varbind| varbind.oid.deinit();
         self.varbinds.deinit(self.allocator);
         self.varbinds = .empty;
@@ -253,6 +289,54 @@ pub fn encodeGetNextRequest(
     );
 }
 
+/// 编码 SNMPv1 Trap 消息。
+pub fn encodeTrap(
+    allocator: std.mem.Allocator,
+    config: Config,
+    trap: Trap,
+) Error![]u8 {
+    if (config.version == .v3) return error.NotImplemented;
+
+    var varbind_list: std.ArrayList(u8) = .empty;
+    defer varbind_list.deinit(allocator);
+    try appendVarbind(
+        allocator,
+        &varbind_list,
+        trap.oid_name,
+        trap.value,
+    );
+
+    var fields: std.ArrayList(u8) = .empty;
+    defer fields.deinit(allocator);
+    try appendOid(allocator, &fields, trap.enterprise);
+    try appendTlv(
+        allocator,
+        &fields,
+        0x40,
+        &trap.agent_address.octets,
+    );
+    try appendSigned(allocator, &fields, 0x02, trap.trap_type);
+    try appendSigned(allocator, &fields, 0x02, trap.specific_trap);
+    try appendUnsigned(allocator, &fields, 0x43, trap.timestamp);
+    try appendTlv(allocator, &fields, 0x30, varbind_list.items);
+
+    var content: std.ArrayList(u8) = .empty;
+    defer content.deinit(allocator);
+    try appendSigned(
+        allocator,
+        &content,
+        0x02,
+        config.version.wireValue(),
+    );
+    try appendOctetString(allocator, &content, config.community);
+    try appendTlv(allocator, &content, PduType.trap.tag(), fields.items);
+
+    var packet: std.ArrayList(u8) = .empty;
+    errdefer packet.deinit(allocator);
+    try appendTlv(allocator, &packet, 0x30, content.items);
+    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
 fn encodeSingleVarbindRequest(
     allocator: std.mem.Allocator,
     config: Config,
@@ -265,16 +349,17 @@ fn encodeSingleVarbindRequest(
     }
     if (config.version == .v3) return error.NotImplemented;
 
-    var varbind: std.ArrayList(u8) = .empty;
-    defer varbind.deinit(allocator);
-    try appendOid(allocator, &varbind, oid);
-    try appendNull(allocator, &varbind);
-    var varbind_tlv: std.ArrayList(u8) = .empty;
-    defer varbind_tlv.deinit(allocator);
-    try appendTlv(allocator, &varbind_tlv, 0x30, varbind.items);
+    var varbind_list: std.ArrayList(u8) = .empty;
+    defer varbind_list.deinit(allocator);
+    try appendVarbind(
+        allocator,
+        &varbind_list,
+        oid,
+        .{ .tag = 0x05, .data = &.{} },
+    );
     var varlist: std.ArrayList(u8) = .empty;
     defer varlist.deinit(allocator);
-    try appendTlv(allocator, &varlist, 0x30, varbind_tlv.items);
+    try appendTlv(allocator, &varlist, 0x30, varbind_list.items);
 
     var pdu: std.ArrayList(u8) = .empty;
     defer pdu.deinit(allocator);
@@ -301,6 +386,19 @@ fn encodeSingleVarbindRequest(
     return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
+fn appendVarbind(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    oid: asn1.Oid,
+    value: Value,
+) Error!void {
+    var varbind: std.ArrayList(u8) = .empty;
+    defer varbind.deinit(allocator);
+    try appendOid(allocator, &varbind, oid);
+    try appendTlv(allocator, &varbind, value.tag, value.data);
+    try appendTlv(allocator, out, 0x30, varbind.items);
+}
+
 /// 解码 v1/v2c SNMP 消息；v3 结构当前返回 `NotImplemented`。
 pub fn decodeMessage(
     allocator: std.mem.Allocator,
@@ -325,23 +423,62 @@ pub fn decodeMessage(
     const pdu_tlv = try nextTlv(&reader);
     const pdu_type = PduType.fromTag(pdu_tlv.tag) orelse
         return error.InvalidParameter;
-    if (pdu_type == .trap) return error.NotImplemented;
     if (!reader.done()) return error.InvalidParameter;
 
     var pdu_reader = asn1.Reader.init(pdu_tlv.value);
-    const request_id_tlv = try nextTlv(&pdu_reader);
-    if (request_id_tlv.tag != 0x02) return error.InvalidParameter;
-    const request_id = try decodeSigned(request_id_tlv.value);
-    const error_status_tlv = try nextTlv(&pdu_reader);
-    if (error_status_tlv.tag != 0x02) return error.InvalidParameter;
-    const error_status = try decodeSigned(error_status_tlv.value);
-    const error_index_tlv = try nextTlv(&pdu_reader);
-    if (error_index_tlv.tag != 0x02) return error.InvalidParameter;
-    const error_index = try decodeSigned(error_index_tlv.value);
-    const varlist_tlv = try nextTlv(&pdu_reader);
-    if (varlist_tlv.tag != 0x30 or !pdu_reader.done()) {
-        return error.InvalidParameter;
-    }
+    var request_id: i64 = 0;
+    var error_status: i64 = 0;
+    var error_index: i64 = 0;
+    var trap_fields: ?TrapFields = null;
+    errdefer if (trap_fields) |*trap| trap.enterprise.deinit();
+
+    const varlist_tlv: asn1.Tlv = if (pdu_type == .trap) blk: {
+        const enterprise_tlv = try nextTlv(&pdu_reader);
+        if (enterprise_tlv.tag != 0x06) return error.InvalidParameter;
+        const agent_tlv = try nextTlv(&pdu_reader);
+        if (agent_tlv.tag != 0x40 or agent_tlv.value.len != 4) {
+            return error.InvalidParameter;
+        }
+        const trap_type_tlv = try nextTlv(&pdu_reader);
+        if (trap_type_tlv.tag != 0x02) return error.InvalidParameter;
+        const trap_type = try decodeSigned(trap_type_tlv.value);
+        const specific_tlv = try nextTlv(&pdu_reader);
+        if (specific_tlv.tag != 0x02) return error.InvalidParameter;
+        const specific_trap = try decodeSigned(specific_tlv.value);
+        const timestamp_tlv = try nextTlv(&pdu_reader);
+        if (timestamp_tlv.tag != 0x43) return error.InvalidParameter;
+        const timestamp = try decodeUnsigned(timestamp_tlv.value);
+        const list_tlv = try nextTlv(&pdu_reader);
+        if (list_tlv.tag != 0x30 or !pdu_reader.done()) {
+            return error.InvalidParameter;
+        }
+        const enterprise = try decodeOid(allocator, enterprise_tlv.value);
+        trap_fields = .{
+            .enterprise = enterprise,
+            .agent_address = ip.Ipv4Address.fromBytes(
+                agent_tlv.value[0..4].*,
+            ),
+            .trap_type = trap_type,
+            .specific_trap = specific_trap,
+            .timestamp = timestamp,
+        };
+        break :blk list_tlv;
+    } else blk: {
+        const request_id_tlv = try nextTlv(&pdu_reader);
+        if (request_id_tlv.tag != 0x02) return error.InvalidParameter;
+        request_id = try decodeSigned(request_id_tlv.value);
+        const error_status_tlv = try nextTlv(&pdu_reader);
+        if (error_status_tlv.tag != 0x02) return error.InvalidParameter;
+        error_status = try decodeSigned(error_status_tlv.value);
+        const error_index_tlv = try nextTlv(&pdu_reader);
+        if (error_index_tlv.tag != 0x02) return error.InvalidParameter;
+        error_index = try decodeSigned(error_index_tlv.value);
+        const list_tlv = try nextTlv(&pdu_reader);
+        if (list_tlv.tag != 0x30 or !pdu_reader.done()) {
+            return error.InvalidParameter;
+        }
+        break :blk list_tlv;
+    };
 
     var varbinds: std.ArrayList(VarBind) = .empty;
     errdefer {
@@ -373,6 +510,7 @@ pub fn decodeMessage(
         .version = version,
         .community = community_tlv.value,
         .pdu_type = pdu_type,
+        .trap = trap_fields,
         .request_id = request_id,
         .error_status = error_status,
         .error_index = error_index,
@@ -393,20 +531,46 @@ pub fn formatMessage(
         .mixed,
     ) catch return error.OutOfMemory;
     defer allocator.free(community);
-    out.print(
-        allocator,
-        "SNMP version: {d} ({s})\n community: {s}\n pdu: {s}\n" ++
-            "  requestid: {d}\n  errorstatus: {d}\n  errorindex: {d}\n",
-        .{
-            @backingInt(message.version),
-            versionText(message.version),
-            community,
-            message.pdu_type.text(),
-            message.request_id,
-            message.error_status,
-            message.error_index,
-        },
-    ) catch return error.OutOfMemory;
+    if (message.trap) |trap| {
+        const enterprise = trap.enterprise.textAlloc(allocator) catch
+            return error.OutOfMemory;
+        defer allocator.free(enterprise);
+        out.print(
+            allocator,
+            "SNMP version: {d} ({s})\n community: {s}\n pdu: {s}\n" ++
+                "  enterprise: {s}\n  agent: {d}.{d}.{d}.{d}\n" ++
+                "  traptype: {d}\n  specifictrap: {d}\n  timestamp: {d}\n",
+            .{
+                @backingInt(message.version),
+                versionText(message.version),
+                community,
+                message.pdu_type.text(),
+                enterprise,
+                trap.agent_address.octets[0],
+                trap.agent_address.octets[1],
+                trap.agent_address.octets[2],
+                trap.agent_address.octets[3],
+                trap.trap_type,
+                trap.specific_trap,
+                trap.timestamp,
+            },
+        ) catch return error.OutOfMemory;
+    } else {
+        out.print(
+            allocator,
+            "SNMP version: {d} ({s})\n community: {s}\n pdu: {s}\n" ++
+                "  requestid: {d}\n  errorstatus: {d}\n  errorindex: {d}\n",
+            .{
+                @backingInt(message.version),
+                versionText(message.version),
+                community,
+                message.pdu_type.text(),
+                message.request_id,
+                message.error_status,
+                message.error_index,
+            },
+        ) catch return error.OutOfMemory;
+    }
     for (message.varbinds.items) |varbind| {
         const oid_text = varbind.oid.textAlloc(allocator) catch
             return error.OutOfMemory;
@@ -448,6 +612,21 @@ pub fn Session(comptime Transport: type) type {
                 .transport = transport,
                 .config = config,
             };
+        }
+
+        /// 发送一个 SNMPv1 Trap，不等待响应。
+        pub fn sendTrap(self: *@This(), trap: Trap) Error!void {
+            const payload = try encodeTrap(
+                self.allocator,
+                self.config,
+                trap,
+            );
+            defer self.allocator.free(payload);
+            if (self.config.display) {
+                try self.displayWire(payload);
+            }
+            self.transport.send(payload) catch |send_error|
+                return mapTransportError(send_error);
         }
 
         /// 发送 GETREQUEST 并等待匹配 RESPONSE。
@@ -633,14 +812,6 @@ fn appendOid(
         return mapAsn1Error(value);
 }
 
-fn appendNull(
-    allocator: std.mem.Allocator,
-    out: *std.ArrayList(u8),
-) Error!void {
-    asn1.appendNull(allocator, out) catch |value|
-        return mapAsn1Error(value);
-}
-
 fn appendOctetString(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
@@ -670,12 +841,26 @@ fn appendSigned(
         return mapAsn1Error(error_value);
 }
 
+fn appendUnsigned(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    tag: u8,
+    value: u64,
+) Error!void {
+    asn1.appendUnsigned(allocator, out, tag, value) catch |error_value|
+        return mapAsn1Error(error_value);
+}
+
 fn decodeTlv(bytes: []const u8) Error!asn1.Tlv {
     return asn1.decodeTlv(bytes) catch |value| mapAsn1Error(value);
 }
 
 fn decodeSigned(bytes: []const u8) Error!i64 {
     return asn1.decodeSigned(bytes) catch |value| mapAsn1Error(value);
+}
+
+fn decodeUnsigned(bytes: []const u8) Error!u64 {
+    return asn1.decodeUnsigned(bytes) catch |value| mapAsn1Error(value);
 }
 
 fn decodeOid(
@@ -924,6 +1109,61 @@ test "snmp_walk_v1_ends_on_errorstatus" {
     try std.testing.expectEqualStrings("1", step.value_text);
     try std.testing.expect((try session.getNext(step.oid)) == null);
     try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
+}
+
+test "snmp_trap_v1_no_reply" {
+    const allocator = std.testing.allocator;
+    var enterprise = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9");
+    defer enterprise.deinit();
+    var oid_name = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer oid_name.deinit();
+    const trap = Trap{
+        .enterprise = enterprise,
+        .agent_address = try ip.Ipv4Address.parse("192.0.2.10"),
+        .trap_type = 3,
+        .specific_trap = 7,
+        .timestamp = 12345,
+        .oid_name = oid_name,
+        .value = .{ .tag = 0x04, .data = "router" },
+    };
+    const responses = [_]FakeResponse{};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{},
+    );
+
+    try session.sendTrap(trap);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        transport.timeout_requests.items.len,
+    );
+
+    var decoded = try decodeMessage(allocator, transport.sent.items[0]);
+    defer decoded.deinit();
+    try std.testing.expectEqual(Version.v1, decoded.version);
+    try std.testing.expectEqual(PduType.trap, decoded.pdu_type);
+    const fields = decoded.trap.?;
+    try std.testing.expect(fields.enterprise.eql(enterprise));
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 192, 0, 2, 10 },
+        &fields.agent_address.octets,
+    );
+    try std.testing.expectEqual(@as(i64, 3), fields.trap_type);
+    try std.testing.expectEqual(@as(i64, 7), fields.specific_trap);
+    try std.testing.expectEqual(@as(u64, 12345), fields.timestamp);
+    try std.testing.expectEqual(@as(usize, 1), decoded.varbinds.items.len);
+    try std.testing.expect(decoded.varbinds.items[0].oid.eql(oid_name));
+    try std.testing.expectEqual(@as(u8, 0x04), decoded.varbinds.items[0].value.tag);
+    try std.testing.expectEqualStrings(
+        "router",
+        decoded.varbinds.items[0].value.data,
+    );
 }
 
 test "snmp_bad_response_is_protocol_error" {

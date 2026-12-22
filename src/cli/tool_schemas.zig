@@ -2532,6 +2532,43 @@ pub fn tool160Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool159_specs, null) catch unreachable;
 }
 
+/// 工具 161 参数表（对照 `000161.c` / `spec/netwox/snmp/161.md`）。
+const tool161_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 162)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
+    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
+    adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
+    adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
+    adv(ArgSpec.optionalString('A', "authoritativeengineid", "SNMPv3 authoritative engine ID", null)),
+    adv(ArgSpec.optionalU32('B', "authoritativeengineboots", "SNMPv3 authoritative engine boots", 0)),
+    adv(ArgSpec.optionalU32('M', "authoritativeenginetime", "SNMPv3 authoritative engine time", 0)),
+    adv(ArgSpec.optionalString('C', "contextengineid", "SNMPv3 context engine ID", null)),
+    adv(ArgSpec.optionalString('N', "contextname", "SNMPv3 context name", null)),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
+    adv(ArgSpec.optionalBool('y', "display", "display packets")),
+    ArgSpec.requiredString('r', "enterprise", "enterprise OID"),
+    ArgSpec.requiredString('a', "agent", "agent IPv4 address"),
+    ArgSpec.optionalU32('s', "traptype", "generic trap type", 3),
+    ArgSpec.optionalU32('S', "specifictrap", "specific trap number", 0),
+    ArgSpec.requiredU32('z', "timestamp", "sysUpTime timestamp in ticks"),
+    ArgSpec.requiredString('n', "oidname", "varbind OID"),
+    ArgSpec.requiredString('t', "oidtype", "varbind type (i,s,m,n,o,a,c,g,t,M,u,U)"),
+    ArgSpec.requiredString('V', "oidvalue", "varbind value"),
+};
+
+pub fn tool161Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool161_specs, null) catch unreachable;
+}
+
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2981,6 +3018,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         180 => tool180Schema(),
         159 => tool159Schema(),
         160 => tool160Schema(),
+        161 => tool161Schema(),
         181 => tool181Schema(),
         182 => tool182Schema(),
         188 => tool188Schema(),
@@ -3756,6 +3794,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Walk an SNMP subtree using successive GETNEXT requests.",
             .example = "nz 160 --dst-ip 192.0.2.1 --oid .1.3.6.1.2.1.1",
             .usage = "nz 160|-|snmp-walk -i ip -q oid [-p port] [advanced]",
+        },
+        161 => .{
+            .help = "Send an SNMPv1 Trap to a manager.",
+            .example = "nz 161 --dst-ip 192.0.2.1 --enterprise .1.1 --agent 192.0.2.10 --timestamp 12345 --oidname .1.2 --oidtype s --oidvalue hello",
+            .usage = "nz 161|-|snmp-trap -i ip -r oid -a ip [-s uint32] [-S uint32] -z uint32 -n oid -t type -V value [-p port] [advanced]",
         },
         181 => .{
             .help = "Act as an SNTP server using the local clock.",

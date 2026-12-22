@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const err = @import("../err.zig");
+const decode = @import("decode.zig");
 const encode = @import("encode.zig");
 const ip = @import("../net/ip.zig");
 
@@ -254,6 +255,121 @@ pub fn appendOid(
         try appendBase128(allocator, &content, arc);
     }
     return appendTlv(allocator, out, 0x06, content.items);
+}
+
+/// 已按 SNMP 值类型编码、由调用方释放的 TLV 内容。
+pub const OwnedValue = struct {
+    allocator: std.mem.Allocator,
+    tag: u8,
+    data: []u8,
+
+    /// 释放值内容；空 NULL 值无需释放。
+    pub fn deinit(self: *OwnedValue) void {
+        if (self.data.len != 0) self.allocator.free(self.data);
+        self.data = &.{};
+    }
+};
+
+/// 是否为 netwox `--oidtype` 支持的类型字母。
+pub fn isValueType(type_letter: u8) bool {
+    return switch (type_letter) {
+        'i', 's', 'm', 'n', 'o', 'a', 'c', 'g', 't', 'M', 'u', 'U' => true,
+        else => false,
+    };
+}
+
+/// 按 netwox `asn1data_init_arg` 语义编码一个类型化值。
+pub fn encodeValue(
+    allocator: std.mem.Allocator,
+    type_letter: u8,
+    text: []const u8,
+) err.Error!OwnedValue {
+    switch (type_letter) {
+        'i' => {
+            const value = std.fmt.parseInt(i64, text, 10) catch
+                return err.Error.InvalidParameter;
+            var scratch: std.ArrayList(u8) = .empty;
+            defer scratch.deinit(allocator);
+            try appendSigned(allocator, &scratch, 0x02, value);
+            const tlv = try decodeTlv(scratch.items);
+            return ownedPayload(allocator, tlv.tag, tlv.value);
+        },
+        's' => return ownedPayload(allocator, 0x04, text),
+        'm' => {
+            const decoded = try decode.decodeInput(allocator, text, .mixed);
+            return .{
+                .allocator = allocator,
+                .tag = 0x04,
+                .data = decoded,
+            };
+        },
+        'n' => return .{
+            .allocator = allocator,
+            .tag = 0x05,
+            .data = &.{},
+        },
+        'o' => {
+            var oid = try Oid.parse(allocator, text);
+            defer oid.deinit();
+            var scratch: std.ArrayList(u8) = .empty;
+            defer scratch.deinit(allocator);
+            try appendOid(allocator, &scratch, oid);
+            const tlv = try decodeTlv(scratch.items);
+            return ownedPayload(allocator, tlv.tag, tlv.value);
+        },
+        'a' => {
+            const address = try ip.Ipv4Address.parse(text);
+            return ownedPayload(allocator, 0x40, &address.octets);
+        },
+        'c' => return encodeUnsignedValue(allocator, 0x41, text),
+        'g', 'u' => return encodeUnsignedValue(allocator, 0x42, text),
+        't' => return encodeUnsignedValue(allocator, 0x43, text),
+        'M' => {
+            const decoded = try decode.decodeInput(allocator, text, .mixed);
+            return .{
+                .allocator = allocator,
+                .tag = 0x44,
+                .data = decoded,
+            };
+        },
+        'U' => {
+            const value = std.fmt.parseInt(u64, text, 10) catch
+                return err.Error.InvalidParameter;
+            var scratch: std.ArrayList(u8) = .empty;
+            defer scratch.deinit(allocator);
+            try appendUnsigned(allocator, &scratch, 0x46, value);
+            const tlv = try decodeTlv(scratch.items);
+            return ownedPayload(allocator, tlv.tag, tlv.value);
+        },
+        else => return err.Error.InvalidParameter,
+    }
+}
+
+fn encodeUnsignedValue(
+    allocator: std.mem.Allocator,
+    tag: u8,
+    text: []const u8,
+) err.Error!OwnedValue {
+    const value = std.fmt.parseInt(u32, text, 10) catch
+        return err.Error.InvalidParameter;
+    var scratch: std.ArrayList(u8) = .empty;
+    defer scratch.deinit(allocator);
+    try appendUnsigned(allocator, &scratch, tag, value);
+    const tlv = try decodeTlv(scratch.items);
+    return ownedPayload(allocator, tlv.tag, tlv.value);
+}
+
+fn ownedPayload(
+    allocator: std.mem.Allocator,
+    tag: u8,
+    bytes: []const u8,
+) err.Error!OwnedValue {
+    const data = allocator.dupe(u8, bytes) catch return err.Error.OutOfMemory;
+    return .{
+        .allocator = allocator,
+        .tag = tag,
+        .data = data,
+    };
 }
 
 /// 解析 INTEGER 为有符号值；最多 8 字节。
@@ -518,4 +634,68 @@ test "asn1_integer_and_synth_values" {
     const ip_text = try formatSynth(allocator, ip_tlv);
     defer allocator.free(ip_text);
     try std.testing.expectEqualStrings("192.0.2.10", ip_text);
+}
+
+test "asn1_encode_value_types" {
+    const allocator = std.testing.allocator;
+    const cases = [_]struct {
+        type_letter: u8,
+        text: []const u8,
+        tag: u8,
+        data: []const u8,
+    }{
+        .{ .type_letter = 'i', .text = "-5", .tag = 0x02, .data = &.{0xFB} },
+        .{ .type_letter = 's', .text = "router", .tag = 0x04, .data = "router" },
+        .{
+            .type_letter = 'm',
+            .text = "'AB' 00",
+            .tag = 0x04,
+            .data = &.{ 'A', 'B', 0 },
+        },
+        .{ .type_letter = 'n', .text = "", .tag = 0x05, .data = &.{} },
+        .{
+            .type_letter = 'o',
+            .text = ".1.3.6",
+            .tag = 0x06,
+            .data = &.{ 0x2B, 0x06 },
+        },
+        .{
+            .type_letter = 'a',
+            .text = "192.0.2.10",
+            .tag = 0x40,
+            .data = &.{ 192, 0, 2, 10 },
+        },
+        .{
+            .type_letter = 'c',
+            .text = "4294967295",
+            .tag = 0x41,
+            .data = &.{ 255, 255, 255, 255 },
+        },
+        .{ .type_letter = 'g', .text = "42", .tag = 0x42, .data = &.{42} },
+        .{ .type_letter = 't', .text = "100", .tag = 0x43, .data = &.{100} },
+        .{
+            .type_letter = 'M',
+            .text = "'ok' 01",
+            .tag = 0x44,
+            .data = &.{ 'o', 'k', 1 },
+        },
+        .{ .type_letter = 'u', .text = "42", .tag = 0x42, .data = &.{42} },
+        .{
+            .type_letter = 'U',
+            .text = "4294967296",
+            .tag = 0x46,
+            .data = &.{ 1, 0, 0, 0, 0 },
+        },
+    };
+    for (cases) |case| {
+        var encoded = try encodeValue(
+            allocator,
+            case.type_letter,
+            case.text,
+        );
+        defer encoded.deinit();
+        try std.testing.expectEqual(case.tag, encoded.tag);
+        try std.testing.expectEqualSlices(u8, case.data, encoded.data);
+    }
+    try std.testing.expect(!isValueType('x'));
 }

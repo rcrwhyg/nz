@@ -11,6 +11,7 @@ const IpAddress = nz_net.net.ip.IpAddress;
 const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const ParsedArgs = nz_arg.ParsedArgs;
 const snmp = nz_net.net.snmp;
+const asn1 = nz_net.dat.asn1;
 const client_socket = nz_net.net.sock;
 const SockInfo = client_socket.SockInfo;
 
@@ -47,6 +48,19 @@ pub fn parseClientOptions(
     values: *const ParsedArgs,
     failure: ?*Fail,
 ) Error!ClientOptions {
+    return parseClientOptionsPort(
+        values,
+        snmp.default_port,
+        failure,
+    );
+}
+
+/// 按指定默认目的端口解析 UDP 客户端公共参数（Trap 类使用 162）。
+pub fn parseClientOptionsPort(
+    values: *const ParsedArgs,
+    default_destination_port: u16,
+    failure: ?*Fail,
+) Error!ClientOptions {
     const destination_text = values.getString('i').?;
     const destination_ip = IpAddress.parse(destination_text) catch {
         setInvalid(failure, "dst-ip", destination_text);
@@ -58,7 +72,7 @@ pub fn parseClientOptions(
             values,
             'p',
             "dst-port",
-            snmp.default_port,
+            default_destination_port,
             failure,
         ),
         .source_ip = try parseOptionalIp(
@@ -90,6 +104,51 @@ pub fn parseClientOptions(
         .ip4_options = values.getString('o') orelse "",
         .ip6_extensions = values.getString('O') orelse "",
     };
+}
+
+/// 解析必填 OID 选项。
+pub fn parseOidOption(
+    allocator: std.mem.Allocator,
+    values: *const ParsedArgs,
+    key: u8,
+    field: []const u8,
+    failure: ?*Fail,
+) Error!asn1.Oid {
+    const text = values.getString(key).?;
+    return asn1.Oid.parse(allocator, text) catch |oid_error|
+        switch (oid_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                setInvalid(failure, field, text);
+                return error.Parse;
+            },
+        };
+}
+
+/// 解析 netwox `--oidtype` / `--oidvalue` 类型化值。
+pub fn parseTypedValue(
+    allocator: std.mem.Allocator,
+    values: *const ParsedArgs,
+    type_key: u8,
+    type_field: []const u8,
+    value_key: u8,
+    value_field: []const u8,
+    failure: ?*Fail,
+) Error!asn1.OwnedValue {
+    const type_text = values.getString(type_key).?;
+    if (type_text.len != 1 or !asn1.isValueType(type_text[0])) {
+        setInvalid(failure, type_field, type_text);
+        return error.Parse;
+    }
+    const value_text = values.getString(value_key).?;
+    return asn1.encodeValue(allocator, type_text[0], value_text) catch |encode_error|
+        switch (encode_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                setInvalid(failure, value_field, value_text);
+                return error.Parse;
+            },
+        };
 }
 
 /// 解析 SNMP 公共参数。
