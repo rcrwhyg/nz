@@ -333,6 +333,18 @@ fn ProtocolIo(comptime Transport: type) type {
             return computeAuthHash(remote_random, &local_random, password);
         }
 
+        fn exchangeHashClient(
+            self: *@This(),
+            password: []const u8,
+        ) Error![16]u8 {
+            var local_random: [32]u8 = undefined;
+            self.random_source.fill(&local_random);
+            try self.writeBuf(&local_random);
+            const remote_random = try self.readBuf();
+            defer self.allocator.free(remote_random);
+            return computeAuthHash(&local_random, remote_random, password);
+        }
+
         fn installReadKey(
             self: *@This(),
             auth_hash: [16]u8,
@@ -384,6 +396,27 @@ fn ProtocolIo(comptime Transport: type) type {
             try self.writeUint(err_ok);
         }
 
+        fn readIoBytes(self: *@This()) Error![]u8 {
+            var output: std.ArrayList(u8) = .empty;
+            errdefer output.deinit(self.allocator);
+            while (true) {
+                const chunk = try self.readBuf();
+                defer self.allocator.free(chunk);
+                if (chunk.len == 0) {
+                    const status = try self.readUint();
+                    try ensureStatus(status);
+                    break;
+                }
+                output.appendSlice(
+                    self.allocator,
+                    chunk,
+                ) catch return error.OutOfMemory;
+            }
+            return output.toOwnedSlice(
+                self.allocator,
+            ) catch return error.OutOfMemory;
+        }
+
         fn writeIoFile(
             self: *@This(),
             io: std.Io,
@@ -409,6 +442,87 @@ fn ProtocolIo(comptime Transport: type) type {
             try self.writeUint(err_ok);
         }
     };
+}
+
+/// remadm 客户端会话（94–96 共用）。
+pub fn ClientSession(comptime Transport: type) type {
+    return struct {
+        wire: ProtocolIo(Transport),
+
+        /// 绑定已连接的 TCP 传输。
+        pub fn init(
+            allocator: std.mem.Allocator,
+            transport: Transport,
+            timeout_sec: u32,
+            random_source: *RandomSource,
+        ) @This() {
+            return .{
+                .wire = ProtocolIo(Transport).init(
+                    allocator,
+                    transport,
+                    timeout_sec,
+                    random_source,
+                ),
+            };
+        }
+
+        /// 释放协议缓冲与可选 XOR 密钥。
+        pub fn deinit(self: *@This()) void {
+            self.wire.deinit();
+        }
+
+        /// 使用口令完成随机数 MD5 握手。
+        pub fn auth(self: *@This(), password: []const u8) Error!void {
+            try self.wire.writeUint(command_auth);
+            try ensureStatus(try self.wire.readUint());
+            const auth_hash = try self.wire.exchangeHashClient(password);
+            try self.wire.writeBuf(&auth_hash);
+            try ensureStatus(try self.wire.readUint());
+        }
+
+        /// 建立双向独立 XOR 流密钥；必须在 AUTH 前调用以对齐原版顺序。
+        pub fn cypher(self: *@This(), password: []const u8) Error!void {
+            try self.wire.writeUint(command_cypher);
+            try ensureStatus(try self.wire.readUint());
+            const write_hash = try self.wire.exchangeHashClient(password);
+            try self.wire.installWriteKey(write_hash);
+            const read_hash = try self.wire.exchangeHashClient(password);
+            try self.wire.installReadKey(read_hash);
+            try ensureStatus(try self.wire.readUint());
+            self.wire.cipher_active = true;
+        }
+
+        /// 在服务端执行命令并接收完整输出；非零退出码作为结果返回而非会话错误。
+        pub fn exec(self: *@This(), command: []const u8) Error!ExecOutcome {
+            try self.wire.writeUint(command_exec);
+            try self.wire.writeBuf(command);
+            try ensureStatus(try self.wire.readUint());
+            const output = try self.wire.readIoBytes();
+            errdefer self.wire.allocator.free(output);
+            const exit_code = try self.wire.readUint();
+            try ensureStatus(try self.wire.readUint());
+            return .{
+                .output = output,
+                .exit_code = exit_code,
+            };
+        }
+
+        /// 发送 QUIT 并等待服务端确认。
+        pub fn quit(self: *@This()) Error!void {
+            try self.wire.writeUint(command_quit);
+            try ensureStatus(try self.wire.readUint());
+        }
+    };
+}
+
+fn ensureStatus(code: u32) Error!void {
+    if (code == err_ok) return;
+    if (code == err_authneeded or code == err_autherror) {
+        return error.Auth;
+    }
+    if (code == err_notallowed) return error.NotAllowed;
+    if (code == err_notfound) return error.FileFailed;
+    return error.Channel;
 }
 
 fn readBigU32(bytes: []const u8) u32 {

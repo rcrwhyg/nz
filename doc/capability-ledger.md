@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 184 |
-| 已登记未实现 | 21 |
+| 已实现 | 185 |
+| 已登记未实现 | 20 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **184 / 186（98.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **185 / 186（99.5%）** |
 
 ## 按族
 
@@ -37,7 +37,7 @@
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 2 | 3 | 0 |
-| remadm | 5 | 1 | 4 | 0 |
+| remadm | 5 | 2 | 3 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
@@ -150,6 +150,7 @@
 | 91 | `tcp-mulser` | TCP server multiclients |
 | 92 | `udp-mulser` | UDP server multiclients |
 | 93 | `remadm-server` | TCP remote administration server |
+| 94 | `remadm-exec` | TCP remote administration client (exec) |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |

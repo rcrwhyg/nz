@@ -2,7 +2,7 @@
 
 - 模块：net / remadm
 - 对照：`modules/remadmtcp.c`、`modules/remadmtcp.h`
-- 状态：partial（服务端协议已实现；94–96 客户端封装待后续扩展）
+- 状态：partial（服务端与 94 客户端命令执行已实现；95/96 文件客户端待续）
 
 ## 能力
 
@@ -22,7 +22,8 @@
 
 `net.remadm.Config`、`RandomSource`、`DeterministicRandom`、
 `computeAuthHash`、`appendBuf` / `appendUint32` 与
-`serve(allocator, io, transport, config, random_source, executor)`。
+`serve(allocator, io, transport, config, random_source, executor)`，以及
+`ClientSession(Transport)` 的 `cypher` / `auth` / `exec` / `quit`。
 传输只要求 `read(buffer, timeout_ms)` 与 `write(bytes)`，复用 TCP 客户端与
 假连接。`executor` 由 CLI 注入，库层不直接拼接 shell。
 
@@ -34,11 +35,12 @@
 - [x] CLI `t093_serve_mulser`：双连接认证与 QUIT
 - [x] CLI `t093_exec_get_put_roundtrip`：EXEC、GET、PUT 完整往返
 - [x] CLI `t093_cypher_handshake_and_encrypted_quit`：双轮密钥与加密 QUIT
+- [x] CLI `t094_executes_command`：客户端认证、命令执行与输出
+- [x] CLI `t094_cypher_roundtrip`：客户端先 cypher 后 auth 的完整加密往返
 
 ## 已知缺口
 
-- 客户端 AUTH/CYPHER/EXEC/GET/PUT 调用封装尚未在库层公开，将在工具
-  94–96 中复用当前协议原语补齐。
+- GET/PUT 客户端调用封装将在工具 95/96 中复用当前协议原语补齐。
 - 路径限制为词法 jail 加符号链接检查，尚不复刻 netwib 生成的错误码文本。
 
 ## 依赖
