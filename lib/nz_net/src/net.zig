@@ -14,6 +14,7 @@ pub const system_inventory = @import("net/system_inventory.zig");
 pub const sniff = @import("net/sniff.zig");
 pub const spoof = @import("net/spoof.zig");
 pub const sock = @import("net/sock.zig");
+pub const dhcp = @import("net/dhcp.zig");
 pub const ftp = @import("net/ftp.zig");
 pub const ftp_server = @import("net/ftp_server.zig");
 pub const tftp = @import("net/tftp.zig");
@@ -36,6 +37,7 @@ comptime {
     _ = @import("net/sniff.zig");
     _ = @import("net/spoof.zig");
     _ = @import("net/sock.zig");
+    _ = @import("net/dhcp.zig");
     _ = @import("net/ftp.zig");
     _ = @import("net/ftp_server.zig");
     _ = @import("net/tftp.zig");
@@ -97,6 +99,7 @@ test {
     _ = @import("net/system_inventory.zig");
     _ = @import("net/host.zig");
     _ = @import("net/ftp.zig");
+    _ = @import("net/dhcp.zig");
     _ = @import("net/ftp_server.zig");
     _ = @import("net/tftp.zig");
     _ = @import("net/tftp_server.zig");

@@ -2437,6 +2437,17 @@ pub fn tool169Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool169_specs, null) catch unreachable;
 }
 
+/// 工具 171 参数表（对照 `000171.c` / `spec/netwox/dhcp/171.md`）。
+const tool171_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('e', "eth-src", "Ethernet src", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 30000)),
+};
+
+pub fn tool171Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool171_specs, null) catch unreachable;
+}
+
 /// 工具 187 参数表（对照 `000187.c` / `spec/netwox/info/187.md`）。
 const tool187_specs = [_]ArgSpec{
     ArgSpec.optionalU32('t', "time", "time in seconds since epoch", null),
@@ -2909,6 +2920,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         211 => tool211Schema(),
         212 => tool212Schema(),
         169 => tool169Schema(),
+        171 => tool171Schema(),
         174 => tool174Schema(),
         175 => tool175Schema(),
         168 => tool168Schema(),
@@ -3625,6 +3637,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display simple network configuration easy to parse.",
             .example = "nz 169",
             .usage = "nz 169|-|net-conf-simple",
+        },
+        171 => .{
+            .help = "Obtain an IPv4 address from a DHCP server.",
+            .example = "nz 171 --device eth0",
+            .usage = "nz 171|-|dhcp-client [-d device] [-e eth] [-T uint32]",
         },
         174 => .{
             .help = "Download a remote FTP file and verify its MD5.",
