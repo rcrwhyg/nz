@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 164 |
-| 已登记未实现 | 41 |
+| 已实现 | 165 |
+| 已登记未实现 | 40 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **164 / 186（88.2%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **165 / 186（88.7%）** |
 
 ## 按族
 
@@ -42,7 +42,7 @@
 | server-udp-generic | 4 | 0 | 4 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | info-netw | 3 | 2 | 1 | 0 |
-| client-tcp-smtp | 3 | 2 | 1 | 0 |
+| client-tcp-smtp | 3 | 3 | 0 | 0 |
 | client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
@@ -234,6 +234,7 @@
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
 | 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |
 | 222 | `html-unlink-local` | In a HTML file, suppress links pointing to local urls |
+| 223 | `smtp-fwd` | Forward an email |
 
 ## 后续推进
 

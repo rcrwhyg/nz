@@ -80,11 +80,13 @@ pub const MimeOptions = struct {
     body: ?[]const u8 = null,
     /// 附件；`null` 表示不生成附件段。
     attachment: ?Attachment = null,
+    /// 待转发邮件；`null` 表示不包含转发段。
+    forwarded: ?Attachment = null,
 };
 
 /// MIME 邮件构造入口。
 pub const MimeMessage = struct {
-    /// 按工具 106 的四种组合构造完整邮件字节。
+    /// 按工具 106/223 的正文、附件与转发组合构造完整邮件字节。
     pub fn build(
         allocator: std.mem.Allocator,
         io: std.Io,
@@ -101,6 +103,14 @@ pub const MimeMessage = struct {
             if (containsLineBreak(attachment.filename)) {
                 return error.InvalidParameter;
             }
+        }
+        if (options.forwarded) |forwarded| {
+            if (containsLineBreak(forwarded.filename)) {
+                return error.InvalidParameter;
+            }
+        }
+        if (options.attachment != null and options.forwarded != null) {
+            return error.InvalidParameter;
         }
 
         var out: std.ArrayList(u8) = .empty;
@@ -132,79 +142,121 @@ pub const MimeMessage = struct {
         try out.appendSlice(allocator, "Subject: ");
         try appendHeaderEncoded(allocator, &out, options.subject);
         try out.appendSlice(allocator, "\r\n");
-
-        switch (options.body != null) {
-            false => switch (options.attachment != null) {
-                false => try out.appendSlice(allocator, "\r\n"),
-                true => {
-                    try appendAttachmentHeaders(
-                        allocator,
-                        &out,
-                        options.attachment.?,
-                    );
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendBase64(
-                        allocator,
-                        &out,
-                        options.attachment.?.data,
-                    );
-                },
-            },
-            true => switch (options.attachment != null) {
-                false => {
-                    try appendTextBodyHeaders(allocator, &out);
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendBody8Bit(
-                        allocator,
-                        &out,
-                        options.body.?,
-                    );
-                },
-                true => {
-                    var boundary: [32]u8 = undefined;
-                    fillRandomLower(io, &boundary);
-                    try out.appendSlice(
-                        allocator,
-                        "Content-type: multipart/mixed; boundary=\"",
-                    );
-                    try out.appendSlice(allocator, &boundary);
-                    try out.appendSlice(allocator, "\"\r\n\r\n");
-
-                    try out.appendSlice(allocator, "--");
-                    try out.appendSlice(allocator, &boundary);
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendTextBodyHeaders(allocator, &out);
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendBody8Bit(
-                        allocator,
-                        &out,
-                        options.body.?,
-                    );
-
-                    try out.appendSlice(allocator, "--");
-                    try out.appendSlice(allocator, &boundary);
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendAttachmentHeaders(
-                        allocator,
-                        &out,
-                        options.attachment.?,
-                    );
-                    try out.appendSlice(allocator, "\r\n");
-                    try appendBase64(
-                        allocator,
-                        &out,
-                        options.attachment.?.data,
-                    );
-
-                    try out.appendSlice(allocator, "--");
-                    try out.appendSlice(allocator, &boundary);
-                    try out.appendSlice(allocator, "--\r\n");
-                },
-            },
-        }
+        try appendMimeContent(allocator, io, &out, options);
         return out.toOwnedSlice(allocator);
     }
 };
+
+fn appendMimeContent(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    out: *std.ArrayList(u8),
+    options: MimeOptions,
+) !void {
+    if (options.body) |body| {
+        if (options.attachment) |attachment| {
+            return appendMultipartBodyAttachment(
+                allocator,
+                io,
+                out,
+                body,
+                attachment,
+            );
+        }
+        if (options.forwarded) |forwarded| {
+            return appendMultipartBodyForward(
+                allocator,
+                io,
+                out,
+                body,
+                forwarded,
+            );
+        }
+        try appendTextBodyHeaders(allocator, out);
+        try out.appendSlice(allocator, "\r\n");
+        try appendBody8Bit(allocator, out, body);
+        return;
+    }
+    if (options.attachment) |attachment| {
+        try appendAttachmentHeaders(allocator, out, attachment);
+        try out.appendSlice(allocator, "\r\n");
+        try appendBase64(allocator, out, attachment.data);
+        return;
+    }
+    if (options.forwarded) |forwarded| {
+        try appendForwardHeaders(allocator, out, forwarded, false);
+        try out.appendSlice(allocator, "\r\n");
+        try appendBody8Bit(allocator, out, forwarded.data);
+        return;
+    }
+    try out.appendSlice(allocator, "\r\n");
+}
+
+fn appendMultipartBodyAttachment(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    out: *std.ArrayList(u8),
+    body: []const u8,
+    attachment: Attachment,
+) !void {
+    var boundary: [32]u8 = undefined;
+    try appendMultipartStart(allocator, io, out, &boundary);
+    try appendPartBoundary(allocator, out, &boundary, false);
+    try appendTextBodyHeaders(allocator, out);
+    try out.appendSlice(allocator, "\r\n");
+    try appendBody8Bit(allocator, out, body);
+    try appendPartBoundary(allocator, out, &boundary, false);
+    try appendAttachmentHeaders(allocator, out, attachment);
+    try out.appendSlice(allocator, "\r\n");
+    try appendBase64(allocator, out, attachment.data);
+    try appendPartBoundary(allocator, out, &boundary, true);
+}
+
+fn appendMultipartBodyForward(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    out: *std.ArrayList(u8),
+    body: []const u8,
+    forwarded: Attachment,
+) !void {
+    var boundary: [32]u8 = undefined;
+    try appendMultipartStart(allocator, io, out, &boundary);
+    try appendPartBoundary(allocator, out, &boundary, false);
+    try appendTextBodyHeaders(allocator, out);
+    try out.appendSlice(allocator, "\r\n");
+    try appendBody8Bit(allocator, out, body);
+    try appendPartBoundary(allocator, out, &boundary, false);
+    try appendForwardHeaders(allocator, out, forwarded, true);
+    try out.appendSlice(allocator, "\r\n");
+    try appendBody8Bit(allocator, out, forwarded.data);
+    try appendPartBoundary(allocator, out, &boundary, true);
+}
+
+fn appendMultipartStart(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    out: *std.ArrayList(u8),
+    boundary: *[32]u8,
+) !void {
+    fillRandomLower(io, boundary);
+    try out.appendSlice(
+        allocator,
+        "Content-type: multipart/mixed; boundary=\"",
+    );
+    try out.appendSlice(allocator, boundary);
+    try out.appendSlice(allocator, "\"\r\n\r\n");
+}
+
+fn appendPartBoundary(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    boundary: *const [32]u8,
+    end: bool,
+) !void {
+    try out.appendSlice(allocator, "--");
+    try out.appendSlice(allocator, boundary);
+    try out.appendSlice(allocator, if (end) "--\r\n" else "\r\n");
+}
 
 /// 基于任意 TCP 文本通道的 SMTP 客户端。
 pub fn Client(comptime Transport: type) type {
@@ -547,6 +599,28 @@ fn appendAttachmentHeaders(
     try out.appendSlice(allocator, "\"\r\n");
 }
 
+fn appendForwardHeaders(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    forwarded: Attachment,
+    inline_disposition: bool,
+) !void {
+    const filename = attachmentName(forwarded.filename);
+    try out.appendSlice(
+        allocator,
+        "Content-type: message/rfc822; charset=iso-8859-1; name=\"",
+    );
+    try out.appendSlice(allocator, filename);
+    try out.appendSlice(allocator, "\"\r\n");
+    if (inline_disposition) {
+        try out.appendSlice(allocator, "Content-Disposition: inline\r\n");
+    }
+    try out.appendSlice(
+        allocator,
+        "Content-Transfer-Encoding: 8bit\r\n",
+    );
+}
+
 fn appendBody8Bit(
     allocator: std.mem.Allocator,
     out: *std.ArrayList(u8),
@@ -796,6 +870,78 @@ test "mailex_body_attachment_multipart" {
             "Content-Disposition: attachment; filename=\"report.bin\"\r\n\r\n" ++
             "QUJD\r\n",
     ) != null);
+}
+
+test "mailex_forward_embeds_file_fwd" {
+    const allocator = std.testing.allocator;
+    const forwarded =
+        "From: old@example.com\n" ++
+        "Subject: original\n" ++
+        "\n" ++
+        "forwarded body";
+    const message = try MimeMessage.build(allocator, std.testing.io, .{
+        .from = "forwarder@example.com",
+        .to = "recipient@example.org",
+        .subject = "Fwd",
+        .date_unix_seconds = 0,
+        .forwarded = .{
+            .filename = "/tmp/saved.eml",
+            .data = forwarded,
+        },
+    });
+    defer allocator.free(message);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Content-type: message/rfc822; charset=iso-8859-1; name=\"saved.eml\"\r\n" ++
+            "Content-Transfer-Encoding: 8bit\r\n\r\n" ++
+            "From: old@example.com\r\n" ++
+            "Subject: original\r\n" ++
+            "\r\n" ++
+            "forwarded body\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Content-Disposition:",
+    ) == null);
+}
+
+test "mailex_body_and_forward_multipart" {
+    const allocator = std.testing.allocator;
+    const message = try MimeMessage.build(allocator, std.testing.io, .{
+        .from = "forwarder@example.com",
+        .to = "recipient@example.org",
+        .subject = "Fwd with note",
+        .date_unix_seconds = 0,
+        .body = "see attached\n",
+        .forwarded = .{
+            .filename = "original.eml",
+            .data = "Subject: old\n\nbody",
+        },
+    });
+    defer allocator.free(message);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Content-type: multipart/mixed; boundary=\"",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Content-type: text/plain; charset=iso-8859-1\r\n" ++
+            "Content-Transfer-Encoding: 8bit\r\n\r\n" ++
+            "see attached\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Content-type: message/rfc822; charset=iso-8859-1; name=\"original.eml\"\r\n" ++
+            "Content-Disposition: inline\r\n" ++
+            "Content-Transfer-Encoding: 8bit\r\n\r\n" ++
+            "Subject: old\r\n\r\nbody\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.endsWith(u8, message, "--\r\n"));
 }
 
 test "smtp_envelope_fallback_from_to_headers" {

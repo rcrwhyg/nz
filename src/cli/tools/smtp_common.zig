@@ -20,6 +20,7 @@ pub const default_port: u16 = smtp.default_port;
 pub const default_timeout_ms: u32 = smtp.default_timeout_ms;
 /// 工具 177 探测缺省超时（毫秒）。
 pub const probe_timeout_ms: u32 = 60_000;
+const max_local_file_bytes: usize = 64 << 20;
 
 /// SMTP 工具族公共失败集合。
 pub const Error = smtp.Error || error{
@@ -174,6 +175,63 @@ pub fn failSmtp(
             return error.Channel;
         },
     };
+}
+
+/// 通过已打开 TCP 通道发送完整 MIME 邮件。
+pub fn sendMessage(
+    ctx: *RunCtx,
+    options: ConnectionOptions,
+    mail_from: []const u8,
+    rcpt_to: []const u8,
+    message: []const u8,
+    client: anytype,
+    failure: ?*Fail,
+) Error!void {
+    var session = smtp.Client(@TypeOf(client)).init(
+        ctx.allocator,
+        ctx.io,
+        client,
+        .{ .timeout_ms = options.timeout_ms },
+    );
+    defer session.deinit();
+    session.send(mail_from, rcpt_to, message) catch |send_error|
+        return failSmtp(send_error, failure, "SMTP send");
+}
+
+/// 读取本地正文/附件/转发邮件文件。
+pub fn readLocalFile(
+    ctx: *RunCtx,
+    path: []const u8,
+    failure: ?*Fail,
+) Error![]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(
+        ctx.io,
+        path,
+        ctx.allocator,
+        .limited(max_local_file_bytes),
+    ) catch |read_error| switch (read_error) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => {
+            setOperationFailure(failure, "SMTP local file");
+            return error.FileIo;
+        },
+    };
+}
+
+/// 取得邮件 Date 头使用的当前 UTC Unix 秒数。
+pub fn currentUnixSeconds(ctx: *RunCtx) u32 {
+    const value = std.Io.Timestamp.now(ctx.io, .real);
+    const seconds = @divFloor(value.nanoseconds, std.time.ns_per_s);
+    if (seconds < 0) return 0;
+    if (seconds > std.math.maxInt(u32)) {
+        return std.math.maxInt(u32);
+    }
+    return @intCast(seconds);
+}
+
+/// 构造工具成功返回的空文本。
+pub fn emptyResult(ctx: *RunCtx) Error![]u8 {
+    return ctx.allocator.dupe(u8, "") catch error.OutOfMemory;
 }
 
 fn mapOpenError(

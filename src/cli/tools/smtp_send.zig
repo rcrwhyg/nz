@@ -35,8 +35,6 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const max_local_file_bytes: usize = 64 << 20;
-
 /// 默认入口：真实 TCP SMTP 发送。
 pub fn runSmtpSend(
     ctx: *RunCtx,
@@ -61,8 +59,16 @@ pub fn runSmtpSend(
                 failure,
             );
             defer client.close();
-            try execute(ctx, options, message, &client, failure);
-            return emptyResult(ctx);
+            try smtp_common.sendMessage(
+                ctx,
+                options.connection,
+                options.mail_from,
+                options.rcpt_to,
+                message,
+                &client,
+                failure,
+            );
+            return smtp_common.emptyResult(ctx);
         },
     }
 }
@@ -86,32 +92,18 @@ pub fn runSmtpSendWith(
             );
             const message = try buildMessage(ctx, options, failure);
             defer ctx.allocator.free(message);
-            try execute(ctx, options, message, client, failure);
-            return emptyResult(ctx);
+            try smtp_common.sendMessage(
+                ctx,
+                options.connection,
+                options.mail_from,
+                options.rcpt_to,
+                message,
+                client,
+                failure,
+            );
+            return smtp_common.emptyResult(ctx);
         },
     }
-}
-
-fn execute(
-    ctx: *RunCtx,
-    options: Options,
-    message: []const u8,
-    client: anytype,
-    failure: ?*Fail,
-) SmtpSendError!void {
-    var session = smtp.Client(@TypeOf(client)).init(
-        ctx.allocator,
-        ctx.io,
-        client,
-        .{ .timeout_ms = options.connection.timeout_ms },
-    );
-    defer session.deinit();
-    session.send(options.mail_from, options.rcpt_to, message) catch |send_error|
-        return smtp_common.failSmtp(
-            send_error,
-            failure,
-            "SMTP send",
-        );
 }
 
 fn buildMessage(
@@ -120,13 +112,13 @@ fn buildMessage(
     failure: ?*Fail,
 ) SmtpSendError![]u8 {
     const body = if (options.file_body) |path|
-        try readLocalFile(ctx, path, failure)
+        try smtp_common.readLocalFile(ctx, path, failure)
     else
         null;
     defer if (body) |bytes| ctx.allocator.free(bytes);
 
     const attachment_data = if (options.file_att) |path|
-        try readLocalFile(ctx, path, failure)
+        try smtp_common.readLocalFile(ctx, path, failure)
     else
         null;
     defer if (attachment_data) |bytes| ctx.allocator.free(bytes);
@@ -141,7 +133,7 @@ fn buildMessage(
         .from_name = options.from_name,
         .to = options.to,
         .subject = options.subject,
-        .date_unix_seconds = currentUnixSeconds(ctx),
+        .date_unix_seconds = smtp_common.currentUnixSeconds(ctx),
         .body = body,
         .attachment = attachment,
     }) catch |message_error| return smtp_common.failSmtp(
@@ -149,28 +141,6 @@ fn buildMessage(
         failure,
         "SMTP message",
     );
-}
-
-fn readLocalFile(
-    ctx: *RunCtx,
-    path: []const u8,
-    failure: ?*Fail,
-) SmtpSendError![]u8 {
-    return std.Io.Dir.cwd().readFileAlloc(
-        ctx.io,
-        path,
-        ctx.allocator,
-        .limited(max_local_file_bytes),
-    ) catch |read_error| switch (read_error) {
-        error.OutOfMemory => error.OutOfMemory,
-        else => {
-            smtp_common.setOperationFailure(
-                failure,
-                "SMTP local file",
-            );
-            return error.FileIo;
-        },
-    };
 }
 
 fn parseOptions(
@@ -257,20 +227,6 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     }
     try buf.print("\nExample: {s}", .{meta.example});
     return buf.toOwned();
-}
-
-fn currentUnixSeconds(ctx: *RunCtx) u32 {
-    const value = std.Io.Timestamp.now(ctx.io, .real);
-    const seconds = @divFloor(value.nanoseconds, std.time.ns_per_s);
-    if (seconds < 0) return 0;
-    if (seconds > std.math.maxInt(u32)) {
-        return std.math.maxInt(u32);
-    }
-    return @intCast(seconds);
-}
-
-fn emptyResult(ctx: *RunCtx) SmtpSendError![]u8 {
-    return ctx.allocator.dupe(u8, "") catch error.OutOfMemory;
 }
 
 const harness = @import("../test_harness.zig");

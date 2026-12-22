@@ -2720,6 +2720,32 @@ pub fn tool222Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool222_specs, null) catch unreachable;
 }
 
+/// 工具 223 参数表（对照 `000223.c` / `spec/netwox/smtp/223.md`）。
+const tool223_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 25)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('F', "mail-from", "MAIL FROM address", "me@example.com")),
+    adv(ArgSpec.optionalString('R', "rcpt-to", "RCPT TO address", "you@example.fr")),
+    ArgSpec.requiredString('f', "from", "From header address"),
+    ArgSpec.optionalString('n', "from-name", "From display name", null),
+    ArgSpec.requiredString('r', "to", "To header address"),
+    ArgSpec.requiredString('S', "subject", "mail subject"),
+    ArgSpec.optionalString('B', "file-body", "file containing email body", "file-body.txt"),
+    ArgSpec.requiredString('A', "file-fwd", "file containing email to forward"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
+};
+
+pub fn tool223Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool223_specs, null) catch unreachable;
+}
+
 pub fn tool4Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool4_specs, null) catch unreachable;
 }
@@ -2891,6 +2917,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         220 => tool220Schema(),
         221 => tool221Schema(),
         222 => tool222Schema(),
+        223 => tool223Schema(),
         else => null,
     };
 }
@@ -3569,6 +3596,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Suppress links pointing to local URLs in an HTML file.",
             .example = "nz 222 --src-file in.htm --dst-file out.htm",
             .usage = "nz 222|-|html-unlink-local -i file -o file",
+        },
+        223 => .{
+            .help = "Forward an email through an SMTP server.",
+            .example = "nz 223 --dst-ip 192.0.2.1 --file-fwd saved.eml --from fwd@lab --to rcpt@lab --subject Fwd",
+            .usage = "nz 223|-|smtp-fwd -i ip [-p port] -f from [-n name] -r to -S subject -A file-fwd [-F mail-from] [-R rcpt-to] [-B body-file] [-T ms] [advanced]",
         },
         169 => .{
             .help = "Display simple network configuration easy to parse.",
