@@ -34,7 +34,7 @@
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
 | `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 官方用例全部需管理员（`netwibtest_testadm`）且为 5 秒实时抓包：语义部分已移植（含官方过滤器 `ip or not ip`）；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
-| `snmp`（netwox `modules/snmp`，netwibtest 无独立用例） | `net/snmp.zig`：`snmp_v1_community_public_default`、`snmp_get_prints_synth_value`、`snmp_walk_getnext_until_dataend`、`snmp_walk_v1_ends_on_errorstatus`、`snmp_trap_v1_no_reply`、`snmp_bad_response_is_protocol_error`、`snmp_display_off_by_default`、`snmp_v3_usm_not_implemented` | ⚠️ | v1/v2c GET/GETNEXT 与 v1 Trap 编码/解码/发送、Walk 终止、RESPONSE 匹配与错误校验；v3 USM、Trap2/Inform/SET 待续 |
+| `snmp`（netwox `modules/snmp`，netwibtest 无独立用例） | `net/snmp.zig`：`snmp_v1_community_public_default`、`snmp_get_prints_synth_value`、`snmp_walk_getnext_until_dataend`、`snmp_walk_v1_ends_on_errorstatus`、`snmp_trap_v1_no_reply`、`snmp_trap2_three_varbinds`、`snmp_bad_response_is_protocol_error`、`snmp_display_off_by_default`、`snmp_v3_usm_not_implemented` | ⚠️ | v1/v2c GET/GETNEXT、v1 Trap 与 v2 Trap2 编码/解码/发送、Walk 终止、RESPONSE 匹配与错误校验；v3 USM、Inform/SET 待续 |
 
 ## pkt
 

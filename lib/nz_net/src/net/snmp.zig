@@ -17,6 +17,10 @@ pub const default_port: u16 = 161;
 pub const default_timeout_ms: u32 = 10_000;
 /// SNMPv1/v2c 缺省 community。
 pub const default_community = "public";
+/// SNMPv2 `sysUpTime.0` OID。
+pub const sys_up_time_oid = ".1.3.6.1.2.1.1.3.0";
+/// SNMPv2 `snmpTrapOID.0` OID。
+pub const snmp_trap_oid = ".1.3.6.1.6.3.1.1.4.1.0";
 
 /// SNMP 版本。
 pub const Version = enum(u8) {
@@ -207,6 +211,18 @@ pub const Trap = struct {
     value: Value,
 };
 
+/// 待编码/发送的 SNMPv2 Trap2。
+pub const Trap2 = struct {
+    /// `snmpTrapOID.0` 的值。
+    enterprise: asn1.Oid,
+    /// `sysUpTime.0` 的 TimeTicks 数值。
+    timestamp: u32,
+    /// 用户 varbind 的 OID。
+    oid_name: asn1.Oid,
+    /// 用户 varbind 的值。
+    value: Value,
+};
+
 /// 解码后的 SNMPv1/v2c 消息。
 pub const DecodedMessage = struct {
     allocator: std.mem.Allocator,
@@ -337,6 +353,71 @@ pub fn encodeTrap(
     return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
+/// 编码 SNMPv2 Trap2 消息（三个 varbind）。
+pub fn encodeTrap2(
+    allocator: std.mem.Allocator,
+    config: Config,
+    trap: Trap2,
+    request_id: i64,
+) Error![]u8 {
+    if (config.version == .v3) return error.NotImplemented;
+    var sys_oid = asn1.Oid.parse(allocator, sys_up_time_oid) catch |error_value|
+        return mapAsn1Error(error_value);
+    defer sys_oid.deinit();
+    var trap_oid = asn1.Oid.parse(allocator, snmp_trap_oid) catch |error_value|
+        return mapAsn1Error(error_value);
+    defer trap_oid.deinit();
+
+    var varbinds: std.ArrayList(u8) = .empty;
+    defer varbinds.deinit(allocator);
+    try appendVarbindUnsigned(
+        allocator,
+        &varbinds,
+        sys_oid,
+        0x43,
+        trap.timestamp,
+    );
+    try appendVarbindOid(
+        allocator,
+        &varbinds,
+        trap_oid,
+        trap.enterprise,
+    );
+    try appendVarbind(
+        allocator,
+        &varbinds,
+        trap.oid_name,
+        trap.value,
+    );
+    var varlist: std.ArrayList(u8) = .empty;
+    defer varlist.deinit(allocator);
+    try appendTlv(allocator, &varlist, 0x30, varbinds.items);
+
+    var pdu: std.ArrayList(u8) = .empty;
+    defer pdu.deinit(allocator);
+    try appendSigned(allocator, &pdu, 0x02, request_id);
+    try appendSigned(allocator, &pdu, 0x02, 0);
+    try appendSigned(allocator, &pdu, 0x02, 0);
+    pdu.appendSlice(allocator, varlist.items) catch
+        return error.OutOfMemory;
+
+    var content: std.ArrayList(u8) = .empty;
+    defer content.deinit(allocator);
+    try appendSigned(
+        allocator,
+        &content,
+        0x02,
+        config.version.wireValue(),
+    );
+    try appendOctetString(allocator, &content, config.community);
+    try appendTlv(allocator, &content, PduType.trap2.tag(), pdu.items);
+
+    var packet: std.ArrayList(u8) = .empty;
+    errdefer packet.deinit(allocator);
+    try appendTlv(allocator, &packet, 0x30, content.items);
+    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
 fn encodeSingleVarbindRequest(
     allocator: std.mem.Allocator,
     config: Config,
@@ -396,6 +477,33 @@ fn appendVarbind(
     defer varbind.deinit(allocator);
     try appendOid(allocator, &varbind, oid);
     try appendTlv(allocator, &varbind, value.tag, value.data);
+    try appendTlv(allocator, out, 0x30, varbind.items);
+}
+
+fn appendVarbindUnsigned(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    oid: asn1.Oid,
+    tag: u8,
+    value: u64,
+) Error!void {
+    var varbind: std.ArrayList(u8) = .empty;
+    defer varbind.deinit(allocator);
+    try appendOid(allocator, &varbind, oid);
+    try appendUnsigned(allocator, &varbind, tag, value);
+    try appendTlv(allocator, out, 0x30, varbind.items);
+}
+
+fn appendVarbindOid(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    oid: asn1.Oid,
+    value_oid: asn1.Oid,
+) Error!void {
+    var varbind: std.ArrayList(u8) = .empty;
+    defer varbind.deinit(allocator);
+    try appendOid(allocator, &varbind, oid);
+    try appendOid(allocator, &varbind, value_oid);
     try appendTlv(allocator, out, 0x30, varbind.items);
 }
 
@@ -620,6 +728,23 @@ pub fn Session(comptime Transport: type) type {
                 self.allocator,
                 self.config,
                 trap,
+            );
+            defer self.allocator.free(payload);
+            if (self.config.display) {
+                try self.displayWire(payload);
+            }
+            self.transport.send(payload) catch |send_error|
+                return mapTransportError(send_error);
+        }
+
+        /// 发送一个 SNMPv2 Trap2，不等待响应。
+        pub fn sendTrap2(self: *@This(), trap: Trap2) Error!void {
+            const request_id = self.nextRequestId();
+            const payload = try encodeTrap2(
+                self.allocator,
+                self.config,
+                trap,
+                request_id,
             );
             defer self.allocator.free(payload);
             if (self.config.display) {
@@ -1164,6 +1289,78 @@ test "snmp_trap_v1_no_reply" {
         "router",
         decoded.varbinds.items[0].value.data,
     );
+}
+
+test "snmp_trap2_three_varbinds" {
+    const allocator = std.testing.allocator;
+    var enterprise = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9");
+    defer enterprise.deinit();
+    var oid_name = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9.1.1");
+    defer oid_name.deinit();
+    var expected_sys_oid = try asn1.Oid.parse(
+        allocator,
+        sys_up_time_oid,
+    );
+    defer expected_sys_oid.deinit();
+    var expected_trap_oid = try asn1.Oid.parse(
+        allocator,
+        snmp_trap_oid,
+    );
+    defer expected_trap_oid.deinit();
+    const trap = Trap2{
+        .enterprise = enterprise,
+        .timestamp = 100,
+        .oid_name = oid_name,
+        .value = .{ .tag = 0x04, .data = "alert" },
+    };
+    const responses = [_]FakeResponse{};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{
+            .version = .v2c,
+            .request_id_seed = 0x4321,
+        },
+    );
+
+    try session.sendTrap2(trap);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        transport.timeout_requests.items.len,
+    );
+
+    var decoded = try decodeMessage(allocator, transport.sent.items[0]);
+    defer decoded.deinit();
+    try std.testing.expectEqual(Version.v2c, decoded.version);
+    try std.testing.expectEqual(PduType.trap2, decoded.pdu_type);
+    try std.testing.expectEqual(@as(i64, 0x4321), decoded.request_id);
+    try std.testing.expectEqual(@as(i64, 0), decoded.error_status);
+    try std.testing.expectEqual(@as(i64, 0), decoded.error_index);
+    try std.testing.expectEqual(@as(usize, 3), decoded.varbinds.items.len);
+
+    const sys_var = decoded.varbinds.items[0];
+    try std.testing.expect(sys_var.oid.eql(expected_sys_oid));
+    try std.testing.expectEqual(@as(u8, 0x43), sys_var.value.tag);
+    try std.testing.expectEqual(
+        @as(u64, 100),
+        try decodeUnsigned(sys_var.value.data),
+    );
+
+    const trap_var = decoded.varbinds.items[1];
+    try std.testing.expect(trap_var.oid.eql(expected_trap_oid));
+    try std.testing.expectEqual(@as(u8, 0x06), trap_var.value.tag);
+    var trap_value_oid = try decodeOid(allocator, trap_var.value.data);
+    defer trap_value_oid.deinit();
+    try std.testing.expect(trap_value_oid.eql(enterprise));
+
+    const user_var = decoded.varbinds.items[2];
+    try std.testing.expect(user_var.oid.eql(oid_name));
+    try std.testing.expectEqual(@as(u8, 0x04), user_var.value.tag);
+    try std.testing.expectEqualStrings("alert", user_var.value.data);
 }
 
 test "snmp_bad_response_is_protocol_error" {

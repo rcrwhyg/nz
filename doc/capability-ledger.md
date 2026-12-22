@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 171 |
-| 已登记未实现 | 34 |
+| 已实现 | 172 |
+| 已登记未实现 | 33 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **171 / 186（91.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **172 / 186（92.5%）** |
 
 ## 按族
 
@@ -33,7 +33,7 @@
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 7 | 0 | 0 |
 | client-tcp-http-spider | 6 | 6 | 0 | 0 |
-| client-udp-snmp | 6 | 3 | 3 | 0 |
+| client-udp-snmp | 6 | 4 | 2 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 0 | 5 | 0 |
@@ -190,6 +190,7 @@
 | 159 | `snmp-get` | SNMP Get |
 | 160 | `snmp-walk` | SNMP Walk |
 | 161 | `snmp-trap` | SNMP Trap |
+| 162 | `snmp-trap2` | SNMP Trap2 |
 | 165 | `tftp-get` | TFTP client : get a file |
 | 166 | `tftp-put` | TFTP client : put a file |
 | 167 | `tftp-server` | TFTP server |
