@@ -76,6 +76,8 @@ pub const Error = error{
     Timeout,
     /// 状态行、头或 body 不符合预期。
     Protocol,
+    /// 请求体文件读取失败。
+    FileIo,
     /// 输出 writer 失败。
     Output,
 };
@@ -156,9 +158,10 @@ pub const Client = struct {
         method: Method,
         uri_text: []const u8,
     ) Error!PreparedRequest {
-        return self.prepareRequestWithBody(
+        return self.prepareRequestInternal(
             method,
             uri_text,
+            null,
             null,
             null,
         );
@@ -171,6 +174,40 @@ pub const Client = struct {
         uri_text: []const u8,
         body: ?[]const u8,
         content_type: ?[]const u8,
+    ) Error!PreparedRequest {
+        return self.prepareRequestInternal(
+            method,
+            uri_text,
+            if (body) |payload| payload.len else null,
+            content_type,
+            body,
+        );
+    }
+
+    /// 仅构造 Content-Length 头，供文件流式请求体随后发送。
+    pub fn prepareRequestWithContentLength(
+        self: *Client,
+        method: Method,
+        uri_text: []const u8,
+        content_length: ?u64,
+        content_type: ?[]const u8,
+    ) Error!PreparedRequest {
+        return self.prepareRequestInternal(
+            method,
+            uri_text,
+            content_length,
+            content_type,
+            null,
+        );
+    }
+
+    fn prepareRequestInternal(
+        self: *Client,
+        method: Method,
+        uri_text: []const u8,
+        content_length: ?u64,
+        content_type: ?[]const u8,
+        body: ?[]const u8,
     ) Error!PreparedRequest {
         if (self.config.use_proxy and self.config.proxy_ip == null) {
             return error.InvalidParameter;
@@ -237,18 +274,18 @@ pub const Client = struct {
                 .{self.config.user_agent},
             ) catch return error.OutOfMemory;
         }
-        if (body) |payload| {
-            if (content_type) |value| {
-                request.print(
-                    self.allocator,
-                    "Content-Type: {s}\r\n",
-                    .{value},
-                ) catch return error.OutOfMemory;
-            }
+        if (content_type) |value| {
+            request.print(
+                self.allocator,
+                "Content-Type: {s}\r\n",
+                .{value},
+            ) catch return error.OutOfMemory;
+        }
+        if (content_length) |length| {
             request.print(
                 self.allocator,
                 "Content-Length: {d}\r\n",
-                .{payload.len},
+                .{length},
             ) catch return error.OutOfMemory;
         }
         request.appendSlice(self.allocator, "\r\n") catch
@@ -291,7 +328,50 @@ pub const Client = struct {
     ) Error!ResponseInfo {
         transport.write(request.request_bytes) catch |write_error|
             return mapTransportError(write_error);
+        return self.readResponse(
+            transport,
+            header_output,
+            body_output,
+        );
+    }
 
+    /// 发送请求头，随后流式发送已打开文件作为请求体，再解析响应。
+    pub fn executeWithFile(
+        self: *Client,
+        transport: anytype,
+        request: *const PreparedRequest,
+        file: std.Io.File,
+        header_output: ?*std.Io.Writer,
+        body_output: ?*std.Io.Writer,
+    ) Error!ResponseInfo {
+        transport.write(request.request_bytes) catch |write_error|
+            return mapTransportError(write_error);
+        var buffer: [8192]u8 = undefined;
+        var offset: u64 = 0;
+        while (true) {
+            const count = file.readPositionalAll(
+                self.io,
+                &buffer,
+                offset,
+            ) catch return error.FileIo;
+            if (count == 0) break;
+            offset += count;
+            transport.write(buffer[0..count]) catch |write_error|
+                return mapTransportError(write_error);
+        }
+        return self.readResponse(
+            transport,
+            header_output,
+            body_output,
+        );
+    }
+
+    fn readResponse(
+        self: *Client,
+        transport: anytype,
+        header_output: ?*std.Io.Writer,
+        body_output: ?*std.Io.Writer,
+    ) Error!ResponseInfo {
         var reader = sock.TcpLineReader(@TypeOf(transport)).init(
             self.allocator,
             transport,
@@ -691,4 +771,56 @@ test "http_post_sends_parameters" {
             "a=1&b=2",
         request.request_bytes,
     );
+}
+
+test "http_put_streams_file_body" {
+    const allocator = std.testing.allocator;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "upload.bin" },
+    );
+    defer allocator.free(local_path);
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = local_path,
+        .data = "payload",
+    });
+    var file = try std.Io.Dir.cwd().openFile(
+        std.testing.io,
+        local_path,
+        .{},
+    );
+    defer file.close(std.testing.io);
+
+    const events = [_]sock.FakeTcpEvent{.{ .data = "HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n" }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client.init(allocator, std.testing.io, .{});
+    var request = try client.prepareRequestWithContentLength(
+        .put,
+        "http://example.test/upload",
+        7,
+        null,
+    );
+    defer request.deinit(allocator);
+
+    var response = try client.executeWithFile(
+        &fake,
+        &request,
+        file,
+        null,
+        null,
+    );
+    defer response.deinit(allocator);
+
+    try std.testing.expectEqualStrings(
+        "PUT /upload HTTP/1.0\r\n" ++
+            "Host: example.test\r\n" ++
+            "Content-Length: 7\r\n" ++
+            "\r\n",
+        fake.sent.items[0],
+    );
+    try std.testing.expectEqualStrings("payload", fake.sent.items[1]);
+    try std.testing.expectEqual(@as(u16, 200), response.status_code);
 }

@@ -1683,6 +1683,25 @@ pub fn tool120Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool120_specs, null) catch unreachable;
 }
 
+/// 工具 121 参数表（对照 `000121.c` / `spec/netwox/http/121.md`）。
+const tool121_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri to download"),
+    ArgSpec.requiredString('B', "file-body", "file containing body"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
+    ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
+    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+};
+
+pub fn tool121Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool121_specs, null) catch unreachable;
+}
+
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2557,6 +2576,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         118 => tool118Schema(),
         119 => tool119Schema(),
         120 => tool120Schema(),
+        121 => tool121Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -3062,6 +3082,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an HTTP POST request.",
             .example = "nz 120 --uri http://192.0.2.1/form --parameters \"k=v\"",
             .usage = "nz 120|-|http-post -u uri [-a parameters] [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-b|+b] [-B file] [-T ms]",
+        },
+        121 => .{
+            .help = "Send an HTTP PUT request with a local file body.",
+            .example = "nz 121 --uri http://192.0.2.1/upload --file-body payload.bin",
+            .usage = "nz 121|-|http-put -u uri -B file [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-T ms]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",

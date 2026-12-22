@@ -36,6 +36,9 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - `prepareRequestWithBody` 支持固定请求体，按需发送 Content-Type 与
   精确 Content-Length；POST 发送原样
   `application/x-www-form-urlencoded` 参数（工具 120）。
+- `prepareRequestWithContentLength` 与 `executeWithFile` 支持文件请求体：
+  PUT 按文件大小发精确 Content-Length，再以 8 KiB 块流式发送内容，
+  不添加 Content-Type（工具 121）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -52,13 +55,14 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_non_http_scheme_fails_direct`
 - [x] `http_head_no_body_io`
 - [x] `http_post_sends_parameters`
+- [x] `http_put_streams_file_body`
 - [ ] `url_download_size_prints_uint32`
 - [ ] `http_server_rootdir_default_dot`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：POST/PUT 请求体、URL 下载与静态 HTTP 服务
-端尚未实现；真 TCP 80 在 CI 不测，HTTPS 属 modern。
+库代码目标 ≥ 95%。缺口：DELETE/TRACE/OPTIONS 请求、URL 下载与静态
+HTTP 服务端尚未实现；真 TCP 80 在 CI 不测，HTTPS 属 modern。
 
 ## 依赖
 

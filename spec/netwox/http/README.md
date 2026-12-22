@@ -28,7 +28,7 @@
 | [212.md](212.md) | 212 | `spider-url-to-file` |
 | [222.md](222.md) | 222 | `html-unlink-local` |
 
-状态：工具 118 `http-get`、119 `http-head`、120 `http-post`、
+状态：工具 118 `http-get`、119 `http-head`、120 `http-post`、121 `http-put`、
 133 `url-convert`、134 `html-urls`、135 `html-abs`、
 137 `spider-conf-sample`、211 `spider-file-to-url`、
 212 `spider-url-to-file`、222 `html-unlink-local` 已实现；其余工具

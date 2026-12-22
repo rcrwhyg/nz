@@ -114,12 +114,53 @@ pub fn executeReal(
     body_output: ?BodyOutput,
     failure: ?*Fail,
 ) Error!void {
+    return executeRealInternal(
+        ctx,
+        options,
+        method,
+        body,
+        null,
+        body_output,
+        failure,
+    );
+}
+
+/// 打开真实 TCP 连接并流式发送本地文件作为请求体。
+pub fn executeFileReal(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    file: std.Io.File,
+    failure: ?*Fail,
+) Error!void {
+    return executeRealInternal(
+        ctx,
+        options,
+        method,
+        null,
+        file,
+        null,
+        failure,
+    );
+}
+
+fn executeRealInternal(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    body: ?RequestBody,
+    upload_file: ?std.Io.File,
+    body_output: ?BodyOutput,
+    failure: ?*Fail,
+) Error!void {
     var client = buildClient(ctx, options);
     var request = prepareRequest(
+        ctx,
         &client,
         options,
         method,
         body,
+        upload_file,
         failure,
     ) catch |prepare_error| return prepare_error;
     defer request.deinit(ctx.allocator);
@@ -161,6 +202,7 @@ pub fn executeReal(
         &client,
         &request,
         &transport,
+        upload_file,
         body_output,
         failure,
     );
@@ -177,12 +219,61 @@ pub fn executeWithInjected(
     resolver: anytype,
     failure: ?*Fail,
 ) Error!void {
+    return executeInjectedInternal(
+        ctx,
+        options,
+        method,
+        body,
+        null,
+        body_output,
+        transport,
+        resolver,
+        failure,
+    );
+}
+
+/// 注入 TCP 通道并流式发送本地文件作为请求体。
+pub fn executeFileInjected(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    file: std.Io.File,
+    transport: anytype,
+    resolver: anytype,
+    failure: ?*Fail,
+) Error!void {
+    return executeInjectedInternal(
+        ctx,
+        options,
+        method,
+        null,
+        file,
+        null,
+        transport,
+        resolver,
+        failure,
+    );
+}
+
+fn executeInjectedInternal(
+    ctx: *RunCtx,
+    options: Options,
+    method: http.Method,
+    body: ?RequestBody,
+    upload_file: ?std.Io.File,
+    body_output: ?BodyOutput,
+    transport: anytype,
+    resolver: anytype,
+    failure: ?*Fail,
+) Error!void {
     var client = buildClient(ctx, options);
     var request = try prepareRequest(
+        ctx,
         &client,
         options,
         method,
         body,
+        upload_file,
         failure,
     );
     defer request.deinit(ctx.allocator);
@@ -193,18 +284,33 @@ pub fn executeWithInjected(
         &client,
         &request,
         transport,
+        upload_file,
         body_output,
         failure,
     );
 }
 
 fn prepareRequest(
+    ctx: *RunCtx,
     client: *http.Client,
     options: Options,
     method: http.Method,
     body: ?RequestBody,
+    upload_file: ?std.Io.File,
     failure: ?*Fail,
 ) Error!http.PreparedRequest {
+    if (upload_file) |file| {
+        const stat = file.stat(ctx.io) catch {
+            setOperationFailure(failure, "HTTP body file");
+            return error.FileIo;
+        };
+        return client.prepareRequestWithContentLength(
+            method,
+            options.uri,
+            stat.size,
+            null,
+        ) catch |prepare_error| failHttp(prepare_error, failure);
+    }
     return client.prepareRequestWithBody(
         method,
         options.uri,
@@ -240,6 +346,7 @@ fn executeWithTransport(
     client: *http.Client,
     request: *const http.PreparedRequest,
     transport: anytype,
+    upload_file: ?std.Io.File,
     body_output: ?BodyOutput,
     failure: ?*Fail,
 ) Error!void {
@@ -281,12 +388,21 @@ fn executeWithTransport(
         }
     }
 
-    var response = client.execute(
-        transport,
-        request,
-        header_writer,
-        body_writer,
-    ) catch |request_error| return failHttp(request_error, failure);
+    var response = (if (upload_file) |file|
+        client.executeWithFile(
+            transport,
+            request,
+            file,
+            header_writer,
+            body_writer,
+        )
+    else
+        client.execute(
+            transport,
+            request,
+            header_writer,
+            body_writer,
+        )) catch |request_error| return failHttp(request_error, failure);
     defer response.deinit(ctx.allocator);
 
     if (header_file != null) {
@@ -355,6 +471,10 @@ pub fn failHttp(
         error.Protocol => {
             setOperationFailure(failure, "HTTP protocol");
             return error.Protocol;
+        },
+        error.FileIo => {
+            setOperationFailure(failure, "HTTP body file");
+            return error.FileIo;
         },
         error.Output => {
             setOperationFailure(failure, "HTTP output");
