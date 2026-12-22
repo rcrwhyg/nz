@@ -4,47 +4,25 @@
 //! PASS/NICK/USER 注册后处理服务端 PING 与本地 `/join`、`/part`、普通消息。
 
 const std = @import("std");
-const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
 const client_common = @import("transport_client_common.zig");
+const irc_common = @import("irc_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
-const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
-const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
-const SockInfo = client_socket.SockInfo;
 const irc = nz_net.net.irc;
 const network_poll_timeout_ms: u32 = 1;
 
 /// 工具 152 失败。
-pub const IrcClientError = irc.Error || error{
-    /// 参数解析失败。
-    Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
-    /// 标准输出失败。
-    Output,
-};
-
-const ConnectionOptions = struct {
-    destination_ip: IpAddress,
-    destination_port: u16,
-    source_ip: ?IpAddress,
-    source_port: u16,
-    device: ?[]const u8,
-    source_ethernet: ?EthernetAddress,
-    destination_ethernet: ?EthernetAddress,
-    ip4_options: []const u8,
-    ip6_extensions: []const u8,
-};
+pub const IrcClientError = irc_common.Error;
 
 const Options = struct {
-    connection: ConnectionOptions,
+    connection: irc_common.ConnectionOptions,
     nickname: []const u8,
     username: []const u8,
     password: []const u8,
@@ -68,27 +46,30 @@ pub fn runIrcClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options.connection, failure);
-            var client = try openTcp(ctx, options.connection, failure);
+            try irc_common.ensureTransportSupported(options.connection, failure);
+            var client = try irc_common.openTcp(
+                ctx,
+                options.connection,
+                failure,
+            );
             defer client.close();
-            const local_ip = client.localIp() orelse {
-                setOperationFailure(failure, "IRC local address");
-                return error.Channel;
-            };
-            const remote_ip = client.remoteIp() orelse
-                options.connection.destination_ip;
+            const endpoints = try irc_common.resolveEndpoints(
+                &client,
+                options.connection.destination_ip,
+                failure,
+            );
             var stdin_buffer: [4096]u8 = undefined;
             var input = client_common.LineInput.init(ctx.io, &stdin_buffer);
             try execute(
                 ctx,
                 options,
                 &client,
-                local_ip,
-                remote_ip,
+                endpoints.local,
+                endpoints.remote,
                 &input,
                 failure,
             );
-            return emptyResult(ctx);
+            return irc_common.emptyResult(ctx);
         },
     }
 }
@@ -107,29 +88,24 @@ pub fn runIrcClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options.connection, failure);
-            const local_ip = client.localIp() orelse {
-                setOperationFailure(failure, "IRC local address");
-                return error.Channel;
-            };
-            const remote_ip = client.remoteIp() orelse
-                options.connection.destination_ip;
+            try irc_common.ensureTransportSupported(options.connection, failure);
+            const endpoints = try irc_common.resolveEndpoints(
+                client,
+                options.connection.destination_ip,
+                failure,
+            );
             try execute(
                 ctx,
                 options,
                 client,
-                local_ip,
-                remote_ip,
+                endpoints.local,
+                endpoints.remote,
                 input,
                 failure,
             );
-            return emptyResult(ctx);
+            return irc_common.emptyResult(ctx);
         },
     }
-}
-
-fn emptyResult(ctx: *RunCtx) IrcClientError![]u8 {
-    return ctx.allocator.dupe(u8, "") catch error.OutOfMemory;
 }
 
 fn execute(
@@ -155,7 +131,7 @@ fn execute(
         local_ip,
         remote_ip,
     ) catch |session_error|
-        return mapIrcError(session_error, failure, "IRC registration");
+        return irc_common.failIrc(session_error, failure, "IRC registration");
     try interactiveLoop(ctx, &session, input, failure);
 }
 
@@ -175,10 +151,7 @@ fn interactiveLoop(
         const line = line_optional orelse break;
         try handleKeyboardLine(ctx, session, &channel, line, failure);
     }
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "IRC output");
-        return error.Output;
-    };
+    ctx.stdout.flush() catch return irc_common.failOutput(failure);
 }
 
 fn drainNetwork(
@@ -188,7 +161,7 @@ fn drainNetwork(
 ) IrcClientError!bool {
     while (true) {
         const event = session.readLine(network_poll_timeout_ms) catch |read_error|
-            return mapIrcError(read_error, failure, "IRC receive");
+            return irc_common.failIrc(read_error, failure, "IRC receive");
         switch (event) {
             .timeout => return false,
             .ended => return true,
@@ -210,12 +183,12 @@ fn handleServerLine(
 ) IrcClientError!void {
     try writeDisplayLine(ctx, line, failure);
     const parsed = irc.parseLine(line) catch |protocol_error|
-        return mapIrcError(protocol_error, failure, "IRC protocol");
+        return irc_common.failIrc(protocol_error, failure, "IRC protocol");
     switch (parsed.command) {
         .ping => {
             try writeScreen(ctx, "I answered to this ping\n", failure);
             session.pong(parsed.parameters) catch |send_error|
-                return mapIrcError(send_error, failure, "IRC send");
+                return irc_common.failIrc(send_error, failure, "IRC send");
         },
         else => {},
     }
@@ -240,7 +213,7 @@ fn handleKeyboardLine(
     if (line[0] == '/') {
         const command_text = line[1..];
         const parsed = irc.parseLine(command_text) catch |protocol_error|
-            return mapIrcError(protocol_error, failure, "IRC protocol");
+            return irc_common.failIrc(protocol_error, failure, "IRC protocol");
         switch (parsed.command) {
             .join => try replaceChannel(
                 ctx,
@@ -251,12 +224,12 @@ fn handleKeyboardLine(
             else => {},
         }
         session.sendRaw(command_text) catch |send_error|
-            return mapIrcError(send_error, failure, "IRC send");
+            return irc_common.failIrc(send_error, failure, "IRC send");
         return;
     }
     if (channel.*) |name| {
         session.privmsg(name, line) catch |send_error|
-            return mapIrcError(send_error, failure, "IRC send");
+            return irc_common.failIrc(send_error, failure, "IRC send");
     } else {
         try writeScreen(
             ctx,
@@ -299,14 +272,9 @@ fn writeDisplayLine(
         ) catch return error.OutOfMemory;
     }
     output.append(ctx.allocator, '\n') catch return error.OutOfMemory;
-    ctx.stdout.writeAll(output.items) catch {
-        setOperationFailure(failure, "IRC output");
-        return error.Output;
-    };
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "IRC output");
-        return error.Output;
-    };
+    ctx.stdout.writeAll(output.items) catch
+        return irc_common.failOutput(failure);
+    ctx.stdout.flush() catch return irc_common.failOutput(failure);
 }
 
 fn writeScreen(
@@ -314,74 +282,8 @@ fn writeScreen(
     text: []const u8,
     failure: ?*Fail,
 ) IrcClientError!void {
-    ctx.stdout.writeAll(text) catch {
-        setOperationFailure(failure, "IRC output");
-        return error.Output;
-    };
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "IRC output");
-        return error.Output;
-    };
-}
-
-fn ensureTransportSupported(
-    options: ConnectionOptions,
-    failure: ?*Fail,
-) IrcClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual IRC client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "IRC IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "IRC TCP local binding");
-        return error.NotImplemented;
-    }
-}
-
-fn openTcp(
-    ctx: *RunCtx,
-    options: ConnectionOptions,
-    failure: ?*Fail,
-) IrcClientError!client_socket.TcpClient {
-    const info: SockInfo = .{
-        .socket_type = .tcp_client,
-        .init_mode = client_socket.clientInitMode(
-            options.device != null,
-            options.source_ethernet != null,
-            options.destination_ethernet != null,
-        ),
-        .local_ip = options.source_ip,
-        .local_port = options.source_port,
-        .remote_ip = options.destination_ip,
-        .remote_port = options.destination_port,
-        .device = options.device,
-        .source_ethernet = options.source_ethernet,
-        .destination_ethernet = options.destination_ethernet,
-        .ip4_options = options.ip4_options,
-        .ip6_extensions = options.ip6_extensions,
-    };
-    return client_socket.openTcpClient(ctx.io, info) catch |open_error|
-        switch (open_error) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.InvalidParameter => {
-                setInvalid(failure, "IRC endpoint", "invalid");
-                return error.Parse;
-            },
-            error.NotImplemented => {
-                setNotImplemented(failure, "IRC TCP client");
-                return error.NotImplemented;
-            },
-            else => {
-                setOperationFailure(failure, "IRC TCP client");
-                return error.Channel;
-            },
-        };
+    ctx.stdout.writeAll(text) catch return irc_common.failOutput(failure);
+    ctx.stdout.flush() catch return irc_common.failOutput(failure);
 }
 
 fn parseOptions(
@@ -405,7 +307,10 @@ fn parseOptions(
         .help => |help| return .{ .help = help.include_advanced },
         .parsed => |*values| {
             return .{ .options = .{
-                .connection = try parseConnectionOptions(values, failure),
+                .connection = try irc_common.parseConnectionOptions(
+                    values,
+                    failure,
+                ),
                 .nickname = values.getString('n').?,
                 .username = values.getString('u').?,
                 .password = values.getString('w') orelse "",
@@ -413,50 +318,6 @@ fn parseOptions(
             } };
         },
     }
-}
-
-fn parseConnectionOptions(
-    values: *const ParsedArgs,
-    failure: ?*Fail,
-) IrcClientError!ConnectionOptions {
-    const destination_text = values.getString('i').?;
-    const destination_ip = IpAddress.parse(destination_text) catch {
-        setInvalid(failure, "dst-ip", destination_text);
-        return error.Parse;
-    };
-    return .{
-        .destination_ip = destination_ip,
-        .destination_port = try parsePortOption(
-            values,
-            'p',
-            "dst-port",
-            irc.default_port,
-            failure,
-        ),
-        .source_ip = try parseOptionalIp(values, 'I', "src-ip", failure),
-        .source_port = try parsePortOption(
-            values,
-            'P',
-            "src-port",
-            0,
-            failure,
-        ),
-        .device = optionalNonEmpty(values.getString('d')),
-        .source_ethernet = try parseOptionalEthernet(
-            values,
-            'E',
-            "src-eth",
-            failure,
-        ),
-        .destination_ethernet = try parseOptionalEthernet(
-            values,
-            'e',
-            "dst-eth",
-            failure,
-        ),
-        .ip4_options = values.getString('o') orelse "",
-        .ip6_extensions = values.getString('O') orelse "",
-    };
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
@@ -484,104 +345,10 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     return buf.toOwned();
 }
 
-fn parsePortOption(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    fallback_port: u16,
-    failure: ?*Fail,
-) IrcClientError!u16 {
-    if (!values.isset(key)) return fallback_port;
-    const raw = values.getU32(key).?;
-    if (raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 0-65535");
-        return error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalIp(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) IrcClientError!?IpAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return IpAddress.parse(text) catch {
-        setInvalid(failure, field, text);
-        return error.Parse;
-    };
-}
-
-fn parseOptionalEthernet(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) IrcClientError!?EthernetAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return nz_net.net.ethernet.parseEthernetAddress(text) catch {
-        setInvalid(failure, field, text);
-        return error.Parse;
-    };
-}
-
-fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
-    const value = text orelse return null;
-    return if (value.len == 0) null else value;
-}
-
-fn mapIrcError(
-    value: irc.Error,
-    failure: ?*Fail,
-    operation: []const u8,
-) IrcClientError {
-    return switch (value) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.InvalidParameter => {
-            setOperationFailure(failure, operation);
-            return error.InvalidParameter;
-        },
-        error.Protocol => {
-            setOperationFailure(failure, operation);
-            return error.Protocol;
-        },
-        error.Timeout => {
-            setOperationFailure(failure, "IRC timeout");
-            return error.Timeout;
-        },
-        error.Channel => {
-            setOperationFailure(failure, operation);
-            return error.Channel;
-        },
-    };
-}
-
 fn mapInputError(input_error: anyerror, failure: ?*Fail) IrcClientError {
     if (input_error == error.OutOfMemory) return error.OutOfMemory;
-    setOperationFailure(failure, "IRC input");
+    irc_common.setOperationFailure(failure, "IRC input");
     return error.Channel;
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
-    }
-}
-
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
-}
-
-fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
-    if (failure) |f| f.* = .{ .operation_failed = operation };
 }
 
 const harness = @import("../test_harness.zig");

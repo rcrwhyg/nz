@@ -219,6 +219,26 @@ pub fn Client(comptime Transport: type) type {
             try self.writeCommand("USER", parameter.items, display_name);
         }
 
+        /// 等待注册完成：自动应答 PING，并在 PING 或 376 后返回。
+        pub fn waitReady(self: *@This()) Error!void {
+            while (true) {
+                const event = try self.readLine(null);
+                const line = switch (event) {
+                    .line => |value| value,
+                    .ended, .timeout => return,
+                };
+                const parsed = try parseLine(line);
+                switch (parsed.command) {
+                    .ping => {
+                        try self.pong(parsed.parameters);
+                        return;
+                    },
+                    .numeric => |code| if (code == 376) return,
+                    else => {},
+                }
+            }
+        }
+
         /// 发送一行原始 IRC 命令；自动追加 CRLF。
         pub fn sendRaw(self: *@This(), line: []const u8) Error!void {
             if (containsLineBreak(line)) return error.InvalidParameter;
@@ -413,6 +433,42 @@ test "irc_read_line_and_send_pong" {
     try client.pong(parsed.parameters);
     try std.testing.expectEqualStrings(
         "PONG :server1\r\n",
+        fake.sent.items[0],
+    );
+}
+
+test "irc_wait_ready_stops_on_motd_end" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{ .data = ":server 001 alice :welcome\r\n" ++
+        ":server 376 alice :End of MOTD\r\n" ++
+        ":server PING :after\r\n" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(allocator, std.testing.io, &fake);
+    defer client.deinit();
+
+    try client.waitReady();
+    try std.testing.expectEqual(@as(usize, 0), fake.sent.items.len);
+}
+
+test "irc_wait_ready_answers_ping_and_stops" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{ .data = ":server 001 alice :welcome\r\n" ++
+        ":server PING :token\r\n" ++
+        ":server 376 alice :End of MOTD\r\n" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(allocator, std.testing.io, &fake);
+    defer client.deinit();
+
+    try client.waitReady();
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "PONG :token\r\n",
         fake.sent.items[0],
     );
 }
