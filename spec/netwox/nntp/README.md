@@ -1,15 +1,15 @@
 # NNTP 工具 spec
 
-相位：`spec/_index.md` 第 10 项（NNTP 族）。对照 [doc/netwox/proto-misc.md](../../../doc/netwox/proto-misc.md) NNTP 段。
+相位：`spec/_index.md` 第 10 项（NNTP 族）。对照 [doc/netwox/proto-misc.md](../../../doc/netwox/proto-misc.md) NNTP 段。库：[proto-nntp.md](../../netwib/proto-nntp.md)。
 
-口缺省 **119**。可选 `--user`/`--pass`（`-u`/`-a`）。`--timeout` **60000** ms。
+端口缺省 **119**。可选 `--user`/`--pass`（`-u`/`-a`）。`--timeout` **60000** ms。
 
-| 文件 | 号 | 建议名 |
-|------|----|--------|
-| [107.md](107.md) | 107 | `nntp-post` |
-| [108.md](108.md) | 108 | `nntp-list` |
-| [109.md](109.md) | 109 | `nntp-get` |
-| [172.md](172.md) | 172 | `nntp-range` |
-| [173.md](173.md) | 173 | `nntp-over` |
+| 文件 | 号 | 建议名 | 状态 |
+|------|----|--------|------|
+| [107.md](107.md) | 107 | `nntp-post` | `implemented` |
+| [108.md](108.md) | 108 | `nntp-list` | `draft` |
+| [109.md](109.md) | 109 | `nntp-get` | `draft` |
+| [172.md](172.md) | 172 | `nntp-range` | `draft` |
+| [173.md](173.md) | 173 | `nntp-over` | `draft` |
 
-状态均为 `draft`。
+CI 假通道，不对公网执行 NNTP 会话。

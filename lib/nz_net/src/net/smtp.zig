@@ -70,6 +70,8 @@ pub const MimeOptions = struct {
     from: []const u8,
     /// To 头地址。
     to: []const u8,
+    /// Newsgroups 头；设置后取代 To 头（NNTP 投稿使用）。
+    newsgroups: ?[]const u8 = null,
     /// Subject 原文。
     subject: []const u8,
     /// 写入 Date 头的 Unix 秒数（UTC）。
@@ -98,6 +100,9 @@ pub const MimeMessage = struct {
             containsLineBreak(options.from_name))
         {
             return error.InvalidParameter;
+        }
+        if (options.newsgroups) |newsgroups| {
+            if (containsLineBreak(newsgroups)) return error.InvalidParameter;
         }
         if (options.attachment) |attachment| {
             if (containsLineBreak(attachment.filename)) {
@@ -138,7 +143,13 @@ pub const MimeMessage = struct {
             options.from_name,
             options.from,
         );
-        try appendAddressHeader(allocator, &out, "To", "", options.to);
+        if (options.newsgroups) |newsgroups| {
+            try out.appendSlice(allocator, "Newsgroups: ");
+            try appendHeaderEncoded(allocator, &out, newsgroups);
+            try out.appendSlice(allocator, "\r\n");
+        } else {
+            try appendAddressHeader(allocator, &out, "To", "", options.to);
+        }
         try out.appendSlice(allocator, "Subject: ");
         try appendHeaderEncoded(allocator, &out, options.subject);
         try out.appendSlice(allocator, "\r\n");
@@ -801,6 +812,29 @@ test "smtp_probe_quit_only_177" {
     try client.probe();
     try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try std.testing.expectEqualStrings("QUIT\r\n", fake.sent.items[0]);
+}
+
+test "mailex_newsgroup_header" {
+    const allocator = std.testing.allocator;
+    const message = try MimeMessage.build(allocator, std.testing.io, .{
+        .from = "sender@example.com",
+        .to = "",
+        .newsgroups = "comp.test",
+        .subject = "hello",
+        .date_unix_seconds = 0,
+    });
+    defer allocator.free(message);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "From: <sender@example.com>\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        message,
+        "Newsgroups: comp.test\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(u8, message, "To:") == null);
 }
 
 test "mailex_body_attachment_multipart" {
