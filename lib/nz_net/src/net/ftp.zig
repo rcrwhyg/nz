@@ -301,6 +301,43 @@ pub fn Session(comptime Transport: type) type {
             if (reply.code != 250) return error.Protocol;
         }
 
+        /// 切换远端工作目录；550 映射为 NotFound。
+        pub fn changeDirectory(
+            self: *@This(),
+            dirname: []const u8,
+        ) Error!void {
+            try self.sendCommand("CWD", dirname);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code == 250) return;
+            if (reply.code == 550) return error.NotFound;
+            return error.Protocol;
+        }
+
+        /// 递归下载远端目录到本地目录。
+        ///
+        /// `data_backend` 需提供 `connectPassive` 与 `openActive`；
+        /// `trace` 非空时按 C 版逐项打印本地完整路径和忽略错误。
+        pub fn getDirectoryRecursive(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            remote_dir: []const u8,
+            local_dir: []const u8,
+            trace: ?*std.Io.Writer,
+        ) Error!void {
+            try self.changeDirectory(remote_dir);
+            try self.getDirectoryContents(
+                allocator,
+                data_backend,
+                local_ip,
+                local_dir,
+                trace,
+                0,
+            );
+        }
+
         /// 读取数据阶段结束后的 226 回复。
         pub fn finishData(self: *@This()) Error!void {
             var reply = try self.readReply();
@@ -313,6 +350,199 @@ pub fn Session(comptime Transport: type) type {
             self.sendCommand("QUIT", null) catch return;
             var reply = self.readReply() catch return;
             reply.deinit(self.allocator);
+        }
+
+        fn getDirectoryContents(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            local_dir: []const u8,
+            trace: ?*std.Io.Writer,
+            depth: usize,
+        ) Error!void {
+            const max_recursion_depth: usize = 64;
+            if (depth >= max_recursion_depth) return error.InvalidParameter;
+
+            const entries = try self.listTransferDirectory(
+                allocator,
+                data_backend,
+                local_ip,
+                ".",
+            );
+            defer freeDirectoryEntries(allocator, entries);
+
+            for (entries) |entry| {
+                if (!isSafeChildName(entry.name)) {
+                    logIgnore(trace, error.InvalidParameter);
+                    continue;
+                }
+                const full_path = std.fs.path.join(
+                    allocator,
+                    &.{ local_dir, entry.name },
+                ) catch return error.OutOfMemory;
+                defer allocator.free(full_path);
+                if (trace) |writer| {
+                    writer.print("{s}\n", .{full_path}) catch
+                        return error.Channel;
+                }
+
+                switch (entry.kind) {
+                    .file => self.downloadTransferFile(
+                        data_backend,
+                        local_ip,
+                        entry.name,
+                        full_path,
+                    ) catch |entry_error| {
+                        switch (entry_error) {
+                            error.OutOfMemory => return error.OutOfMemory,
+                            else => logIgnore(trace, entry_error),
+                        }
+                    },
+                    .directory => {
+                        std.Io.Dir.cwd().createDir(
+                            self.io,
+                            full_path,
+                            .default_dir,
+                        ) catch |create_error| switch (create_error) {
+                            error.PathAlreadyExists => {},
+                            else => {
+                                logIgnore(trace, create_error);
+                                continue;
+                            },
+                        };
+                        self.changeDirectory(entry.name) catch |change_error| {
+                            switch (change_error) {
+                                error.OutOfMemory => return error.OutOfMemory,
+                                else => {
+                                    logIgnore(trace, change_error);
+                                    continue;
+                                },
+                            }
+                        };
+                        self.getDirectoryContents(
+                            allocator,
+                            data_backend,
+                            local_ip,
+                            full_path,
+                            trace,
+                            depth + 1,
+                        ) catch |recursive_error| {
+                            switch (recursive_error) {
+                                error.OutOfMemory => return error.OutOfMemory,
+                                else => logIgnore(trace, recursive_error),
+                            }
+                        };
+                        self.changeDirectory("..") catch |return_error| {
+                            switch (return_error) {
+                                error.OutOfMemory => return error.OutOfMemory,
+                                else => logIgnore(trace, return_error),
+                            }
+                        };
+                    },
+                    .link => {
+                        std.Io.Dir.cwd().symLink(
+                            self.io,
+                            entry.link_target orelse "",
+                            full_path,
+                            .{},
+                        ) catch |link_error| {
+                            logIgnore(trace, link_error);
+                        };
+                    },
+                    else => {},
+                }
+            }
+        }
+
+        fn listTransferDirectory(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            dirname: []const u8,
+        ) Error![]DirectoryEntry {
+            if (self.config.passive) {
+                const endpoint = try self.enterPassive();
+                const data = try data_backend.connectPassive(endpoint);
+                defer data.close();
+                try self.startList(dirname);
+                const entries = try readDirectoryEntries(
+                    allocator,
+                    self.io,
+                    data,
+                    self.config.timeout_ms,
+                );
+                data.close();
+                errdefer freeDirectoryEntries(allocator, entries);
+                try self.finishData();
+                return entries;
+            }
+
+            const active_ip = local_ip orelse return error.InvalidParameter;
+            var listener = try data_backend.openActive(active_ip);
+            defer listener.close();
+            try self.enterActive(active_ip, listener.localPort());
+            try self.startList(dirname);
+            const data = try listener.accept();
+            defer data.close();
+            const entries = try readDirectoryEntries(
+                allocator,
+                self.io,
+                data,
+                self.config.timeout_ms,
+            );
+            data.close();
+            errdefer freeDirectoryEntries(allocator, entries);
+            try self.finishData();
+            return entries;
+        }
+
+        fn downloadTransferFile(
+            self: *@This(),
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            remote_file: []const u8,
+            local_path: []const u8,
+        ) Error!void {
+            var file = std.Io.Dir.cwd().createFile(
+                self.io,
+                local_path,
+                .{ .truncate = true },
+            ) catch return error.FileIo;
+            defer file.close(self.io);
+
+            if (self.config.passive) {
+                const endpoint = try self.enterPassive();
+                const data = try data_backend.connectPassive(endpoint);
+                defer data.close();
+                try self.startRetr(remote_file);
+                _ = try receiveFileData(
+                    self.io,
+                    data,
+                    file,
+                    self.config.timeout_ms,
+                );
+                data.close();
+                try self.finishData();
+                return;
+            }
+
+            const active_ip = local_ip orelse return error.InvalidParameter;
+            var listener = try data_backend.openActive(active_ip);
+            defer listener.close();
+            try self.enterActive(active_ip, listener.localPort());
+            try self.startRetr(remote_file);
+            const data = try listener.accept();
+            defer data.close();
+            _ = try receiveFileData(
+                self.io,
+                data,
+                file,
+                self.config.timeout_ms,
+            );
+            data.close();
+            try self.finishData();
         }
 
         /// 读取一条完整（可多行）FTP 应答。
@@ -728,6 +958,28 @@ fn containsLineBreak(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "\r\n") != null;
 }
 
+fn isSafeChildName(name: []const u8) bool {
+    if (name.len == 0 or
+        std.mem.eql(u8, name, ".") or
+        std.mem.eql(u8, name, ".."))
+    {
+        return false;
+    }
+    for (name) |byte| {
+        if (byte == 0 or byte == '/' or byte == '\\') return false;
+    }
+    return true;
+}
+
+fn logIgnore(trace: ?*std.Io.Writer, value: anyerror) void {
+    if (trace) |writer| {
+        writer.print(
+            "Ignore error: {s}\n",
+            .{@errorName(value)},
+        ) catch {};
+    }
+}
+
 fn mapSocketError(value: anyerror) Error {
     if (value == error.OutOfMemory) return error.OutOfMemory;
     if (value == error.NotImplemented) return error.NotImplemented;
@@ -970,6 +1222,211 @@ test "ftp_delete_file_command" {
         "DELE /pub/old.txt\r\n",
         fake.sent.items[0],
     );
+}
+
+const TestActiveListener = struct {
+    fn localPort(self: *const TestActiveListener) u16 {
+        _ = self;
+        return 0;
+    }
+
+    fn accept(
+        self: *TestActiveListener,
+    ) Error!*sock.FakeTcpClient {
+        _ = self;
+        return error.NotImplemented;
+    }
+
+    fn close(self: *TestActiveListener) void {
+        _ = self;
+    }
+};
+
+const TestPassiveBackend = struct {
+    clients: []const *sock.FakeTcpClient,
+    index: usize = 0,
+
+    fn connectPassive(
+        self: *TestPassiveBackend,
+        endpoint: DataEndpoint,
+    ) Error!*sock.FakeTcpClient {
+        _ = endpoint;
+        if (self.index >= self.clients.len) return error.Channel;
+        const client = self.clients[self.index];
+        self.index += 1;
+        return client;
+    }
+
+    fn openActive(
+        self: *TestPassiveBackend,
+        local_ip: IpAddress,
+    ) Error!TestActiveListener {
+        _ = self;
+        _ = local_ip;
+        return error.NotImplemented;
+    }
+};
+
+test "ftp_recursive_get_fake_tree" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "mirror" },
+    );
+    defer allocator.free(local_root);
+    try std.Io.Dir.cwd().createDir(io, local_root, .default_dir);
+
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "250 CWD /pub ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD sub ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "250 CWD empty ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "221 Goodbye\r\n" }};
+    const root_listing =
+        "-rw-r--r-- 1 user group 5 Jan 02 12:00 root.txt\r\n" ++
+        "drwxr-xr-x 2 user group 4096 Jan 02 12:00 sub\r\n" ++
+        "drwxr-xr-x 2 user group 4096 Jan 02 12:00 empty\r\n";
+    const sub_listing =
+        "-rw-r--r-- 1 user group 6 Jan 02 12:00 nested.bin\r\n";
+    const data1_events = [_]sock.FakeTcpEvent{.{ .data = root_listing }};
+    const data2_events = [_]sock.FakeTcpEvent{.{ .data = "root!" }};
+    const data3_events = [_]sock.FakeTcpEvent{.{ .data = sub_listing }};
+    const data4_events = [_]sock.FakeTcpEvent{.{ .data = "nested" }};
+    var data1 = sock.FakeTcpClient.init(allocator, &data1_events);
+    defer data1.deinit();
+    var data2 = sock.FakeTcpClient.init(allocator, &data2_events);
+    defer data2.deinit();
+    var data3 = sock.FakeTcpClient.init(allocator, &data3_events);
+    defer data3.deinit();
+    var data4 = sock.FakeTcpClient.init(allocator, &data4_events);
+    defer data4.deinit();
+    var data5 = sock.FakeTcpClient.init(allocator, &.{});
+    defer data5.deinit();
+    const data_clients = [_]*sock.FakeTcpClient{
+        &data1,
+        &data2,
+        &data3,
+        &data4,
+        &data5,
+    };
+    var backend = TestPassiveBackend{
+        .clients = data_clients[0..],
+    };
+
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.binary();
+    try session.getDirectoryRecursive(
+        allocator,
+        &backend,
+        null,
+        "/pub",
+        local_root,
+        null,
+    );
+    session.quit();
+
+    try std.testing.expectEqual(@as(usize, 5), backend.index);
+    try std.testing.expectEqual(@as(usize, 19), control.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "CWD /pub\r\n",
+        control.sent.items[3],
+    );
+    try std.testing.expectEqualStrings(
+        "LIST .\r\n",
+        control.sent.items[5],
+    );
+    try std.testing.expectEqualStrings(
+        "RETR root.txt\r\n",
+        control.sent.items[7],
+    );
+    try std.testing.expectEqualStrings(
+        "CWD sub\r\n",
+        control.sent.items[8],
+    );
+    try std.testing.expectEqualStrings(
+        "RETR nested.bin\r\n",
+        control.sent.items[12],
+    );
+    try std.testing.expectEqualStrings(
+        "CWD empty\r\n",
+        control.sent.items[14],
+    );
+
+    const root_path = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "root.txt" },
+    );
+    defer allocator.free(root_path);
+    const root_contents = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        root_path,
+        allocator,
+        .limited(16),
+    );
+    defer allocator.free(root_contents);
+    try std.testing.expectEqualStrings("root!", root_contents);
+
+    const nested_path = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "sub", "nested.bin" },
+    );
+    defer allocator.free(nested_path);
+    const nested_contents = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        nested_path,
+        allocator,
+        .limited(16),
+    );
+    defer allocator.free(nested_contents);
+    try std.testing.expectEqualStrings("nested", nested_contents);
+
+    const empty_path = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "empty" },
+    );
+    defer allocator.free(empty_path);
+    const empty_stat = try std.Io.Dir.cwd().statFile(
+        io,
+        empty_path,
+        .{},
+    );
+    try std.testing.expectEqual(std.Io.File.Kind.directory, empty_stat.kind);
 }
 
 test "ftp_active_ipv4_and_ipv6_commands" {

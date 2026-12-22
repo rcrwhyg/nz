@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 137 |
-| 已登记未实现 | 68 |
+| 已实现 | 138 |
+| 已登记未实现 | 67 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **137 / 186（73.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **138 / 186（74.2%）** |
 
 ## 按族
 
@@ -26,7 +26,7 @@
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 12 | 0 | 0 |
 | scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 4 | 7 | 0 |
+| client-tcp-ftp | 11 | 5 | 6 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
@@ -151,6 +151,7 @@
 | 112 | `ftp-get` | FTP client : get a file |
 | 113 | `ftp-put` | FTP client : put a file |
 | 114 | `ftp-rm` | FTP client : del a file |
+| 115 | `ftp-get-dir` | FTP client : get a directory recursively |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

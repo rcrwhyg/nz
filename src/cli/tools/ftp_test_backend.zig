@@ -33,6 +33,10 @@ pub const FakeActiveListener = struct {
 pub const FakeDataBackend = struct {
     /// 被动模式返回的数据连接。
     passive_client: ?*FakeTcpClient = null,
+    /// 递归操作按序使用的被动数据连接。
+    passive_clients: []const *FakeTcpClient = &.{},
+    /// 下一个被动连接索引。
+    passive_index: usize = 0,
     /// 主动模式接受的数据连接。
     active_client: ?*FakeTcpClient = null,
     /// 主动模式固定端口。
@@ -48,6 +52,14 @@ pub const FakeDataBackend = struct {
         endpoint: ftp.DataEndpoint,
     ) ftp.Error!*FakeTcpClient {
         self.passive_endpoint = endpoint;
+        if (self.passive_clients.len != 0) {
+            if (self.passive_index >= self.passive_clients.len) {
+                return error.Channel;
+            }
+            const client = self.passive_clients[self.passive_index];
+            self.passive_index += 1;
+            return client;
+        }
         return self.passive_client orelse error.Channel;
     }
 
