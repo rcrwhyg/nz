@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 153 |
-| 已登记未实现 | 52 |
+| 已实现 | 154 |
+| 已登记未实现 | 51 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **153 / 186（82.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **154 / 186（82.8%）** |
 
 ## 按族
 
@@ -55,7 +55,7 @@
 | client-tcp-whois | 2 | 2 | 0 | 0 |
 | ? | 1 | 1 | 0 | 0 |
 | client-udp-syslog | 1 | 1 | 0 | 0 |
-| server-tcp-http | 1 | 0 | 1 | 0 |
+| server-tcp-http | 1 | 1 | 0 | 0 |
 | server-udp-tftp | 1 | 1 | 0 | 0 |
 | server-tcp-ftp | 1 | 1 | 0 | 0 |
 | server-tcp-telnet | 1 | 0 | 1 | 0 |
@@ -161,6 +161,7 @@
 | 122 | `http-delete` | HTTP DELETE |
 | 123 | `http-trace` | HTTP TRACE |
 | 124 | `http-options` | HTTP OPTIONS |
+| 125 | `http-server` | HTTP server |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

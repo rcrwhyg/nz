@@ -275,6 +275,21 @@ pub fn parseUri(
     };
 }
 
+/// 解码 HTTP 服务端 origin-form 请求目标中的 path，丢弃 query/fragment。
+///
+/// 对应 `netwox_url_pqf_decode` 仅取 path 的路径规则：percent 解码后保留
+/// 原始 `/` 和 `+`（query 的 `+` 空格规则不作用于 path）。非法 percent
+/// 编码返回 `InvalidParameter`。
+pub fn decodeRequestTargetPath(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const pqf = try decodePqf(arena_state.allocator(), input);
+    return allocator.dupe(u8, pqf.path) catch err.Error.OutOfMemory;
+}
+
 fn baseDirectory(path: []const u8) err.Error![]const u8 {
     if (path.len == 0) return err.Error.InvalidParameter;
     var index = path.len;
@@ -1028,4 +1043,13 @@ test "url_parse_uri_components" {
         "http://example.test/",
         default_port.absolute_without_userinfo,
     );
+}
+
+test "url_decode_request_target_path_strips_query_and_plus" {
+    const path = try decodeRequestTargetPath(
+        std.testing.allocator,
+        "/a%20b+c?x=1&y=two+words",
+    );
+    defer std.testing.allocator.free(path);
+    try std.testing.expectEqualStrings("/a b+c", path);
 }

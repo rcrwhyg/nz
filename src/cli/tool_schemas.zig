@@ -1758,6 +1758,26 @@ pub fn tool124Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool124_specs, null) catch unreachable;
 }
 
+/// 工具 125 参数表（对照 `000125.c` / `spec/netwox/http/125.md`）。
+const tool125_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 80)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('l', "login", "login needed to access", null),
+    ArgSpec.optionalString('L', "password", "password needed to access", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool125Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool125_specs, null) catch unreachable;
+}
+
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2636,6 +2656,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         122 => tool122Schema(),
         123 => tool123Schema(),
         124 => tool124Schema(),
+        125 => tool125Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -3161,6 +3182,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an HTTP OPTIONS request.",
             .example = "nz 124 --uri http://192.0.2.1/resource",
             .usage = "nz 124|-|http-options -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-T ms]",
+        },
+        125 => .{
+            .help = "Serve static files and directory listings over HTTP.",
+            .example = "nz 125 --src-port 8080 --rootdir ./www",
+            .usage = "nz 125|-|http-server [-d device] [-E eth] [-I ip] [-P port] [-r rootdir] [-l login] [-L password] [-T ms] [-c ips] [advanced]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",

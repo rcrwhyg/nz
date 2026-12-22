@@ -45,6 +45,11 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   display/file 目标遵循同一输出优先级（工具 123）。
 - `Method.options` 复用同一请求构造且无请求体；响应只读状态行与头，
   不消费正文（工具 124）。
+- `decodeRequestTargetPath` 提取 HTTP 服务端 origin-form path（percent
+  解码、丢弃 query/fragment，保留 `+`）。
+- `net.http_server.Server` 实现 GET-only 静态多客户服务：rootdir 路径
+  隔离、常规文件、目录列表/尾斜杠 301、最终符号链接说明页、可选 Basic
+  认证、客户端 IP 过滤与超时（工具 125）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -63,12 +68,12 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_post_sends_parameters`
 - [x] `http_put_streams_file_body`
 - [ ] `url_download_size_prints_uint32`
-- [ ] `http_server_rootdir_default_dot`
+- [x] `http_server_rootdir_default_dot`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：DELETE/TRACE/OPTIONS 请求、URL 下载与静态
-HTTP 服务端尚未实现；真 TCP 80 在 CI 不测，HTTPS 属 modern。
+库代码目标 ≥ 95%。缺口：URL 下载工具尚未实现；真 TCP 80 在 CI 不测，
+HTTPS 属 modern。
 
 ## 依赖
 
