@@ -21,6 +21,7 @@ pub const tftp_server = @import("net/tftp_server.zig");
 pub const http = @import("net/http.zig");
 pub const http_server = @import("net/http_server.zig");
 pub const smtp = @import("net/smtp.zig");
+pub const smtp_server = @import("net/smtp_server.zig");
 pub const url_download = @import("net/url_download.zig");
 pub const smb = @import("net/smb.zig");
 pub const smb_server = @import("net/smb_server.zig");
@@ -42,6 +43,7 @@ comptime {
     _ = @import("net/http.zig");
     _ = @import("net/http_server.zig");
     _ = @import("net/smtp.zig");
+    _ = @import("net/smtp_server.zig");
     _ = @import("net/url_download.zig");
     _ = @import("net/smb.zig");
     _ = @import("net/smb_server.zig");
@@ -101,6 +103,7 @@ test {
     _ = @import("net/http.zig");
     _ = @import("net/http_server.zig");
     _ = @import("net/smtp.zig");
+    _ = @import("net/smtp_server.zig");
     _ = @import("net/url_download.zig");
     _ = @import("net/smb_server.zig");
     _ = @import("net/spider.zig");

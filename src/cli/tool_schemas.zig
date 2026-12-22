@@ -2524,6 +2524,24 @@ pub fn tool188Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool188_specs, null) catch unreachable;
 }
 
+/// 工具 189 参数表（对照 `000189.c` / `spec/netwox/smtp/189.md`）。
+const tool189_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 25)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.requiredString('m', "maildir", "mail directory"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool189Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool189_specs, null) catch unreachable;
+}
+
 /// 工具 196 参数表（对照 `000196.c` / `spec/netwox/whois/196.md`）。
 const tool196_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2905,6 +2923,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         181 => tool181Schema(),
         182 => tool182Schema(),
         188 => tool188Schema(),
+        189 => tool189Schema(),
         196 => tool196Schema(),
         197 => tool197Schema(),
         190 => tool190Schema(),
@@ -3671,6 +3690,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Receive SYSLOG messages, optionally displaying and logging them.",
             .example = "nz 188 --logfile /tmp/syslog.log --src-port 1514",
             .usage = "nz 188|-|syslog-server [-P port] [-s|+s] [-l file] [-c ips] [advanced]",
+        },
+        189 => .{
+            .help = "Store SMTP sessions and messages in a local maildir.",
+            .example = "nz 189 --maildir /tmp/mail --src-port 2525",
+            .usage = "nz 189|-|smtp-server [-d device] [-E eth] [-I ip] [-P port] [-o mixed] [-O mixed] [-t iptype] -m maildir [-T uint32] [-c ips]",
         },
         196 => .{
             .help = "Query a WHOIS server and display its raw response.",

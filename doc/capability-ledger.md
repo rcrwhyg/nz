@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 165 |
-| 已登记未实现 | 40 |
+| 已实现 | 166 |
+| 已登记未实现 | 39 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **165 / 186（88.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **166 / 186（89.2%）** |
 
 ## 按族
 
@@ -62,7 +62,7 @@
 | client-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-syslog | 1 | 1 | 0 | 0 |
-| server-tcp-smtp | 1 | 0 | 1 | 0 |
+| server-tcp-smtp | 1 | 1 | 0 | 0 |
 | server-tcp-ident | 1 | 1 | 0 | 0 |
 | server-tcp-smb | 1 | 1 | 0 | 0 |
 
@@ -202,6 +202,7 @@
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
 | 188 | `syslog-server` | SYSLOG server |
+| 189 | `smtp-server` | SMTP server |
 | 190 | `coffee` | Make coffee |
 | 191 | `gen-password` | Generate a password (English, French, Spanish) |
 | 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |

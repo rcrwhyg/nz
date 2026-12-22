@@ -2,7 +2,7 @@
 
 - 模块：net / smtp + mailex
 - 对照：`modules/smtp/`、`modules/mailex.c`；工具 106、177、189、223
-- 状态：partial（106/177/223 的发送、探测与转发已实现）
+- 状态：implemented（106/177/223 客户端与 189 存储服务端均已实现）
 
 ## 能力
 
@@ -18,8 +18,8 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
 
 ## Zig 形状
 
-`Client.probe` + `Client.send` + `envelopeAddress` + `MimeMessage.build`；
-后续工具补 `Server` 多客户端 serve。
+`Client.probe` + `Client.send` + `envelopeAddress` + `MimeMessage.build` +
+`Server.serve`。
 
 ## 非目标
 
@@ -34,8 +34,8 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
 - [x] `smtp_envelope_fallback_from_to_headers`
 - [x] `mailex_body_attachment_multipart`
 - [x] `mailex_forward_embeds_file_fwd`
-- [ ] `smtp_server_writes_msg_txt_in_maildir`
-- [ ] `smtp_server_allowed_clients_reject`
+- [x] `smtp_server_writes_msg_txt_in_maildir`
+- [x] `smtp_server_allowed_clients_reject`
 
 ## 首期实现（2026-12-10）
 
@@ -48,12 +48,15 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
   化、附件 basename 与每 54 字节输入一行 Base64。
 - 转发模式支持单独的 `message/rfc822` 段，以及在说明正文后追加
   `Content-Disposition: inline` 的转发邮件段。
+- 新增 `net/smtp_server.zig`：允许客户端 220 问候、命令状态机、
+  每会话 `msg{N}.txt`、DATA 点终止、可选来源 IP 过滤与 554 拒绝；
+  不向外部 MTA 转发。
 - `envelopeAddress` 统一实现显式信封地址优先、否则回落到 From/To 头。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：服务端由后续工具补齐；真 TCP 25 监听在 CI
-不测。
+库代码目标 ≥ 95%。当前 `Server.serve` 顺序接受并处理多个连接；
+真 TCP 25 监听在 CI 不测。
 
 ## 依赖
 
