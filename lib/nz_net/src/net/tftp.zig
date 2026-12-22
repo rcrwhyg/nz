@@ -155,6 +155,25 @@ pub fn encodeData(
     return packet;
 }
 
+/// 编码 ERROR。
+pub fn encodeError(
+    allocator: std.mem.Allocator,
+    code: u16,
+    message: []const u8,
+) Error![]u8 {
+    if (std.mem.indexOfScalar(u8, message, 0) != null) {
+        return error.InvalidParameter;
+    }
+    const packet = allocator.alloc(u8, 4 + message.len + 1) catch
+        return error.OutOfMemory;
+    errdefer allocator.free(packet);
+    std.mem.writeInt(u16, packet[0..2], @backingInt(Opcode.error_packet), .big);
+    std.mem.writeInt(u16, packet[2..4], code, .big);
+    @memcpy(packet[4 .. 4 + message.len], message);
+    packet[4 + message.len] = 0;
+    return packet;
+}
+
 /// 解码一个 TFTP 数据包；结果切片借用 `packet`。
 pub fn decodePacket(packet: []const u8) Error!Packet {
     if (packet.len < 2) return error.Protocol;
@@ -340,6 +359,122 @@ pub const Client = struct {
         }
     }
 
+    /// 通过 WRQ 上传本地文件到远端路径。
+    pub fn putFile(
+        self: *Client,
+        transport: anytype,
+        local_file: []const u8,
+        remote_file: []const u8,
+        mode: Mode,
+    ) Error!void {
+        const request = try encodeRequest(
+            self.allocator,
+            .wrq,
+            remote_file,
+            mode.name,
+        );
+        defer self.allocator.free(request);
+        transport.send(request) catch |send_error|
+            return mapTransportError(send_error);
+
+        var file = std.Io.Dir.cwd().openFile(
+            self.io,
+            local_file,
+            .{},
+        ) catch return error.FileIo;
+        defer file.close(self.io);
+
+        const retry_limit = if (self.config.retry == 0)
+            @as(u32, 1)
+        else
+            self.config.retry;
+        var retries: u32 = 0;
+        var peer: ?Endpoint = null;
+        var expected_ack: u16 = 0;
+        var have_pending = false;
+        var pending_len: usize = 0;
+        var pending: ?[]u8 = null;
+        defer if (pending) |packet| self.allocator.free(packet);
+        var payload: [block_size]u8 = undefined;
+        var offset: u64 = 0;
+        var packet_buffer: [2048]u8 = undefined;
+
+        while (true) {
+            const maybe_datagram = transport.receive(
+                &packet_buffer,
+                self.config.timeout_ms,
+            ) catch |receive_error|
+                return mapTransportError(receive_error);
+            const datagram = maybe_datagram orelse {
+                if (retries >= retry_limit) return error.Timeout;
+                retries += 1;
+                if (have_pending) {
+                    const known_peer = peer orelse return error.Protocol;
+                    transport.sendTo(
+                        known_peer.ip,
+                        known_peer.port,
+                        pending.?,
+                    ) catch |send_error|
+                        return mapTransportError(send_error);
+                } else {
+                    transport.send(request) catch |send_error|
+                        return mapTransportError(send_error);
+                }
+                continue;
+            };
+            if (datagram.truncated) continue;
+
+            const packet = decodePacket(datagram.data) catch continue;
+            switch (packet) {
+                .error_packet => |remote_error| {
+                    try self.printRemoteError(remote_error);
+                    return error.RemoteError;
+                },
+                .ack => |ack_block| {
+                    const endpoint = Endpoint{
+                        .ip = datagram.source,
+                        .port = datagram.source_port,
+                    };
+                    if (peer) |known_peer| {
+                        if (!known_peer.eql(endpoint)) continue;
+                    } else {
+                        peer = endpoint;
+                    }
+                    if (ack_block != expected_ack) continue;
+                    if (have_pending and pending_len < block_size) return;
+
+                    const count = file.readPositionalAll(
+                        self.io,
+                        &payload,
+                        offset,
+                    ) catch return error.FileIo;
+                    offset += count;
+                    if (pending) |previous| {
+                        self.allocator.free(previous);
+                        pending = null;
+                    }
+                    const next_block = expected_ack +% 1;
+                    pending = try encodeData(
+                        self.allocator,
+                        next_block,
+                        payload[0..count],
+                    );
+                    pending_len = count;
+                    expected_ack = next_block;
+                    have_pending = true;
+                    retries = 0;
+                    transport.sendTo(
+                        endpoint.ip,
+                        endpoint.port,
+                        pending.?,
+                    ) catch |send_error|
+                        return mapTransportError(send_error);
+                },
+                else => return error.Protocol,
+            }
+        }
+    }
+
     fn printRemoteError(
         self: *Client,
         remote_error: ErrorPacket,
@@ -399,6 +534,15 @@ test "tftp_packet_encoding_and_decoding" {
     const ack = encodeAck(7);
     const decoded_ack = try decodePacket(&ack);
     try std.testing.expectEqual(@as(u16, 7), decoded_ack.ack);
+
+    const error_packet = try encodeError(allocator, 1, "File not found");
+    defer allocator.free(error_packet);
+    const decoded_error = try decodePacket(error_packet);
+    try std.testing.expectEqual(@as(u16, 1), decoded_error.error_packet.code);
+    try std.testing.expectEqualStrings(
+        "File not found",
+        decoded_error.error_packet.message,
+    );
 
     try std.testing.expectError(
         error.Protocol,
@@ -493,6 +637,132 @@ test "tftp_retry_default_3" {
     try std.testing.expectEqual(@as(u32, 3), config.retry);
 }
 
+test "tftp_put_roundtrip_fake" {
+    const allocator = std.testing.allocator;
+    const server_ip = try IpAddress.parse("192.0.2.10");
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "upload.bin" },
+    );
+    defer allocator.free(local_path);
+    const payload: [block_size + 3]u8 = blk: {
+        var value: [block_size + 3]u8 = @splat('B');
+        value[block_size] = 'x';
+        value[block_size + 1] = 'y';
+        value[block_size + 2] = 'z';
+        break :blk value;
+    };
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = local_path,
+        .data = &payload,
+    });
+
+    const ack0 = encodeAck(0);
+    const ack1 = encodeAck(1);
+    const ack2 = encodeAck(2);
+    const responses = [_]sock.FakeResponse{
+        .{
+            .source = server_ip,
+            .source_port = 50_797,
+            .payload = &ack0,
+        },
+        .{
+            .source = server_ip,
+            .source_port = 50_797,
+            .payload = &ack1,
+        },
+        .{
+            .source = server_ip,
+            .source_port = 50_797,
+            .payload = &ack2,
+        },
+    };
+    var fake = sock.FakeUdpClient.init(allocator, &responses);
+    defer fake.deinit();
+    var client = Client.init(
+        allocator,
+        std.testing.io,
+        .{ .destination_ip = server_ip },
+        null,
+    );
+
+    try client.putFile(
+        &fake,
+        local_path,
+        "/upload/image.bin",
+        Mode.octet,
+    );
+
+    try std.testing.expectEqual(@as(usize, 3), fake.sent.items.len);
+    const request = try decodePacket(fake.sent.items[0]);
+    try std.testing.expectEqual(Opcode.wrq, std.meta.activeTag(request));
+    try std.testing.expectEqualStrings(
+        "/upload/image.bin",
+        request.wrq.filename,
+    );
+    try std.testing.expectEqualStrings("octet", request.wrq.mode);
+
+    const first = try decodePacket(fake.sent.items[1]);
+    try std.testing.expectEqual(@as(u16, 1), first.data.block);
+    try std.testing.expectEqual(@as(usize, block_size), first.data.data.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        payload[0..block_size],
+        first.data.data,
+    );
+    const second = try decodePacket(fake.sent.items[2]);
+    try std.testing.expectEqual(@as(u16, 2), second.data.block);
+    try std.testing.expectEqualStrings("xyz", second.data.data);
+    try std.testing.expect(fake.last_send_ip.?.eql(server_ip));
+    try std.testing.expectEqual(@as(u16, 50_797), fake.last_send_port);
+}
+
+test "tftp_put_exact_block_sends_empty_final" {
+    const allocator = std.testing.allocator;
+    const server_ip = try IpAddress.parse("192.0.2.10");
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "exact.bin" },
+    );
+    defer allocator.free(local_path);
+    const payload: [block_size]u8 = @splat('Z');
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = local_path,
+        .data = &payload,
+    });
+    const ack0 = encodeAck(0);
+    const ack1 = encodeAck(1);
+    const ack2 = encodeAck(2);
+    const responses = [_]sock.FakeResponse{
+        .{ .source = server_ip, .source_port = 50_798, .payload = &ack0 },
+        .{ .source = server_ip, .source_port = 50_798, .payload = &ack1 },
+        .{ .source = server_ip, .source_port = 50_798, .payload = &ack2 },
+    };
+    var fake = sock.FakeUdpClient.init(allocator, &responses);
+    defer fake.deinit();
+    var client = Client.init(
+        allocator,
+        std.testing.io,
+        .{ .destination_ip = server_ip },
+        null,
+    );
+
+    try client.putFile(&fake, local_path, "/exact.bin", Mode.octet);
+
+    try std.testing.expectEqual(@as(usize, 3), fake.sent.items.len);
+    try std.testing.expectEqual(
+        @as(usize, block_size),
+        (try decodePacket(fake.sent.items[1])).data.data.len,
+    );
+    const final = try decodePacket(fake.sent.items[2]);
+    try std.testing.expectEqual(@as(u16, 2), final.data.block);
+    try std.testing.expectEqual(@as(usize, 0), final.data.data.len);
+}
+
 test "tftp_retry_timeout_fake" {
     const allocator = std.testing.allocator;
     const server_ip = try IpAddress.parse("192.0.2.10");
@@ -518,6 +788,41 @@ test "tftp_retry_timeout_fake" {
             &fake,
             local_path,
             "/missing",
+            Mode.octet,
+        ),
+    );
+    try std.testing.expectEqual(@as(usize, 3), fake.sent.items.len);
+    try std.testing.expectEqual(@as(usize, 3), fake.timeout_requests.items.len);
+}
+
+test "tftp_put_retry_timeout_fake" {
+    const allocator = std.testing.allocator;
+    const server_ip = try IpAddress.parse("192.0.2.10");
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "upload.bin" },
+    );
+    defer allocator.free(local_path);
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = local_path,
+        .data = "abc",
+    });
+    var fake = sock.FakeUdpClient.init(allocator, &.{});
+    defer fake.deinit();
+    var client = Client.init(
+        allocator,
+        std.testing.io,
+        .{ .destination_ip = server_ip, .retry = 2 },
+        null,
+    );
+    try std.testing.expectError(
+        error.Timeout,
+        client.putFile(
+            &fake,
+            local_path,
+            "/upload",
             Mode.octet,
         ),
     );

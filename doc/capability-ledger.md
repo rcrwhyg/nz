@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 143 |
-| 已登记未实现 | 62 |
+| 已实现 | 144 |
+| 已登记未实现 | 61 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **143 / 186（76.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **144 / 186（77.4%）** |
 
 ## 按族
 
@@ -43,7 +43,7 @@
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 0 | 3 | 0 |
-| client-udp-tftp | 3 | 1 | 2 | 0 |
+| client-udp-tftp | 3 | 2 | 1 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
 | client-udp-generic | 2 | 0 | 2 | 0 |
@@ -174,6 +174,7 @@
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
 | 165 | `tftp-get` | TFTP client : get a file |
+| 166 | `tftp-put` | TFTP client : put a file |
 | 168 | `ftp-server` | FTP server |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |

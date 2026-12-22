@@ -2,7 +2,7 @@
 
 - 模块：net / tftp
 - 对照：`modules/tftp/`；工具 165–167、176
-- 状态：partial（首期：RRQ + DATA/ACK 多块 GET、TID 切换与重试）
+- 状态：partial（客户端多块 GET/PUT、TID 切换与重试；服务端与 MD5 待实现）
 
 ## 能力
 
@@ -17,8 +17,9 @@ UDP TFTP（RFC 1350 子集，对齐 netwox）：
 ## Zig 形状
 
 `net.tftp.Opcode` + `Mode` + `Config` + `Packet` +
-`encodeRequest`/`encodeAck`/`encodeData`/`decodePacket` + `Client.getFile`；
-后续扩展 put、`TftpServer` 多客户端 serve 与工具 176 的流式 MD5。
+`encodeRequest`/`encodeAck`/`encodeData`/`decodePacket` +
+`Client.getFile`/`Client.putFile`；后续扩展 `TftpServer` 多客户端 serve
+与工具 176 的流式 MD5。
 
 ## 首期实现（2026-12-10）
 
@@ -28,6 +29,9 @@ UDP TFTP（RFC 1350 子集，对齐 netwox）：
   文件并 ACK，512 字节满块继续、短块结束。
 - `timeout_ms` 缺省 10000，`retry` 缺省 3；等待超时重发最近 RRQ/ACK。
   ERROR 包可选输出 `Received error <code>: <message>` 并返回协议错误。
+- `Client.putFile` 发送 WRQ，收到 `ACK 0` 后锁定 TID，按 512 字节块
+  发送 DATA 并等待同块号 ACK；精确整块文件以空 DATA 终结，超时重发
+  最近 WRQ/DATA。
 - `UdpClient.sendTo` 与 `FakeUdpClient.sendTo` 支持向同地址族新端点发送，
   用于 TFTP 服务端临时端口切换；假客户端记录最后发送端点。
 
@@ -41,12 +45,14 @@ UDP TFTP（RFC 1350 子集，对齐 netwox）：
 - [x] `tftp_octet_mode_default`
 - [x] `tftp_retry_default_3`
 - [x] `tftp_get_roundtrip_fake`
+- [x] `tftp_put_roundtrip_fake`
+- [x] `tftp_put_exact_block_sends_empty_final`
 - [ ] `tftp_server_allow_get_put_default_on`
 - [ ] `tftp_get_md5_176_timeout_60000`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。当前缺口：WRQ/PUT、TFTP 服务端、176 MD5 检查及
+库代码目标 ≥ 95%。当前缺口：TFTP 服务端、176 MD5 检查及
 真实外部服务器互操作；CI 仅使用假 UDP 通道。
 
 ## 依赖
