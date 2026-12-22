@@ -204,6 +204,10 @@ pub fn failNntp(
             setOperationFailure(failure, "NNTP authentication");
             return error.AuthRequired;
         },
+        error.NotFound => {
+            setOperationFailure(failure, "NNTP article not found");
+            return error.NotFound;
+        },
     };
 }
 

@@ -25,6 +25,8 @@ pub const Error = error{
     Channel,
     /// 服务端要求认证但未提供用户名。
     AuthRequired,
+    /// 服务端报告文章编号或文章不存在（423/430）。
+    NotFound,
 };
 
 /// NNTP 客户端配置。
@@ -175,7 +177,28 @@ pub fn Client(comptime Transport: type) type {
                 215,
                 null,
             );
-            return self.readMultiline();
+            return self.readMultiline(.preserve_dots);
+        }
+
+        /// 发送 ARTICLE 并按 220 读取文章，423/430 映射为 `NotFound`。
+        pub fn article(
+            self: *@This(),
+            article_number: u32,
+            user: []const u8,
+            password: []const u8,
+        ) Error!Lines {
+            const command = self.allocator.print(
+                "ARTICLE {d}\r\n",
+                .{article_number},
+            ) catch return error.OutOfMemory;
+            defer self.allocator.free(command);
+            var reply = try self.requestWithAuth(command, user, password);
+            defer reply.deinit(self.allocator);
+            return switch (reply.code) {
+                220 => self.readMultiline(.unstuff_dots),
+                423, 430 => error.NotFound,
+                else => error.Protocol,
+            };
         }
 
         /// 发送 QUIT 并接受 205。
@@ -192,6 +215,22 @@ pub fn Client(comptime Transport: type) type {
             expected: u16,
             alternate: ?u16,
         ) Error!void {
+            var reply = try self.requestWithAuth(command, user, password);
+            defer reply.deinit(self.allocator);
+            if (reply.code == expected or
+                (alternate != null and reply.code == alternate.?))
+            {
+                return;
+            }
+            return error.Protocol;
+        }
+
+        fn requestWithAuth(
+            self: *@This(),
+            command: []const u8,
+            user: []const u8,
+            password: []const u8,
+        ) Error!Reply {
             try self.writeAll(command);
             var reply = try self.readReply();
             if (reply.code == 480) {
@@ -200,13 +239,7 @@ pub fn Client(comptime Transport: type) type {
                 try self.writeAll(command);
                 reply = try self.readReply();
             }
-            defer reply.deinit(self.allocator);
-            if (reply.code == expected or
-                (alternate != null and reply.code == alternate.?))
-            {
-                return;
-            }
-            return error.Protocol;
+            return reply;
         }
 
         fn auth(
@@ -286,7 +319,10 @@ pub fn Client(comptime Transport: type) type {
                 return mapTransportError(write_error);
         }
 
-        fn readMultiline(self: *@This()) Error!Lines {
+        fn readMultiline(
+            self: *@This(),
+            dot_handling: DotHandling,
+        ) Error!Lines {
             var lines: std.ArrayList([]u8) = .empty;
             errdefer {
                 for (lines.items) |line| self.allocator.free(line);
@@ -309,9 +345,16 @@ pub fn Client(comptime Transport: type) type {
                         ) catch return error.OutOfMemory,
                     };
                 }
+                const content = switch (dot_handling) {
+                    .preserve_dots => line,
+                    .unstuff_dots => if (line.len != 0 and line[0] == '.')
+                        line[1..]
+                    else
+                        line,
+                };
                 const owned = self.allocator.dupe(
                     u8,
-                    line,
+                    content,
                 ) catch return error.OutOfMemory;
                 lines.append(self.allocator, owned) catch {
                     self.allocator.free(owned);
@@ -405,6 +448,11 @@ pub fn Client(comptime Transport: type) type {
         }
     };
 }
+
+const DotHandling = enum {
+    preserve_dots,
+    unstuff_dots,
+};
 
 /// 按工具 108 的 `%{buf} %{uint32:08} %{uint32:08} %{buf}` 口径解析 LIST 行。
 ///
@@ -592,4 +640,63 @@ test "nntp_list_empty_response" {
     defer lines.deinit(allocator);
     try client.quit();
     try std.testing.expectEqual(@as(usize, 0), lines.items.len);
+}
+
+test "nntp_article_unstuffs_and_maps_not_found" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{
+        .data = "200 ready\r\n" ++
+            "200 reader\r\n" ++
+            "211 0 1 1 comp.test\r\n" ++
+            "480 auth required\r\n" ++
+            "381 password\r\n" ++
+            "281 ok\r\n" ++
+            "220 article follows\r\n" ++
+            "From: sender\r\n" ++
+            "..leading dot\r\n" ++
+            ".\r\n" ++
+            "423 no article\r\n" ++
+            "430 no article found\r\n" ++
+            "205 bye\r\n",
+    }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    try client.banner();
+    try client.modeReader("", "");
+    try client.group("comp.test", "alice", "secret");
+    var lines = try client.article(1, "alice", "secret");
+    defer lines.deinit(allocator);
+    try std.testing.expectError(
+        error.NotFound,
+        client.article(2, "alice", "secret"),
+    );
+    try std.testing.expectError(
+        error.NotFound,
+        client.article(3, "alice", "secret"),
+    );
+    try client.quit();
+
+    try std.testing.expectEqual(@as(usize, 2), lines.items.len);
+    try std.testing.expectEqualStrings("From: sender", lines.items[0]);
+    try std.testing.expectEqualStrings(".leading dot", lines.items[1]);
+    try std.testing.expectEqual(@as(usize, 9), fake.sent.items.len);
+    try std.testing.expectEqualStrings("ARTICLE 1\r\n", fake.sent.items[2]);
+    try std.testing.expectEqualStrings(
+        "AUTHINFO USER alice\r\n",
+        fake.sent.items[3],
+    );
+    try std.testing.expectEqualStrings("ARTICLE 1\r\n", fake.sent.items[5]);
+    try std.testing.expectEqualStrings("ARTICLE 2\r\n", fake.sent.items[6]);
+    try std.testing.expectEqualStrings("ARTICLE 3\r\n", fake.sent.items[7]);
+    try std.testing.expectEqualStrings("QUIT\r\n", fake.sent.items[8]);
 }

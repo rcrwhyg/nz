@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 189 |
-| 已登记未实现 | 16 |
+| 已实现 | 190 |
+| 已登记未实现 | 15 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **189 / 205（92.2%）** |
+| **能力覆盖（已实现 / 已登记）** | **190 / 205（92.7%）** |
 
 ## 按族
 
@@ -41,7 +41,7 @@
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 2 | 3 | 0 |
 | remadm | 5 | 4 | 1 | 0 |
-| client-tcp-nntp | 5 | 2 | 3 | 0 |
+| client-tcp-nntp | 5 | 3 | 2 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
@@ -171,6 +171,7 @@
 | 106 | `smtp-send` | Send an email |
 | 107 | `nntp-post` | Post a newsgroup message |
 | 108 | `nntp-list` | List newsgroups |
+| 109 | `nntp-get` | Download messages |
 | 110 | `eth-bridge` | Ethernet bridge limiting flow |
 | 111 | `ftp-ls` | FTP listing a directory |
 | 112 | `ftp-get` | FTP client : get a file |

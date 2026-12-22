@@ -333,6 +333,29 @@ pub fn tool108Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool108_specs, null) catch unreachable;
 }
 
+/// 工具 109 参数表（对照 `000109.c` / `spec/netwox/nntp/109.md`）。
+const tool109_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 119)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('g', "newsgroup", "newsgroup name"),
+    ArgSpec.requiredU32('n', "firstartnum", "first article number"),
+    ArgSpec.optionalU32('N', "lastartnum", "last article number", 4294967295),
+    ArgSpec.optionalString('u', "user", "username", null),
+    ArgSpec.optionalString('a', "pass", "password", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool109Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool109_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -3229,6 +3252,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         106 => tool106Schema(),
         107 => tool107Schema(),
         108 => tool108Schema(),
+        109 => tool109Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         14 => tool14Schema(),
@@ -3500,6 +3524,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List newsgroups available on an NNTP server.",
             .example = "nz 108 --dst-ip 192.0.2.1",
             .usage = "nz 108|-|nntp-list -i ip [-p port] [-u user] [-a pass] [-T ms] [advanced]",
+        },
+        109 => .{
+            .help = "Download one or more newsgroup messages.",
+            .example = "nz 109 --dst-ip 192.0.2.1 --newsgroup comp.test --firstartnum 1 --lastartnum 2",
+            .usage = "nz 109|-|nntp-get -i ip [-p port] -g newsgroup -n first [-N last] [-u user] [-a pass] [-T ms] [advanced]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",
