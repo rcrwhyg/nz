@@ -1668,6 +1668,28 @@ pub fn tool168Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool168_specs, null) catch unreachable;
 }
 
+/// 工具 165 参数表（对照 `000165.c` / `spec/netwox/ftp/165.md`）。
+const tool165_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 69)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('F', "remote-file", "remote file name"),
+    ArgSpec.requiredString('f', "local-file", "local file name"),
+    ArgSpec.optionalString('m', "mode", "octet or netascii", "octet"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
+    adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
+};
+
+pub fn tool165Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool165_specs, null) catch unreachable;
+}
+
 /// 工具 150 参数表（对照 `000150.c` / `spec/netwox/diagnose/150.md`）。
 const tool150_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
@@ -2449,6 +2471,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         169 => tool169Schema(),
         174 => tool174Schema(),
         168 => tool168Schema(),
+        165 => tool165Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
         180 => tool180Schema(),
@@ -3084,6 +3107,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Serve an FTP root directory.",
             .example = "nz 168 --src-port 2121 --rootdir ./ftp-root",
             .usage = "nz 168|-|ftp-server [-P port] [-r rootdir] [-l login] [-L password] [-c ips] [-U|+U] [-T uint32] [advanced]",
+        },
+        165 => .{
+            .help = "Download a file from a TFTP server.",
+            .example = "nz 165 --dst-ip 192.0.2.1 --remote-file boot.bin --local-file boot.bin",
+            .usage = "nz 165|-|tftp-get -i ip -F remote-file -f local-file [-m mode] [-p port] [-T uint32] [-R uint32] [advanced]",
         },
         187 => .{
             .help = "Display date and time.",

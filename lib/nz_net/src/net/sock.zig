@@ -140,6 +140,29 @@ pub const UdpClient = struct {
         );
     }
 
+    /// 向同一地址族的新端点发送一个 UDP 数据报（TFTP 服务端 TID 切换）。
+    pub fn sendTo(
+        self: *UdpClient,
+        destination_ip: IpAddress,
+        destination_port: u16,
+        payload: []const u8,
+    ) err.Error!void {
+        if (self.closed) return err.Error.InvalidParameter;
+        if (destination_port == 0) return err.Error.InvalidParameter;
+        const same_family = switch (self.remote_address) {
+            .ip4 => destination_ip == .v4,
+            .ip6 => destination_ip == .v6,
+        };
+        if (!same_family) return err.Error.InvalidParameter;
+        const destination = toStdAddress(destination_ip, destination_port);
+        return sendFromSocket(
+            self.io,
+            &self.socket,
+            &destination,
+            payload,
+        );
+    }
+
     /// 等待并接收一个 UDP 数据报；超时返回 null。
     pub fn receive(
         self: *UdpClient,
@@ -659,6 +682,8 @@ pub const FakeUdpClient = struct {
     responses: []const FakeResponse = &.{},
     sent: std.ArrayList([]u8) = .empty,
     timeout_requests: std.ArrayList(u32) = .empty,
+    last_send_ip: ?IpAddress = null,
+    last_send_port: u16 = 0,
     response_index: usize = 0,
     closed: bool = false,
 
@@ -687,6 +712,19 @@ pub const FakeUdpClient = struct {
             self.allocator.free(copy);
             return err.Error.OutOfMemory;
         };
+    }
+
+    /// 记录向任意端点发送的数据报。
+    pub fn sendTo(
+        self: *FakeUdpClient,
+        destination_ip: IpAddress,
+        destination_port: u16,
+        payload: []const u8,
+    ) err.Error!void {
+        if (destination_port == 0) return err.Error.InvalidParameter;
+        try self.send(payload);
+        self.last_send_ip = destination_ip;
+        self.last_send_port = destination_port;
     }
 
     /// 记录超时值并返回下一条预置响应；响应耗尽时返回 null。
@@ -1265,6 +1303,12 @@ test "sock_fake_udp_records_send_and_replies" {
     try fake.send("request");
     try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try std.testing.expectEqualStrings("request", fake.sent.items[0]);
+    const peer = try IpAddress.parse("192.0.2.10");
+    try fake.sendTo(peer, 4321, "ack");
+    try std.testing.expectEqual(@as(usize, 2), fake.sent.items.len);
+    try std.testing.expectEqualStrings("ack", fake.sent.items[1]);
+    try std.testing.expect(fake.last_send_ip.?.eql(peer));
+    try std.testing.expectEqual(@as(u16, 4321), fake.last_send_port);
 
     var buffer: [16]u8 = undefined;
     const received = (try fake.receive(&buffer, 2000)).?;

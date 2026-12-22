@@ -26,7 +26,8 @@
   `AddressFamily`、`clientInitMode` / `serverInitMode` 纯分类、`UdpClient`、
   `UdpServer` 与对应假通道。
 - `UdpClient` 基于 `std.Io.net.Socket`：按远端地址族绑定未指定/显式本地地址，
-  `send` 发数据报，`receive` 以 `std.Io.Timeout` 等待，`close` 幂等关闭；
+  `send` 向固定远端发数据报，`sendTo` 向同地址族新端点发送（TFTP TID），
+  `receive` 以 `std.Io.Timeout` 等待，`close` 幂等关闭；
   保存系统分配的实际本地端口。Linux 由 `std.posix` 路由到裸 syscall，
   macOS 走既有 libSystem 路径。
 - `UdpServer` 绑定指定地址族/端口后接收任意客户端数据报，并用 `sendTo`
@@ -41,6 +42,8 @@
 - `FakeTcpClient` 记录每次写出与超时参数，按 `FakeTcpEvent` 脚本分片回放
   数据、EOF 或超时，并用 `local_port` / `local_ip` 提供测试本地端点；
   超出调用方缓冲的数据保留到后续读取。
+- `FakeUdpClient` 同时记录每次写出、超时参数及最近一次 `sendTo` 目标
+  端点，支持 TFTP TID 切换回放。
 - 新增 `TcpLineReader(Reader)` 与 `LineReadResult`：在任意具备
   `read(buffer, ?u32)` 的 TCP 通道上提供文本行读取，识别 LF、CRLF 与裸
   CR，跨分片保留未消费数据并在 EOF 时交付非空尾行；每次 `readLine` 的
