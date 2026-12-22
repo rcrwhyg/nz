@@ -156,6 +156,22 @@ pub const Client = struct {
         method: Method,
         uri_text: []const u8,
     ) Error!PreparedRequest {
+        return self.prepareRequestWithBody(
+            method,
+            uri_text,
+            null,
+            null,
+        );
+    }
+
+    /// 规范化 URI 并构造可带固定请求体的请求。
+    pub fn prepareRequestWithBody(
+        self: *Client,
+        method: Method,
+        uri_text: []const u8,
+        body: ?[]const u8,
+        content_type: ?[]const u8,
+    ) Error!PreparedRequest {
         if (self.config.use_proxy and self.config.proxy_ip == null) {
             return error.InvalidParameter;
         }
@@ -221,8 +237,26 @@ pub const Client = struct {
                 .{self.config.user_agent},
             ) catch return error.OutOfMemory;
         }
+        if (body) |payload| {
+            if (content_type) |value| {
+                request.print(
+                    self.allocator,
+                    "Content-Type: {s}\r\n",
+                    .{value},
+                ) catch return error.OutOfMemory;
+            }
+            request.print(
+                self.allocator,
+                "Content-Length: {d}\r\n",
+                .{payload.len},
+            ) catch return error.OutOfMemory;
+        }
         request.appendSlice(self.allocator, "\r\n") catch
             return error.OutOfMemory;
+        if (body) |payload| {
+            request.appendSlice(self.allocator, payload) catch
+                return error.OutOfMemory;
+        }
 
         const request_bytes = request.toOwnedSlice(self.allocator) catch
             return error.OutOfMemory;
@@ -636,4 +670,25 @@ test "http_head_no_body_io" {
         fake.sent.items[0],
         "HEAD /resource HTTP/1.0\r\n",
     ));
+}
+
+test "http_post_sends_parameters" {
+    const allocator = std.testing.allocator;
+    var client = Client.init(allocator, std.testing.io, .{});
+    var request = try client.prepareRequestWithBody(
+        .post,
+        "http://example.test/form",
+        "a=1&b=2",
+        "application/x-www-form-urlencoded",
+    );
+    defer request.deinit(allocator);
+    try std.testing.expectEqualStrings(
+        "POST /form HTTP/1.0\r\n" ++
+            "Host: example.test\r\n" ++
+            "Content-Type: application/x-www-form-urlencoded\r\n" ++
+            "Content-Length: 7\r\n" ++
+            "\r\n" ++
+            "a=1&b=2",
+        request.request_bytes,
+    );
 }

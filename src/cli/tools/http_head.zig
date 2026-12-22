@@ -1,48 +1,24 @@
 //! 工具 119：HTTP HEAD（http-head）。
 //!
-//! 对照 `spec/netwox/http/119.md`、`tools/000119.c` 与
-//! `modules/http/httpcli.c`：发送 HEAD 请求，只读取状态行与响应头；
-//! 不提供 body display/file 参数，也不从连接读取响应正文。
+//! 对照 `spec/netwox/http/119.md` 与 `tools/000119.c`：发送 HEAD 请求，
+//! 仅读取状态行与响应头，不读取响应正文。
 
 const std = @import("std");
-const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
+const http_common = @import("http_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.ip.IpAddress;
-const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
-const http = nz_net.net.http;
-
-const default_proxy_port: u16 = http.default_proxy_port;
-const default_timeout_ms: u32 = http.default_timeout_ms;
 
 /// 工具 119 失败。
-pub const HttpHeadError = http.Error || error{
-    /// 参数解析失败。
-    Parse,
-    /// 不支持的直连 scheme。
-    NotImplemented,
-    /// 本地输出文件打开失败。
-    FileIo,
-};
+pub const HttpHeadError = http_common.Error;
 
-const Options = struct {
-    uri: []const u8,
-    proxy_ip: ?IpAddress,
-    proxy_port: u16,
-    proxy_login: []const u8,
-    proxy_password: []const u8,
-    user_agent: []const u8,
-    display_status: bool,
-    display_headers: bool,
-    file_headers: ?[]const u8,
-    timeout_ms: u32,
-};
+const Options = http_common.Options;
 
 const ParseOutcome = union(enum) {
     help: bool,
@@ -61,55 +37,12 @@ pub fn runHttpHead(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            var client = buildClient(ctx, options);
-            var request = client.prepareRequest(
-                .head,
-                options.uri,
-            ) catch |prepare_error| return failHttp(
-                prepare_error,
-                failure,
-            );
-            defer request.deinit(ctx.allocator);
-
-            var resolver = nz_net.net.SystemHostResolver{
-                .io = ctx.io,
-            };
-            const connect_ip = try resolveConnectIp(
-                &request,
-                &resolver,
-                failure,
-            );
-            var transport = client_socket.openTcpClient(
-                ctx.io,
-                .{
-                    .socket_type = .tcp_client,
-                    .init_mode = .real_easy,
-                    .remote_ip = connect_ip,
-                    .remote_port = request.connect_port,
-                    .address_family = addressFamily(connect_ip),
-                },
-            ) catch |open_error| switch (open_error) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.InvalidParameter => {
-                    setOperationFailure(failure, "HTTP TCP endpoint");
-                    return error.Channel;
-                },
-                error.NotImplemented => {
-                    setOperationFailure(failure, "HTTP TCP client");
-                    return error.Channel;
-                },
-                else => {
-                    setOperationFailure(failure, "HTTP TCP connect");
-                    return error.Channel;
-                },
-            };
-            defer transport.close();
-            try sendPrepared(
+            try http_common.executeReal(
                 ctx,
                 options,
-                &client,
-                &request,
-                &transport,
+                .head,
+                null,
+                null,
                 failure,
             );
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
@@ -131,149 +64,17 @@ pub fn runHttpHeadWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            var client = buildClient(ctx, options);
-            var request = client.prepareRequest(
-                .head,
-                options.uri,
-            ) catch |prepare_error| return failHttp(
-                prepare_error,
-                failure,
-            );
-            defer request.deinit(ctx.allocator);
-            _ = try resolveConnectIp(&request, resolver, failure);
-            try sendPrepared(
+            try http_common.executeWithInjected(
                 ctx,
                 options,
-                &client,
-                &request,
+                .head,
+                null,
+                null,
                 transport,
+                resolver,
                 failure,
             );
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
-        },
-    }
-}
-
-fn buildClient(ctx: *RunCtx, options: Options) http.Client {
-    return http.Client.init(ctx.allocator, ctx.io, .{
-        .timeout_ms = options.timeout_ms,
-        .use_proxy = options.proxy_ip != null,
-        .proxy_ip = options.proxy_ip,
-        .proxy_port = options.proxy_port,
-        .proxy_user = options.proxy_login,
-        .proxy_password = options.proxy_password,
-        .user_agent = options.user_agent,
-    });
-}
-
-fn resolveConnectIp(
-    request: *const http.PreparedRequest,
-    resolver: anytype,
-    failure: ?*Fail,
-) HttpHeadError!IpAddress {
-    if (request.use_proxy) {
-        return request.proxy_ip orelse {
-            setInvalid(failure, "proxy-ip", "required with proxy");
-            return error.InvalidParameter;
-        };
-    }
-    return resolver.resolveFirstIp(request.connect_host) catch |resolve_error|
-        switch (resolve_error) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => {
-                setOperationFailure(failure, "HTTP DNS resolve");
-                return error.Channel;
-            },
-        };
-}
-
-fn sendPrepared(
-    ctx: *RunCtx,
-    options: Options,
-    client: *http.Client,
-    request: *const http.PreparedRequest,
-    transport: anytype,
-    failure: ?*Fail,
-) HttpHeadError!void {
-    var header_file: ?std.Io.File = null;
-    defer if (header_file) |file| file.close(ctx.io);
-    var header_buffer: [4096]u8 = undefined;
-    var header_file_writer: std.Io.File.Writer = undefined;
-    var header_output: ?*std.Io.Writer = null;
-    if (options.file_headers) |path| {
-        header_file = std.Io.Dir.cwd().createFile(
-            ctx.io,
-            path,
-            .{ .truncate = true },
-        ) catch {
-            setOpenFailure(failure, "HTTP headers file", path);
-            return error.FileIo;
-        };
-        header_file_writer = std.Io.File.Writer.init(
-            header_file.?,
-            ctx.io,
-            &header_buffer,
-        );
-        header_output = &header_file_writer.interface;
-    } else if (options.display_headers) {
-        header_output = ctx.stdout;
-    }
-
-    var response = client.execute(
-        transport,
-        request,
-        header_output,
-        null,
-    ) catch |request_error| return failHttp(request_error, failure);
-    defer response.deinit(ctx.allocator);
-
-    if (header_file != null) {
-        header_file_writer.interface.flush() catch {
-            setOperationFailure(failure, "HTTP headers output");
-            return error.Output;
-        };
-    }
-    if (options.display_status) {
-        ctx.stdout.print("{d}\n", .{response.status_code}) catch {
-            setOperationFailure(failure, "HTTP status output");
-            return error.Output;
-        };
-    }
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "HTTP output");
-        return error.Output;
-    };
-}
-
-fn failHttp(
-    value: http.Error,
-    failure: ?*Fail,
-) HttpHeadError {
-    switch (value) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidParameter => {
-            setInvalid(failure, "HTTP URI", "invalid");
-            return error.Parse;
-        },
-        error.UnsupportedScheme => {
-            setUnsupported(failure, "HTTP URI scheme");
-            return error.NotImplemented;
-        },
-        error.Channel => {
-            setOperationFailure(failure, "HTTP channel");
-            return error.Channel;
-        },
-        error.Timeout => {
-            setOperationFailure(failure, "HTTP timeout");
-            return error.Timeout;
-        },
-        error.Protocol => {
-            setOperationFailure(failure, "HTTP protocol");
-            return error.Protocol;
-        },
-        error.Output => {
-            setOperationFailure(failure, "HTTP output");
-            return error.Output;
         },
     }
 }
@@ -299,109 +100,11 @@ fn parseOptions(
     switch (outcome) {
         .help => |help| return .{ .help = help.include_advanced },
         .parsed => |*values| {
-            return .{ .options = .{
-                .uri = values.getString('u').?,
-                .proxy_ip = try parseOptionalIp(
-                    values,
-                    'p',
-                    "proxy-ip",
-                    failure,
-                ),
-                .proxy_port = try parsePortOption(
-                    values,
-                    'P',
-                    "proxy-port",
-                    default_proxy_port,
-                    failure,
-                ),
-                .proxy_login = values.getString('l') orelse "",
-                .proxy_password = values.getString('L') orelse "",
-                .user_agent = if (values.isset('U'))
-                    values.getString('U').?
-                else
-                    "",
-                .display_status = values.getBool('s') orelse false,
-                .display_headers = values.getBool('h') orelse false,
-                .file_headers = if (values.isset('H'))
-                    values.getString('H').?
-                else
-                    null,
-                .timeout_ms = values.getU32('T') orelse default_timeout_ms,
-            } };
+            return .{
+                .options = try http_common.parseOptions(values, failure),
+            };
         },
     }
-}
-
-fn parsePortOption(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    fallback_port: u16,
-    failure: ?*Fail,
-) HttpHeadError!u16 {
-    if (!values.isset(key)) return fallback_port;
-    const raw = values.getU32(key).?;
-    if (raw > std.math.maxInt(u16)) {
-        setInvalid(failure, field, "expected 0-65535");
-        return error.Parse;
-    }
-    return @intCast(raw);
-}
-
-fn parseOptionalIp(
-    values: *const ParsedArgs,
-    key: u8,
-    field: []const u8,
-    failure: ?*Fail,
-) HttpHeadError!?IpAddress {
-    if (!values.isset(key)) return null;
-    const text = values.getString(key).?;
-    return IpAddress.parse(text) catch {
-        setInvalid(failure, field, text);
-        return error.Parse;
-    };
-}
-
-fn addressFamily(address: IpAddress) client_socket.AddressFamily {
-    return switch (address) {
-        .v4 => .ip4,
-        .v6 => .ip6,
-    };
-}
-
-fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
-    if (failure) |f| {
-        f.* = .{
-            .invalid_value = .{
-                .field = field,
-                .value = value,
-            },
-        };
-    }
-}
-
-fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject } };
-}
-
-fn setOpenFailure(
-    failure: ?*Fail,
-    subject: []const u8,
-    path: ?[]const u8,
-) void {
-    if (failure) |f| {
-        f.* = .{
-            .io_failure = .{
-                .operation = .open,
-                .subject = subject,
-                .path = path,
-            },
-        };
-    }
-}
-
-fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
-    if (failure) |f| f.* = .{ .operation_failed = operation };
 }
 
 fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
@@ -436,7 +139,7 @@ const RecordingResolver = struct {
     address: IpAddress,
     calls: usize = 0,
 
-    fn resolveFirstIp(
+    pub fn resolveFirstIp(
         self: *RecordingResolver,
         hostname: []const u8,
     ) nz_net.err.Error!IpAddress {

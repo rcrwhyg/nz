@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 148 |
-| 已登记未实现 | 57 |
+| 已实现 | 149 |
+| 已登记未实现 | 56 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **148 / 186（79.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **149 / 186（80.1%）** |
 
 ## 按族
 
@@ -31,7 +31,7 @@
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
-| client-tcp-http | 7 | 2 | 5 | 0 |
+| client-tcp-http | 7 | 3 | 4 | 0 |
 | client-tcp-http-spider | 6 | 3 | 3 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
@@ -156,6 +156,7 @@
 | 117 | `ftp-rm-dir` | FTP client : del a directory recursively |
 | 118 | `http-get` | HTTP GET |
 | 119 | `http-head` | HTTP HEAD |
+| 120 | `http-post` | HTTP POST |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

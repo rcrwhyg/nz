@@ -33,6 +33,9 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   Location、Content-Type；可选输出原始状态行与头。
 - `Method.head` 复用同一请求构造；`execute` 的 body sink 为 null 时
   不读取响应正文，只消费到 headers 结束（工具 119）。
+- `prepareRequestWithBody` 支持固定请求体，按需发送 Content-Type 与
+  精确 Content-Length；POST 发送原样
+  `application/x-www-form-urlencoded` 参数（工具 120）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -48,6 +51,7 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_proxy_full_url_when_enabled`
 - [x] `http_non_http_scheme_fails_direct`
 - [x] `http_head_no_body_io`
+- [x] `http_post_sends_parameters`
 - [ ] `url_download_size_prints_uint32`
 - [ ] `http_server_rootdir_default_dot`
 
