@@ -12,4 +12,4 @@
 | [096.md](096.md) | 96 | `remadm-put` |
 | [126.md](126.md) | 126 | `remadm-http` |
 
-状态均为 `draft`。
+状态：93 `remadm-server` 为 `implemented`；94–96、126 仍为 `draft`。

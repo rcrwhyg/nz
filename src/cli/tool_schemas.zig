@@ -1584,6 +1584,28 @@ pub fn tool92Schema() ArgSchema {
     return tool91Schema();
 }
 
+/// 工具 93 参数表（对照 `000093.c` / `spec/netwox/remadm/093.md`）。
+const tool93_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredU32('P', "src-port", "source port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('w', "password", "session password", "netwox"),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('r', "rootdir", "root directory for files", null)),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 60)),
+    adv(boolWithDefault('X', "allow-exec", "allow remote exec", true)),
+    adv(boolWithDefault('G', "allow-get", "allow remote get", true)),
+    adv(boolWithDefault('U', "allow-put", "allow remote put", true)),
+};
+
+pub fn tool93Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool93_specs, null) catch unreachable;
+}
+
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3160,6 +3182,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         90 => tool90Schema(),
         91 => tool91Schema(),
         92 => tool92Schema(),
+        93 => tool93Schema(),
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
@@ -3687,6 +3710,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Listen for UDP datagrams and optionally display or echo them.",
             .example = "nz 92 --src-port 9999",
             .usage = "nz 92|-|udp-mulser -P port [-s|+s] [-b|+b] [advanced]",
+        },
+        93 => .{
+            .help = "Serve authenticated remote command and file operations.",
+            .example = "nz 93 --src-port 1234 --rootdir /tmp",
+            .usage = "nz 93|-|remadm-server -P port [-w pass] [-c ips] [-r dir] [-T sec] [-X|+X] [-G|+G] [-U|+U]",
         },
         97 => .{
             .help = "Send a message to a SYSLOG server over UDP.",
