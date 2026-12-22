@@ -261,6 +261,32 @@ pub fn tool105Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool105_specs, null) catch unreachable;
 }
 
+/// 工具 106 参数表（对照 `000106.c` / `spec/netwox/smtp/106.md`）。
+const tool106_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 25)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('F', "mail-from", "MAIL FROM address", "me@example.com")),
+    adv(ArgSpec.optionalString('R', "rcpt-to", "RCPT TO address", "you@example.fr")),
+    ArgSpec.requiredString('f', "from", "From header address"),
+    ArgSpec.optionalString('n', "from-name", "From display name", null),
+    ArgSpec.requiredString('r', "to", "To header address"),
+    ArgSpec.requiredString('S', "subject", "mail subject"),
+    ArgSpec.optionalString('B', "file-body", "file containing email body", "file-body.txt"),
+    adv(ArgSpec.optionalString('A', "file-att", "file containing email attachment", "file-att.tgz")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
+};
+
+pub fn tool106Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool106_specs, null) catch unreachable;
+}
+
 /// 工具 12 参数表（无参数；对照 `000012.c` / `spec/netwox/info/012.md`）。
 const tool12_specs = [_]ArgSpec{};
 
@@ -2699,6 +2725,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         103 => tool103Schema(),
         104 => tool104Schema(),
         105 => tool105Schema(),
+        106 => tool106Schema(),
         12 => tool12Schema(),
         13 => tool13Schema(),
         14 => tool14Schema(),
@@ -2931,6 +2958,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Sniff and reply to DNS requests with fixed answers.",
             .example = "nz 105 --hostname www.example.com --hostnameip 192.0.2.10 --authns ns.example.com --authnsip 192.0.2.11 --device eth0",
             .usage = "nz 105|-|dns-answer -h hostname -H ip -a hostname -A ip [-T uint32] [-d device] [-f data] [-s spoofip]",
+        },
+        106 => .{
+            .help = "Send an email through an SMTP server.",
+            .example = "nz 106 --dst-ip 192.0.2.1 --from me@lab --to you@lab --subject test",
+            .usage = "nz 106|-|smtp-send -i ip [-p port] -f from [-n name] -r to -S subject [-F mail-from] [-R rcpt-to] [-B body-file] [-A att-file] [-T ms] [advanced]",
         },
         12 => .{
             .help = "Display which values to use for netwox parameters.",

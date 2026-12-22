@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 162 |
-| 已登记未实现 | 43 |
+| 已实现 | 163 |
+| 已登记未实现 | 42 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **162 / 186（87.1%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **163 / 186（87.6%）** |
 
 ## 按族
 
@@ -42,7 +42,7 @@
 | server-udp-generic | 4 | 0 | 4 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | info-netw | 3 | 2 | 1 | 0 |
-| client-tcp-smtp | 3 | 0 | 3 | 0 |
+| client-tcp-smtp | 3 | 1 | 2 | 0 |
 | client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
@@ -148,6 +148,7 @@
 | 103 | `dns-bind-version` | Obtain version of a Bind DNS server |
 | 104 | `dns-fixed` | DNS server always answering same values |
 | 105 | `dns-answer` | Sniff and send DNS answers |
+| 106 | `smtp-send` | Send an email |
 | 110 | `eth-bridge` | Ethernet bridge limiting flow |
 | 111 | `ftp-ls` | FTP listing a directory |
 | 112 | `ftp-get` | FTP client : get a file |

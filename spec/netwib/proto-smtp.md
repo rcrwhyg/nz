@@ -2,7 +2,7 @@
 
 - 模块：net / smtp + mailex
 - 对照：`modules/smtp/`、`modules/mailex.c`；工具 106、177、189、223
-- 状态：draft
+- 状态：partial（106 发送会话与 MIME 构造已实现）
 
 ## 能力
 
@@ -18,7 +18,8 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
 
 ## Zig 形状
 
-`SmtpClient.probe` + `SmtpClient.send` + `MimeMessage.build_*` + `SmtpServer` 多客户端 serve。
+`Client.send` + `envelopeAddress` + `MimeMessage.build`；后续工具补
+`Client.probe`、转发模式与 `Server` 多客户端 serve。
 ## 非目标
 
 - 不做 SMTPS/STARTTLS（modern）
@@ -27,17 +28,27 @@ SMTP over TCP（缺省端口 25）与 MIME 邮件构造：
 
 ## 验收
 
-- [ ] `smtp_send_greeting_mail_rcpt_data_quit`
+- [x] `smtp_send_greeting_mail_rcpt_data_quit`
 - [ ] `smtp_probe_quit_only_177`
-- [ ] `smtp_envelope_fallback_from_to_headers`
-- [ ] `mailex_body_attachment_multipart`
+- [x] `smtp_envelope_fallback_from_to_headers`
+- [x] `mailex_body_attachment_multipart`
 - [ ] `mailex_forward_embeds_file_fwd`
 - [ ] `smtp_server_writes_msg_txt_in_maildir`
 - [ ] `smtp_server_allowed_clients_reject`
 
+## 首期实现（2026-12-10）
+
+- 新增 `net/smtp.zig`：`Client.send` 对齐 220→HELO→MAIL→RCPT→DATA→
+  QUIT 会话、250/251 RCPT 接受、`\n.` 点转义与多行应答拼接。
+- `MimeMessage.build` 支持无正文、正文、附件与 multipart：Date、
+  Message-ID、From/To、Subject（RFC 2047 Q 编码）、8bit 正文换行规范
+  化、附件 basename 与每 54 字节输入一行 Base64。
+- `envelopeAddress` 统一实现显式信封地址优先、否则回落到 From/To 头。
+
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 TCP 25 监听在 CI 不测。
+库代码目标 ≥ 95%。缺口：`probe`、转发模式和服务端由后续工具补齐；
+真 TCP 25 监听在 CI 不测。
 
 ## 依赖
 

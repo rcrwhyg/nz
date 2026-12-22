@@ -15,6 +15,9 @@ ipsi = "ipsi"
 ethsi = "ethsi"
 portsi = "portsi"
 ND = "ND"
+# SMTP HELO command (RFC 5321).
+HELO = "HELO"
+helo = "helo"
 # Tool 191 canonical password word/syllable tables.
 thr = "thr"
 thw = "thw"
