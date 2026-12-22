@@ -2816,6 +2816,24 @@ pub fn tool158Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool158_specs, null) catch unreachable;
 }
 
+/// 工具 183 参数表（对照 `000183.c` / `spec/netwox/transport/183.md`）。
+const tool183_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredU32('P', "src-port", "source port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
+    ArgSpec.requiredString('x', "server-ip", "backend IP address"),
+    ArgSpec.requiredU32('X', "server-port", "backend port number"),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool183Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool183_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3609,6 +3627,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         164 => tool164Schema(),
         181 => tool181Schema(),
         182 => tool182Schema(),
+        183 => tool183Schema(),
         188 => tool188Schema(),
         189 => tool189Schema(),
         196 => tool196Schema(),
@@ -4542,6 +4561,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Obtain the size of an HTTP or FTP file without downloading it.",
             .example = "nz 182 --uri http://192.0.2.1/big.bin",
             .usage = "nz 182|-|web-size -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-f|+f] [-T ms]",
+        },
+        183 => .{
+            .help = "Relay one TCP client to a configured backend server.",
+            .example = "nz 183 --src-port 8080 --server-ip 192.0.2.2 --server-port 80",
+            .usage = "nz 183|-|tcp-relay [-d device] [-E eth] [-I ip] -P port [-o mixed] [-O mixed] [-t iptype] -x ip -X port [-c ips]",
         },
         188 => .{
             .help = "Receive SYSLOG messages, optionally displaying and logging them.",
