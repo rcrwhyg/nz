@@ -31,6 +31,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   直连只接受 `http://`，代理模式使用完整 URL。
 - `http.Client.execute` 读状态行与响应头，记录首个 Content-Length、
   Location、Content-Type；可选输出原始状态行与头。
+- `Method.head` 复用同一请求构造；`execute` 的 body sink 为 null 时
+  不读取响应正文，只消费到 headers 结束（工具 119）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -45,6 +47,7 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_no_user_agent_when_unset`
 - [x] `http_proxy_full_url_when_enabled`
 - [x] `http_non_http_scheme_fails_direct`
+- [x] `http_head_no_body_io`
 - [ ] `url_download_size_prints_uint32`
 - [ ] `http_server_rootdir_default_dot`
 

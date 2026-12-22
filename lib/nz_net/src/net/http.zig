@@ -609,3 +609,31 @@ test "http_non_http_scheme_fails_direct" {
         client.prepareRequest(.get, "ftp://example.test/file"),
     );
 }
+
+test "http_head_no_body_io" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{
+        .{ .data = "HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\n" },
+        .{ .data = "BODY" },
+    };
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client.init(allocator, std.testing.io, .{});
+    var request = try client.prepareRequest(
+        .head,
+        "http://example.test/resource",
+    );
+    defer request.deinit(allocator);
+
+    var response = try client.execute(&fake, &request, null, null);
+    defer response.deinit(allocator);
+
+    try std.testing.expectEqual(@as(u16, 200), response.status_code);
+    try std.testing.expectEqual(@as(?u32, 4), response.content_length);
+    try std.testing.expectEqual(@as(usize, 1), fake.event_index);
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        fake.sent.items[0],
+        "HEAD /resource HTTP/1.0\r\n",
+    ));
+}
