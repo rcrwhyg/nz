@@ -29,6 +29,7 @@
 | [pkt-dhcp.md](pkt-dhcp.md) | DHCPv4 编解码与客户端状态机（相位 10） |
 | [proto-smtp.md](proto-smtp.md) | SMTP 客户端/服务端与 MIME（相位 10） |
 | [proto-nntp.md](proto-nntp.md) | NNTP 客户端文本协议（相位 10） |
+| [proto-irc.md](proto-irc.md) | IRC 客户端文本协议（相位 10，**partial**） |
 | [proto-snmp.md](proto-snmp.md) | SNMP GET/GETNEXT/SET/Trap/Trap2/Inform 与 ASN.1 BER（相位 10，**partial**） |
 | [proto-telnet.md](proto-telnet.md) | TELNET IAC、ECHO/SGA 字符/行模式协商（相位 10，**partial**） |
 | [proto-smb.md](proto-smb.md) | SMB/CIFS 客户端/服务端（相位 10） |

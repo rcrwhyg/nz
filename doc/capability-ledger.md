@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 192 |
-| 已登记未实现 | 13 |
+| 已实现 | 193 |
+| 已登记未实现 | 12 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **192 / 205（93.7%）** |
+| **能力覆盖（已实现 / 已登记）** | **193 / 205（94.1%）** |
 
 ## 按族
 
@@ -43,7 +43,7 @@
 | remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
-| client-tcp-irc | 4 | 0 | 4 | 0 |
+| client-tcp-irc | 4 | 1 | 3 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
 | netaudit-tcp | 4 | 0 | 0 | 4 |
 | info-netw | 3 | 2 | 1 | 0 |
@@ -210,6 +210,7 @@
 | 149 | `ping-nsolic-eth` | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
+| 152 | `irc-client` | Interactive IRC client |
 | 159 | `snmp-get` | SNMP Get |
 | 160 | `snmp-walk` | SNMP Walk |
 | 161 | `snmp-trap` | SNMP Trap |

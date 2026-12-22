@@ -1,14 +1,14 @@
 # IRC 工具 spec
 
-相位：`spec/_index.md` 第 10 项（IRC 族）。对照 [doc/netwox/proto-misc.md](../../../doc/netwox/proto-misc.md) IRC 段。
+相位：`spec/_index.md` 第 10 项（IRC 族）。对照 [doc/netwox/proto-misc.md](../../../doc/netwox/proto-misc.md) IRC 段。库：[proto-irc.md](../../netwib/proto-irc.md)。
 
-CI 假通道，不对公网。口缺省 **6667**。152 需 **stdin**。
+CI 假通道，不对公网。端口缺省 **6667**。152 需 **stdin**。
 
-| 文件 | 号 | 建议名 |
-|------|----|--------|
-| [152.md](152.md) | 152 | `irc-client` |
-| [153.md](153.md) | 153 | `irc-list` |
-| [154.md](154.md) | 154 | `irc-listen` |
-| [178.md](178.md) | 178 | `irc-probe` |
+| 文件 | 号 | 建议名 | 状态 |
+|------|----|--------|------|
+| [152.md](152.md) | 152 | `irc-client` | `implemented` |
+| [153.md](153.md) | 153 | `irc-list` | `draft` |
+| [154.md](154.md) | 154 | `irc-listen` | `draft` |
+| [178.md](178.md) | 178 | `irc-probe` | `draft` |
 
-状态均为 `draft`。
+状态：152 已实现；153/154/178 待续。

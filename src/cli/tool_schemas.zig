@@ -2669,6 +2669,27 @@ pub fn tool19Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool19_specs, null) catch unreachable;
 }
 
+/// 工具 152 参数表（对照 `000152.c` / `spec/netwox/irc/152.md`）。
+const tool152_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 6667)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('n', "nickname", "IRC nickname"),
+    ArgSpec.requiredString('u', "username", "IRC username"),
+    ArgSpec.optionalString('w', "password", "IRC server password", null),
+    ArgSpec.optionalString('r', "realname", "real name", null),
+};
+
+pub fn tool152Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool152_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3393,6 +3414,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         149 => tool149Schema(),
         150 => tool150Schema(),
         151 => tool151Schema(),
+        152 => tool152Schema(),
         192 => tool192Schema(),
         193 => tool193Schema(),
         194 => tool194Schema(),
@@ -4057,6 +4079,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Scan IPv6 hosts using ICMPv6 Neighbor Discovery with explicit Ethernet/IP fields.",
             .example = "nz 151 --ips 2001:db8::1 --device eth0 --src-eth 0:a:a:a:a:a --src-ip 2001:db8::8",
             .usage = "nz 151|-|scan-nsolic-eth -i ips [-d device] [-E eth] [-I ip] [-u|+u] [-m uint32] [-M uint32]",
+        },
+        152 => .{
+            .help = "Interactive IRC client.",
+            .example = "nz 152 --dst-ip 192.0.2.1 --nickname alice --username user",
+            .usage = "nz 152|-|irc-client -i ip [-p port] -n nick -u user [-w pass] [-r realname] [advanced]",
         },
         214 => .{
             .help = "Discover a graph of network topology using ICMP, TCP and UDP traceroutes.",
