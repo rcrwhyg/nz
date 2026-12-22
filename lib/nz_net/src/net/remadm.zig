@@ -73,6 +73,7 @@ pub const Config = struct {
 pub const ExecOutcome = struct {
     output: []u8,
     exit_code: u32,
+    exited_normally: bool = true,
 };
 
 /// 可复现测试随机源。

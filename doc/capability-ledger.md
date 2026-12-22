@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 203 |
-| 已登记未实现 | 2 |
+| 已实现 | 204 |
+| 已登记未实现 | 1 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **203 / 205（99.0%）** |
+| **能力覆盖（已实现 / 已登记）** | **204 / 205（99.5%）** |
 
 ## 按族
 
@@ -40,7 +40,7 @@
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 5 | 0 | 0 |
-| remadm | 5 | 4 | 1 | 0 |
+| remadm | 5 | 5 | 0 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
 | server-udp-generic | 4 | 4 | 0 | 0 |
 | client-tcp-irc | 4 | 4 | 0 | 0 |
@@ -188,6 +188,7 @@
 | 123 | `http-trace` | HTTP TRACE |
 | 124 | `http-options` | HTTP OPTIONS |
 | 125 | `http-server` | HTTP server |
+| 126 | `remadm-http` | HTTP remote administration server |
 | 127 | `file-xor` | Cypher/decypher a file using a xor |
 | 128 | `file-split` | Split a file in smaller chunks |
 | 129 | `file-join` | Reassemble chunks of a file |

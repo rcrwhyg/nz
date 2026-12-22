@@ -27,6 +27,61 @@ pub const Error = error{
     Channel,
 };
 
+/// 解析后的 Basic 认证字段。
+pub const BasicAuth = struct {
+    /// 解码后的用户名。
+    login: []const u8,
+    /// 解码后的密码。
+    password: []const u8,
+};
+
+/// 解析后的 HTTP 请求。
+pub const Request = struct {
+    /// 请求方法文本。
+    method: []const u8,
+    /// 原始请求目标。
+    target: []const u8,
+    /// 可选 Basic 认证；格式非法或缺失时为 null。
+    authorization: ?BasicAuth = null,
+    /// POST body；未配置处理器或 GET 请求时为空。
+    body: []const u8 = "",
+    /// POST body 在超时或对端提前结束时为 true。
+    body_incomplete: bool = false,
+};
+
+/// 自定义处理器返回的 HTTP 响应。
+pub const Response = struct {
+    /// 三或四位状态码。
+    status_code: u16 = 200,
+    /// 状态消息。
+    status_message: []const u8 = "Ok",
+    /// 可选 Content-Type。
+    content_type: ?[]const u8 = "text/html",
+    /// 完整响应体。
+    body: []const u8 = "",
+};
+
+/// 可注入 HTTP 处理器；处理函数在单请求 arena 上执行。
+pub const Handler = struct {
+    /// 调用方上下文。
+    context: ?*anyopaque = null,
+    /// 处理请求并返回完整响应。
+    callback: *const fn (
+        ?*anyopaque,
+        std.mem.Allocator,
+        Request,
+    ) Error!Response,
+
+    /// 调用处理器。
+    pub fn handle(
+        self: Handler,
+        allocator: std.mem.Allocator,
+        request: Request,
+    ) Error!Response {
+        return self.callback(self.context, allocator, request);
+    }
+};
+
 /// HTTP 服务端配置。
 pub const Config = struct {
     /// 对外文件根目录，缺省 `.`。
@@ -41,6 +96,8 @@ pub const Config = struct {
     allowed_clients: ?*const IpAddressSet = null,
     /// 拒绝客户端时的跟踪 writer。
     trace: ?*std.Io.Writer = null,
+    /// 自定义请求处理器；null 时使用工具 125 的静态文件服务。
+    handler: ?Handler = null,
 };
 
 /// HTTP 服务端实例。
@@ -102,6 +159,10 @@ pub const Server = struct {
         }
 
         const request = try self.readRequest(arena, io, control) orelse return;
+        if (self.config.handler) |handler| {
+            const response = try handler.handle(arena, request);
+            return self.sendResponse(arena, control, response);
+        }
         try self.answer(arena, io, control, request);
     }
 
@@ -152,6 +213,7 @@ pub const Server = struct {
         };
         var request = try parseRequestLine(allocator, first_line) orelse return null;
         var auth_seen = false;
+        var content_length: ?usize = null;
 
         while (true) {
             const result = reader.readLine(io, timeout) catch |read_error|
@@ -160,7 +222,20 @@ pub const Server = struct {
                 .ended, .timeout => return null,
                 .line => |value| value,
             };
-            if (line.len == 0) return request;
+            if (line.len == 0) {
+                if (self.config.handler != null and
+                    std.mem.eql(u8, request.method, "POST"))
+                {
+                    try readPostBody(
+                        allocator,
+                        &reader,
+                        &request,
+                        content_length,
+                        timeout,
+                    );
+                }
+                return request;
+            }
 
             const field = splitHeaderLine(line) orelse continue;
             if (!auth_seen and
@@ -171,6 +246,16 @@ pub const Server = struct {
                     allocator,
                     field.value,
                 );
+            }
+            if (content_length == null and
+                std.ascii.eqlIgnoreCase(field.name, "Content-Length"))
+            {
+                const parsed = std.fmt.parseInt(
+                    u32,
+                    field.value,
+                    10,
+                ) catch return null;
+                content_length = parsed;
             }
         }
     }
@@ -491,6 +576,23 @@ pub const Server = struct {
         try writeBytes(control, body.items);
     }
 
+    fn sendResponse(
+        self: *Server,
+        allocator: std.mem.Allocator,
+        control: anytype,
+        response: Response,
+    ) Error!void {
+        try self.sendStatusHeaders(
+            allocator,
+            control,
+            response.status_code,
+            response.status_message,
+            response.content_type,
+            null,
+        );
+        try writeBytes(control, response.body);
+    }
+
     fn sendStatusHeaders(
         self: *Server,
         allocator: std.mem.Allocator,
@@ -537,16 +639,76 @@ pub const Server = struct {
     }
 };
 
-const Request = struct {
-    method: []const u8,
-    target: []const u8,
-    authorization: ?BasicAuth = null,
-};
+fn readPostBody(
+    allocator: std.mem.Allocator,
+    reader: anytype,
+    request: *Request,
+    content_length: ?usize,
+    timeout: ?u32,
+) Error!void {
+    const body = if (content_length) |length|
+        try readBodyWithLength(allocator, reader, length, timeout)
+    else
+        try readBodyUntilEnd(allocator, reader, timeout);
+    if (body) |bytes| {
+        request.body = bytes;
+    } else {
+        request.body_incomplete = true;
+    }
+}
 
-const BasicAuth = struct {
-    login: []const u8,
-    password: []const u8,
-};
+fn readBodyWithLength(
+    allocator: std.mem.Allocator,
+    reader: anytype,
+    length: usize,
+    timeout: ?u32,
+) Error!?[]const u8 {
+    if (length == 0) return "";
+    var body: std.ArrayList(u8) = .empty;
+    errdefer body.deinit(allocator);
+    body.ensureTotalCapacity(allocator, length) catch
+        return error.OutOfMemory;
+    var buffer: [4096]u8 = undefined;
+    while (body.items.len < length) {
+        const remaining = length - body.items.len;
+        const chunk = buffer[0..@min(buffer.len, remaining)];
+        const result = reader.read(chunk, timeout) catch |read_error|
+            return mapReadError(read_error);
+        switch (result) {
+            .ended, .timeout => return null,
+            .data => |bytes| {
+                if (bytes.len == 0) return null;
+                body.appendSlice(allocator, bytes) catch
+                    return error.OutOfMemory;
+            },
+        }
+    }
+    return body.toOwnedSlice(allocator) catch return error.OutOfMemory;
+}
+
+fn readBodyUntilEnd(
+    allocator: std.mem.Allocator,
+    reader: anytype,
+    timeout: ?u32,
+) Error!?[]const u8 {
+    var body: std.ArrayList(u8) = .empty;
+    errdefer body.deinit(allocator);
+    var buffer: [4096]u8 = undefined;
+    while (true) {
+        const result = reader.read(&buffer, timeout) catch |read_error|
+            return mapReadError(read_error);
+        switch (result) {
+            .ended => return body.toOwnedSlice(allocator) catch
+                return error.OutOfMemory,
+            .timeout => return null,
+            .data => |bytes| {
+                if (bytes.len == 0) return null;
+                body.appendSlice(allocator, bytes) catch
+                    return error.OutOfMemory;
+            },
+        }
+    }
+}
 
 const HeaderField = struct {
     name: []const u8,
@@ -735,4 +897,46 @@ test "http_server_rejects_root_escape" {
             "/../secret",
         ),
     );
+}
+
+fn echoHandler(
+    _: ?*anyopaque,
+    _: std.mem.Allocator,
+    request: Request,
+) Error!Response {
+    return .{
+        .status_code = 200,
+        .status_message = "Ok",
+        .content_type = "text/plain",
+        .body = request.body,
+    };
+}
+
+test "http_server_handler_reads_buffered_post_body" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{
+        .data = "POST /echo HTTP/1.0\r\nContent-Length: 5\r\n\r\nhello",
+    }};
+    var client = sock.FakeTcpClient.init(allocator, &events);
+    defer client.deinit();
+    const connections = [_]*sock.FakeTcpClient{&client};
+    var listener = sock.FakeTcpServer.init(&connections);
+    var server = Server.init(allocator, .{
+        .handler = .{ .callback = echoHandler },
+    });
+
+    try server.serve(std.testing.io, &listener);
+    var received: std.ArrayList(u8) = .empty;
+    defer received.deinit(allocator);
+    for (client.sent.items) |part| try received.appendSlice(allocator, part);
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        received.items,
+        "HTTP/1.0 200 Ok\r\n",
+    ));
+    try std.testing.expect(std.mem.endsWith(
+        u8,
+        received.items,
+        "\r\n\r\nhello",
+    ));
 }

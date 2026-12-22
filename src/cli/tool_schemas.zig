@@ -2085,6 +2085,25 @@ pub fn tool125Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool125_specs, null) catch unreachable;
 }
 
+/// 工具 126 参数表（对照 `000126.c` / `spec/netwox/remadm/126.md`）。
+const tool126_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 80)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('l', "login", "login needed to access", null),
+    ArgSpec.optionalString('L', "password", "password needed to access", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool126Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool126_specs, null) catch unreachable;
+}
+
 /// 工具 136 参数表（对照 `000136.c` / `spec/netwox/http/136.md`）。
 const tool136_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
@@ -3589,6 +3608,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         123 => tool123Schema(),
         124 => tool124Schema(),
         125 => tool125Schema(),
+        126 => tool126Schema(),
         136 => tool136Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
@@ -4244,6 +4264,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Serve static files and directory listings over HTTP.",
             .example = "nz 125 --src-port 8080 --rootdir ./www",
             .usage = "nz 125|-|http-server [-d device] [-E eth] [-I ip] [-P port] [-r rootdir] [-l login] [-L password] [-T ms] [-c ips] [advanced]",
+        },
+        126 => .{
+            .help = "Serve a web form that executes commands with optional HTTP Basic authentication.",
+            .example = "nz 126 --src-port 8080 --login user --password pass",
+            .usage = "nz 126|-|remadm-http [-P port] [-l login] [-L password] [-T ms] [-c ips] [advanced]",
         },
         136 => .{
             .help = "Download an HTTP or FTP URL to a local file.",

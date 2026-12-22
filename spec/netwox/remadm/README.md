@@ -13,4 +13,4 @@
 | [126.md](126.md) | 126 | `remadm-http` |
 
 状态：93 `remadm-server`、94 `remadm-exec`、95 `remadm-get`、96
-`remadm-put` 为 `implemented`；126 仍为 `draft`。
+`remadm-put`、126 `remadm-http` 全部为 `implemented`。

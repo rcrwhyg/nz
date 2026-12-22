@@ -20,13 +20,14 @@
 
 ## Zig 形状
 
-`net.remadm.Config`、`RandomSource`、`DeterministicRandom`、
+`net.remadm.Config`、`ExecOutcome`、`RandomSource`、`DeterministicRandom`、
 `computeAuthHash`、`appendBuf` / `appendUint32` 与
 `serve(allocator, io, transport, config, random_source, executor)`，以及
 `ClientSession(Transport)` 的 `cypher` / `auth` / `exec` / `get` / `put` /
 `quit`。
 传输只要求 `read(buffer, timeout_ms)` 与 `write(bytes)`，复用 TCP 客户端与
 假连接。`executor` 由 CLI 注入，库层不直接拼接 shell。
+`ExecOutcome.exited_normally` 区分返回码与信号中断，供 126 输出结果。
 
 ## 验收
 

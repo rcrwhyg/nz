@@ -1,7 +1,7 @@
 # 库能力 spec
 
 - 模块：net / http + url
-- 对照：`modules/http/`、`modules/url/`；工具 118–125、136、175、182
+- 对照：`modules/http/`、`modules/url/`；工具 118–126、136、175、182
 - 状态：implemented（HTTP/1.0 客户端/静态服务端、URL 下载摘要/大小与 spider 入口）
 
 ## 能力
@@ -13,6 +13,11 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 3. **响应**：读 status + headers；可选写 headers/body 到 screen 或 `--file-headers` / `--file-body`（缺省文件名 `filehdr.txt` / `filebody.txt`）。`--display-*` 与 file isset 互斥：isset file 时不走 display 分支（对照 118 core）。
 4. **下载**：`url_download_file` / `url_download_io` / `url_download_size`；136/175 共用 ctx；182 只打 size 一行。
 5. **httpserctx**：TCP mulser；`rootdir` init 为 `"."`；`timeoutms` 60000；`allowed-clients` NULL=全允许；可选 basic auth login/password。
+6. **自定义处理器**：`Handler` 接收解析后的方法、目标、可选 Basic 认证和
+   POST body，返回状态/头/响应体；默认未配置时保持 125 的 GET-only 静态
+   文件服务。
+7. **query 解码**：服务端请求目标可提取并校验原始 query；表单参数按
+   name 查找并 percent 解码，`+` 转为空格，非法 percent 返回错误。
 
 默认测试用**假 HTTP/FTP 通道**与假 DNS cache，不对公网。
 
@@ -20,7 +25,9 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 
 `net.http.Config` + `Method` + `Client` + `PreparedRequest` +
 `ResponseInfo` + `dat.url.parseUri` + `net.url_download.Target` +
-`net.http_server.Server`。禁止 `netwox_*`。
+`net.http_server.Server` + `Request` + `Response` + `Handler` +
+`dat.url.decodeRequestTargetQuery` + `dat.url.decodeQueryParameter`。
+禁止 `netwox_*`。
 
 ## 首期实现（2026-12-10）
 
@@ -50,6 +57,11 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - `net.http_server.Server` 实现 GET-only 静态多客户服务：rootdir 路径
   隔离、常规文件、目录列表/尾斜杠 301、最终符号链接说明页、可选 Basic
   认证、客户端 IP 过滤与超时（工具 125）。
+- `net.http_server.Handler` 为 126 提供 GET/POST 分派、POST body 精确
+  Content-Length 或无长度读到 EOF、响应拼装；解析行缓冲预读内容会先
+  交给 body 读取，避免 headers/body 交界丢字节。
+- `dat.url.decodeRequestTargetQuery` 校验 target 并保留原始 query；
+  `decodeQueryParameter` 处理表单参数（工具 126）。
 - `net.url_download.parseTarget` 识别 `http://`/`ftp://`，拆分解码后的
   userinfo、主机、端口与 path；HTTP 下载复用 `http.Client`，FTP 下载
   复用 `ftp.Session.getFile`（工具 136）。
@@ -80,6 +92,13 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_download_hash_streams_body`
 - [x] `url_download_size_prints_uint32`（工具层 `t182_prints_size_line`）
 - [x] `http_server_rootdir_default_dot`
+- [x] `http_server_handler_reads_buffered_post_body`
+- [x] `url_decode_request_target_query_validates_and_keeps_raw_query`
+- [x] `url_decode_query_parameter_searches_decodes_and_preserves_empty`
+- [x] CLI `t126_serves_exec_via_http`
+- [x] CLI `t126_post_exec_body`
+- [x] CLI `t126_login_password_auth`
+- [x] CLI `t126_allowed_clients_reject`
 
 ## 覆盖率
 

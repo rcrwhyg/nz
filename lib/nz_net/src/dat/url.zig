@@ -290,6 +290,60 @@ pub fn decodeRequestTargetPath(
     return allocator.dupe(u8, pqf.path) catch err.Error.OutOfMemory;
 }
 
+/// 提取并校验 HTTP 服务端 origin-form 请求目标中的原始 query。
+///
+/// path/fragment 的 percent 编码仍按 [`decodeRequestTargetPath`] 的规则校验；
+/// query 本身保持原样，供后续按参数名解码。
+pub fn decodeRequestTargetQuery(
+    allocator: std.mem.Allocator,
+    input: []const u8,
+) err.Error![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const pqf = try decodePqf(arena_state.allocator(), input);
+    return allocator.dupe(u8, pqf.query) catch err.Error.OutOfMemory;
+}
+
+/// 从 `application/x-www-form-urlencoded` query/body 中提取并解码指定参数。
+///
+/// 参数名精确匹配；`+` 解码为空格，非法 percent 编码返回
+/// `InvalidParameter`。参数不存在返回 `null`，存在但无 `=` 返回空串。
+pub fn decodeQueryParameter(
+    allocator: std.mem.Allocator,
+    query: []const u8,
+    wanted_name: []const u8,
+) err.Error!?[]u8 {
+    var remaining = query;
+    while (remaining.len != 0) {
+        const pair: []const u8 = if (std.mem.indexOfScalar(
+            u8,
+            remaining,
+            '&',
+        )) |amp_index| blk: {
+            const value = remaining[0..amp_index];
+            remaining = remaining[amp_index + 1 ..];
+            break :blk value;
+        } else blk: {
+            const value = remaining;
+            remaining = "";
+            break :blk value;
+        };
+        const equals_index = std.mem.indexOfScalar(u8, pair, '=');
+        const raw_name = if (equals_index) |index|
+            pair[0..index]
+        else
+            pair;
+        const name = try percentDecode(allocator, raw_name, true);
+        defer allocator.free(name);
+        if (!std.mem.eql(u8, name, wanted_name)) continue;
+        if (equals_index) |index| {
+            return try percentDecode(allocator, pair[index + 1 ..], true);
+        }
+        return allocator.alloc(u8, 0) catch err.Error.OutOfMemory;
+    }
+    return null;
+}
+
 fn baseDirectory(path: []const u8) err.Error![]const u8 {
     if (path.len == 0) return err.Error.InvalidParameter;
     var index = path.len;
@@ -1052,4 +1106,42 @@ test "url_decode_request_target_path_strips_query_and_plus" {
     );
     defer std.testing.allocator.free(path);
     try std.testing.expectEqualStrings("/a b+c", path);
+}
+
+test "url_decode_request_target_query_validates_and_keeps_raw_query" {
+    const allocator = std.testing.allocator;
+    const query = try decodeRequestTargetQuery(
+        allocator,
+        "/exec?x=a+b&cmd=%2Fbin%2Fsh#frag",
+    );
+    defer allocator.free(query);
+    try std.testing.expectEqualStrings("x=a+b&cmd=%2Fbin%2Fsh", query);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        decodeRequestTargetQuery(allocator, "/bad%zz?cmd=x"),
+    );
+}
+
+test "url_decode_query_parameter_searches_decodes_and_preserves_empty" {
+    const allocator = std.testing.allocator;
+    const command = (try decodeQueryParameter(
+        allocator,
+        "x=a+b&cmd=%2Fbin%2Fsh+-c+%22pwd%3Bls%22",
+        "cmd",
+    )).?;
+    defer allocator.free(command);
+    try std.testing.expectEqualStrings("/bin/sh -c \"pwd;ls\"", command);
+
+    const empty = (try decodeQueryParameter(allocator, "cmd", "cmd")).?;
+    defer allocator.free(empty);
+    try std.testing.expectEqualStrings("", empty);
+    try std.testing.expect((try decodeQueryParameter(
+        allocator,
+        "x=1&y=2",
+        "cmd",
+    )) == null);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        decodeQueryParameter(allocator, "cmd=%zz", "cmd"),
+    );
 }
