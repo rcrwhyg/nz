@@ -2709,6 +2709,26 @@ pub fn tool153Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool153_specs, null) catch unreachable;
 }
 
+/// 工具 154 参数表（对照 `000154.c` / `spec/netwox/irc/154.md`）。
+const tool154_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 6667)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('n', "nickname", "IRC nickname"),
+    ArgSpec.requiredString('c', "channel", "IRC channel"),
+    ArgSpec.optionalString('w', "password", "IRC server password", null),
+};
+
+pub fn tool154Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool154_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3435,6 +3455,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         151 => tool151Schema(),
         152 => tool152Schema(),
         153 => tool153Schema(),
+        154 => tool154Schema(),
         192 => tool192Schema(),
         193 => tool193Schema(),
         194 => tool194Schema(),
@@ -4109,6 +4130,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List channels provided by an IRC server.",
             .example = "nz 153 --dst-ip 192.0.2.1 --nickname alice",
             .usage = "nz 153|-|irc-list -i ip [-p port] -n nick [-w pass] [advanced]",
+        },
+        154 => .{
+            .help = "Listen on an IRC channel.",
+            .example = "nz 154 --dst-ip 192.0.2.1 --nickname alice --channel '#chan'",
+            .usage = "nz 154|-|irc-listen -i ip [-p port] -n nick -c channel [-w pass] [advanced]",
         },
         214 => .{
             .help = "Discover a graph of network topology using ICMP, TCP and UDP traceroutes.",

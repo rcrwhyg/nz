@@ -1,8 +1,8 @@
 # 库能力 spec
 
 - 模块：net / irc
-- 对照：`modules/irc/irc.c`、`modules/irc/ircses.c`；工具 152–153
-- 状态：partial（工具 152–153 所需会话已实现；154/178 待续）
+- 对照：`modules/irc/irc.c`、`modules/irc/ircses.c`；工具 152–154
+- 状态：partial（工具 152–154 所需会话已实现；178 待续）
 
 ## 能力
 
@@ -15,14 +15,14 @@ IRC 文本协议（缺省端口 6667）：
    CR/LF 的命令与参数。
 3. **注册**：可选 PASS（仅非空）、NICK、USER；USER 参数使用本地与远端
    IPv4/IPv6 文本，realname 为空时回退到 username。
-4. **会话**：支持发送原始命令行（追加 CRLF）、PONG、PRIVMSG、QUIT，
+4. **会话**：支持发送原始命令行（追加 CRLF）、PONG、PRIVMSG、JOIN、QUIT，
    以及从 TCP 文本流按行读取；`waitReady` 在注册后自动回复 PING 并等待
    PING 或 376 结束 READY。
 
 ## Zig 形状
 
 `net.irc.Command`、`ParsedLine`、`LineEvent`、`parseLine`、
-`formatCommand`、`net.irc.Client(Transport).register/waitReady/sendRaw/pong/privmsg/quit/readLine`。
+`formatCommand`、`net.irc.Client(Transport).register/waitReady/sendRaw/pong/privmsg/join/quit/readLine`。
 
 传输要求与 `net.sock.TcpLineReader` 兼容；测试使用 `FakeTcpClient`。
 
@@ -33,6 +33,7 @@ IRC 文本协议（缺省端口 6667）：
 - [x] `irc_register_orders_pass_nick_user`
 - [x] `irc_register_defaults_realname_to_username`
 - [x] `irc_read_line_and_send_pong`
+- [x] `irc_join_command`
 - [x] `irc_wait_ready_stops_on_motd_end`
 - [x] `irc_wait_ready_answers_ping_and_stops`
 - [x] CLI `t152_help_parses`
@@ -43,10 +44,13 @@ IRC 文本协议（缺省端口 6667）：
 - [x] CLI `t153_help_parses`
 - [x] CLI `t153_lists_channels`
 - [x] CLI `t153_defaults_parse`
+- [x] CLI `t154_help_parses`
+- [x] CLI `t154_joins_and_listens`
+- [x] CLI `t154_defaults_parse`
 
 ## 已知缺口
 
-- 154/178 所需的监听与探测会话随对应工具扩展。
+- 178 所需的探测会话随对应工具扩展。
 - 不做 IRC over TLS/STARTTLS。
 - 真实 TCP 互操作不在 CI；本轮使用假通道回放。
 - 交互循环在每次 stdin 读取前轮询网络，未实现终端 Control-R 异步刷新。

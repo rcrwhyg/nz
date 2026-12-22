@@ -8,7 +8,7 @@ CI 假通道，不对公网。端口缺省 **6667**。152 需 **stdin**。
 |------|----|--------|------|
 | [152.md](152.md) | 152 | `irc-client` | `implemented` |
 | [153.md](153.md) | 153 | `irc-list` | `implemented` |
-| [154.md](154.md) | 154 | `irc-listen` | `draft` |
+| [154.md](154.md) | 154 | `irc-listen` | `implemented` |
 | [178.md](178.md) | 178 | `irc-probe` | `draft` |
 
-状态：152/153 已实现；154/178 待续。
+状态：152–154 已实现；178 待续。

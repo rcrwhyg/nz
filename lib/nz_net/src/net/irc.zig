@@ -269,6 +269,11 @@ pub fn Client(comptime Transport: type) type {
             try self.writeCommand("PRIVMSG", channel, text);
         }
 
+        /// 发送 JOIN <channel>。
+        pub fn join(self: *@This(), channel: []const u8) Error!void {
+            try self.writeCommand("JOIN", channel, null);
+        }
+
         /// 发送 QUIT；消息为空时省略 trailing 参数。
         pub fn quit(self: *@This(), message: ?[]const u8) Error!void {
             try self.writeCommand("QUIT", null, message);
@@ -435,6 +440,18 @@ test "irc_read_line_and_send_pong" {
         "PONG :server1\r\n",
         fake.sent.items[0],
     );
+}
+
+test "irc_join_command" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const allocator = std.testing.allocator;
+    var fake = FakeTcpClient.init(allocator, &.{});
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(allocator, std.testing.io, &fake);
+    defer client.deinit();
+
+    try client.join("#chan");
+    try std.testing.expectEqualStrings("JOIN #chan\r\n", fake.sent.items[0]);
 }
 
 test "irc_wait_ready_stops_on_motd_end" {
