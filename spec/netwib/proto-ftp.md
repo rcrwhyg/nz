@@ -2,7 +2,7 @@
 
 - 模块：net / ftp
 - 对照：`modules/ftp/`；工具 111–117、168、174
-- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR、DELE、递归 GET/PUT）
+- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR、DELE、递归 GET/PUT/RM）
 
 ## 能力
 
@@ -20,7 +20,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 `net.ftp.Config` + `Reply` + `DirectoryEntry` +
 `net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
 `readDirectoryEntries` + `receiveFileData` + `sendFileData` +
-`getDirectoryRecursive` + `putDirectoryRecursive`；后续扩展 delete 递归与
+`getDirectoryRecursive` + `putDirectoryRecursive` +
+`deleteDirectoryRecursive`；后续扩展 `getDirectoryMd5` 与
 `FtpServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
@@ -45,8 +46,13 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - `Session.makeDirectory` 使用 `MKD`（按 C 语义接受
   `250/257/521/550`）；`putDirectoryRecursive` 按本地名称排序遍历、
   递归 MKD/CWD/STOR、跳过非普通文件与目录，错误向上返回（工具 116）。
+- `Session.removeDirectory` 发送 `RMD` 并接受 `250`；
+  `deleteDirectoryRecursive` 不要求 `TYPE I`，逐层 LIST 后删除文件、
+  链接与子目录，空目录保留到 `RMD`，顶层清理失败时按 C 语义打印
+  `Directory not deleted.` 并正常结束（工具 117）。
 - `TcpClient.localIp` / `FakeTcpClient.local_ip` 提供控制连接本端地址，
   供主动模式创建数据监听通道。
+
 ## 非目标
 
 - 不做 FTPS/SFTP（modern）
@@ -61,6 +67,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - [x] `ftp_delete_file_command`
 - [x] `ftp_recursive_get_fake_tree`
 - [x] `ftp_recursive_put_fake_tree`
+- [x] `ftp_recursive_delete_fake_tree`
+- [x] `ftp_recursive_delete_top_level_failure_is_nonfatal`
 - [ ] `ftp_server_allow_put_default_on`
 - [ ] `ftp_get_md5_mismatch_badvalue`
 

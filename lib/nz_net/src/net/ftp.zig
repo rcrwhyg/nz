@@ -328,6 +328,17 @@ pub fn Session(comptime Transport: type) type {
             };
         }
 
+        /// 删除远端目录（RMD），要求 250 完成应答。
+        pub fn removeDirectory(
+            self: *@This(),
+            dirname: []const u8,
+        ) Error!void {
+            try self.sendCommand("RMD", dirname);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code != 250) return error.Protocol;
+        }
+
         /// 递归上传本地目录到远端目录。
         pub fn putDirectoryRecursive(
             self: *@This(),
@@ -348,6 +359,51 @@ pub fn Session(comptime Transport: type) type {
                 trace,
                 0,
             );
+        }
+
+        /// 递归删除远端目录内容，并按 C 语义清理顶层目录。
+        pub fn deleteDirectoryRecursive(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            remote_dir: []const u8,
+            trace: ?*std.Io.Writer,
+        ) Error!void {
+            try printTrace(trace, "Entering directory {s}\n", .{remote_dir});
+            try self.changeDirectory(remote_dir);
+            try self.deleteDirectoryContents(
+                allocator,
+                data_backend,
+                local_ip,
+                trace,
+                0,
+            );
+
+            if (isProtectedRemoteRoot(remote_dir)) return;
+            try printTrace(
+                trace,
+                "Deleting directory {s}\n",
+                .{remote_dir},
+            );
+            self.changeDirectory("..") catch |return_error| switch (return_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    try printTrace(trace, "Directory not deleted.\n", .{});
+                    return;
+                },
+            };
+            const child_name = remoteDirectoryBasename(remote_dir) orelse {
+                try printTrace(trace, "Directory not deleted.\n", .{});
+                return;
+            };
+            self.removeDirectory(child_name) catch |remove_error| switch (remove_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    try printTrace(trace, "Directory not deleted.\n", .{});
+                    return;
+                },
+            };
         }
 
         /// 递归下载远端目录到本地目录。
@@ -386,6 +442,70 @@ pub fn Session(comptime Transport: type) type {
             self.sendCommand("QUIT", null) catch return;
             var reply = self.readReply() catch return;
             reply.deinit(self.allocator);
+        }
+
+        fn deleteDirectoryContents(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            trace: ?*std.Io.Writer,
+            depth: usize,
+        ) Error!void {
+            const max_recursion_depth: usize = 64;
+            if (depth >= max_recursion_depth) return error.InvalidParameter;
+
+            const entries = try self.listTransferDirectory(
+                allocator,
+                data_backend,
+                local_ip,
+                ".",
+            );
+            defer freeDirectoryEntries(allocator, entries);
+
+            for (entries) |entry| {
+                if (!isSafeChildName(entry.name)) {
+                    return error.InvalidParameter;
+                }
+                switch (entry.kind) {
+                    .file, .link => {
+                        try printTrace(
+                            trace,
+                            "Deleting file {s}\n",
+                            .{entry.name},
+                        );
+                        try self.deleteFile(entry.name);
+                    },
+                    .directory => {
+                        try printTrace(
+                            trace,
+                            "Entering directory {s}\n",
+                            .{entry.name},
+                        );
+                        try self.changeDirectory(entry.name);
+                        try self.deleteDirectoryContents(
+                            allocator,
+                            data_backend,
+                            local_ip,
+                            trace,
+                            depth + 1,
+                        );
+                        try printTrace(
+                            trace,
+                            "Leaving directory {s}\n",
+                            .{entry.name},
+                        );
+                        try self.changeDirectory("..");
+                        try printTrace(
+                            trace,
+                            "Deleting directory {s}\n",
+                            .{entry.name},
+                        );
+                        try self.removeDirectory(entry.name);
+                    },
+                    else => {},
+                }
+            }
         }
 
         fn getDirectoryContents(
@@ -1144,6 +1264,32 @@ fn isSafeChildName(name: []const u8) bool {
     return true;
 }
 
+fn isProtectedRemoteRoot(path: []const u8) bool {
+    if (path.len == 0 or std.mem.eql(u8, path, ".")) return true;
+    for (path) |byte| {
+        if (byte != '/') return false;
+    }
+    return true;
+}
+
+fn remoteDirectoryBasename(path: []const u8) ?[]const u8 {
+    var end = path.len;
+    while (end > 0) {
+        while (end > 0 and path[end - 1] == '/') end -= 1;
+        if (end == 0) return null;
+        const slash = std.mem.lastIndexOfScalar(u8, path[0..end], '/');
+        const start = if (slash) |index| index + 1 else 0;
+        const component = path[start..end];
+        if (std.mem.eql(u8, component, ".")) {
+            end = if (slash) |index| index else 0;
+            continue;
+        }
+        if (!isSafeChildName(component)) return null;
+        return component;
+    }
+    return null;
+}
+
 const LocalUploadEntry = struct {
     name: []u8,
     kind: std.Io.File.Kind,
@@ -1164,6 +1310,16 @@ fn logIgnore(trace: ?*std.Io.Writer, value: anyerror) void {
             "Ignore error: {s}\n",
             .{@errorName(value)},
         ) catch {};
+    }
+}
+
+fn printTrace(
+    trace: ?*std.Io.Writer,
+    comptime format: []const u8,
+    args: anytype,
+) Error!void {
+    if (trace) |writer| {
+        writer.print(format, args) catch return error.Channel;
     }
 }
 
@@ -1731,6 +1887,159 @@ test "ftp_recursive_put_fake_tree" {
     try std.testing.expectEqualStrings("alpha", data1.sent.items[0]);
     try std.testing.expectEqual(@as(usize, 1), data2.sent.items.len);
     try std.testing.expectEqualStrings("beta", data2.sent.items[0]);
+}
+
+test "ftp_recursive_delete_fake_tree" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "250 CWD /tmp/stale ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 DELE old.txt ok\r\n" ++
+        "250 CWD sub ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 DELE nested.bin ok\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "250 RMD sub ok\r\n" ++
+        "250 CWD empty ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "250 RMD empty ok\r\n" ++
+        "250 DELE linkname ok\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "250 RMD stale ok\r\n" ++
+        "221 Goodbye\r\n" }};
+    const root_listing =
+        "-rw-r--r-- 1 user group 5 Jan 02 12:00 old.txt\r\n" ++
+        "drwxr-xr-x 2 user group 4096 Jan 02 12:00 sub\r\n" ++
+        "drwxr-xr-x 2 user group 4096 Jan 02 12:00 empty\r\n" ++
+        "lrwxrwxrwx 1 user group 6 Jan 02 12:00 linkname -> target\r\n";
+    const sub_listing =
+        "-rw-r--r-- 1 user group 6 Jan 02 12:00 nested.bin\r\n";
+    const data1_events = [_]sock.FakeTcpEvent{.{ .data = root_listing }};
+    const data2_events = [_]sock.FakeTcpEvent{.{ .data = sub_listing }};
+    var data1 = sock.FakeTcpClient.init(allocator, &data1_events);
+    defer data1.deinit();
+    var data2 = sock.FakeTcpClient.init(allocator, &data2_events);
+    defer data2.deinit();
+    var data3 = sock.FakeTcpClient.init(allocator, &.{});
+    defer data3.deinit();
+    const data_clients = [_]*sock.FakeTcpClient{ &data1, &data2, &data3 };
+    var backend = TestPassiveBackend{ .clients = &data_clients };
+
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.deleteDirectoryRecursive(
+        allocator,
+        &backend,
+        null,
+        "/tmp/stale",
+        null,
+    );
+    session.quit();
+
+    try std.testing.expectEqual(@as(usize, 3), backend.index);
+    try std.testing.expectEqual(@as(usize, 21), control.sent.items.len);
+    const expected_commands = [_][]const u8{
+        "USER anonymous\r\n",
+        "PASS user@\r\n",
+        "CWD /tmp/stale\r\n",
+        "PASV\r\n",
+        "LIST .\r\n",
+        "DELE old.txt\r\n",
+        "CWD sub\r\n",
+        "PASV\r\n",
+        "LIST .\r\n",
+        "DELE nested.bin\r\n",
+        "CWD ..\r\n",
+        "RMD sub\r\n",
+        "CWD empty\r\n",
+        "PASV\r\n",
+        "LIST .\r\n",
+        "CWD ..\r\n",
+        "RMD empty\r\n",
+        "DELE linkname\r\n",
+        "CWD ..\r\n",
+        "RMD stale\r\n",
+        "QUIT\r\n",
+    };
+    for (expected_commands, 0..) |expected, index| {
+        try std.testing.expectEqualStrings(
+            expected,
+            control.sent.items[index],
+        );
+    }
+}
+
+test "ftp_recursive_delete_top_level_failure_is_nonfatal" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "250 CWD /tmp/stale ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "550 RMD failed\r\n" ++
+        "221 Goodbye\r\n" }};
+    var data = sock.FakeTcpClient.init(allocator, &.{});
+    defer data.deinit();
+    const data_clients = [_]*sock.FakeTcpClient{&data};
+    var backend = TestPassiveBackend{ .clients = &data_clients };
+
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.deleteDirectoryRecursive(
+        allocator,
+        &backend,
+        null,
+        "/tmp/stale",
+        null,
+    );
+    session.quit();
+
+    try std.testing.expectEqual(@as(usize, 8), control.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "RMD stale\r\n",
+        control.sent.items[6],
+    );
+    try std.testing.expectEqualStrings("QUIT\r\n", control.sent.items[7]);
 }
 
 test "ftp_active_ipv4_and_ipv6_commands" {
