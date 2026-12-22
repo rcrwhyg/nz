@@ -19,6 +19,7 @@
 | `dat_checksum.c` | `dat/checksum.zig`：`checksum_*`、`checksum_netwib_vectors` | ✅ | 官方 5 条向量已搬（见下） |
 | `dat_bufenc.c` | `dat/encode.zig`：`encode_*`（14 条） | ⚠️ | wrap 折行为基础实现（列宽 76）；含 `base64_wrap` 54 字节分块与 C dump 注释列对齐 |
 | `dat_bufdec.c` | `dat/decode.zig`：`decode_*`（10 条） | ✅ | hexa/mixed/base64 语义对齐 |
+| `asn1`（netwox `modules/asn1`，netwibtest 无独立用例） | `dat/asn1.zig`：`asn1_oid_roundtrip_and_text`、`asn1_integer_and_synth_values` | ⚠️ | 覆盖 SNMP GET 所需 BER TLV/OID/基础值与 synth 展示；完整 ASN.1 array 与 v3 USM 待续 |
 | `dat_array/bufpool/c/c2/debug/fmt/hash/hashi/priv/ptr/regexp/ring/ringi/tlv/uint64` | — | ⏳ | dat 非目标或后续 spec（ring/tlv/regexp/uint64） |
 
 ## net
@@ -33,6 +34,7 @@
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
 | `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 官方用例全部需管理员（`netwibtest_testadm`）且为 5 秒实时抓包：语义部分已移植（含官方过滤器 `ip or not ip`）；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
+| `snmp`（netwox `modules/snmp`，netwibtest 无独立用例） | `net/snmp.zig`：`snmp_v1_community_public_default`、`snmp_get_prints_synth_value`、`snmp_bad_response_is_protocol_error`、`snmp_display_off_by_default`、`snmp_v3_usm_not_implemented` | ⚠️ | v1/v2c GET 编码、解码、RESPONSE 匹配与错误校验；v3 USM、Walk/Trap/Inform/SET 待续 |
 
 ## pkt
 

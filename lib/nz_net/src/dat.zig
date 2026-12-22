@@ -6,6 +6,7 @@
 const std = @import("std");
 
 pub const buffer = @import("dat/buffer.zig");
+pub const asn1 = @import("dat/asn1.zig");
 pub const checksum = @import("dat/checksum.zig");
 pub const decode = @import("dat/decode.zig");
 pub const encode = @import("dat/encode.zig");
@@ -52,6 +53,7 @@ pub const formatSyslogServerLine = syslog.formatServerLine;
 test {
     std.testing.refAllDecls(@This());
     _ = @import("dat/buffer.zig");
+    _ = @import("dat/asn1.zig");
     _ = @import("dat/checksum.zig");
     _ = @import("dat/decode.zig");
     _ = @import("dat/encode.zig");

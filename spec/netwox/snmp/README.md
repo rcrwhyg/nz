@@ -13,4 +13,5 @@ CI 假通道，不对公网。
 | [163.md](163.md) | 163 | `snmp-inform` |
 | [164.md](164.md) | 164 | `snmp-set` |
 
-状态均为 `draft`。
+状态：159 `snmp-get` 为 `implemented`（v1/v2c GET）；160–164 仍为 `draft`。
+SNMPv3 USM 是 SNMP 族的共用后续缺口。
