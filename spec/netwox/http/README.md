@@ -31,6 +31,6 @@
 状态：工具 118 `http-get`、119 `http-head`、120 `http-post`、121 `http-put`、
 122 `http-delete`、123 `http-trace`、124 `http-options`、125 `http-server`、
 133 `url-convert`、134 `html-urls`、135 `html-abs`、136 `web-get`、
-137 `spider-conf-sample`、211 `spider-file-to-url`、
+137 `spider-conf-sample`、139 `spider-full`、211 `spider-file-to-url`、
 175 `web-get-md5`、182 `web-size`、212 `spider-url-to-file`、
 222 `html-unlink-local` 已实现；其余工具仍为 `draft`。

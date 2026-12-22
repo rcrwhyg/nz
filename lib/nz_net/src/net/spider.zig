@@ -5,6 +5,14 @@
 
 const std = @import("std");
 const err = @import("../err.zig");
+const pipeline = @import("spider_pipeline.zig");
+
+/// 抓取流水线配置。
+pub const PipelineConfig = pipeline.Config;
+/// 单次抓取结果。
+pub const Fetched = pipeline.Fetched;
+/// 运行抓取流水线。
+pub const runPipeline = pipeline.run;
 
 /// spider 配置。
 pub const SpiderConfig = struct {

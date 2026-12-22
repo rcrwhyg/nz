@@ -2286,6 +2286,17 @@ pub fn tool137Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool137_specs, null) catch unreachable;
 }
 
+/// 工具 139 参数表（对照 `000139.c` / `spec/netwox/http/139.md`）。
+const tool139_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "url", "url to download"),
+    ArgSpec.optionalString('r', "rootdir", "local root directory", "./spider"),
+    ArgSpec.optionalBool('v', "verbose", "be verbose"),
+};
+
+pub fn tool139Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool139_specs, null) catch unreachable;
+}
+
 /// 工具 211 参数表（对照 `000211.c` / `spec/netwox/http/211.md`）。
 const tool211_specs = [_]ArgSpec{
     ArgSpec.requiredString('c', "conffile", "configuration file"),
@@ -2745,6 +2756,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         134 => tool134Schema(),
         135 => tool135Schema(),
         137 => tool137Schema(),
+        139 => tool139Schema(),
         211 => tool211Schema(),
         212 => tool212Schema(),
         169 => tool169Schema(),
@@ -3371,6 +3383,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Create a sample configuration file for tool 138.",
             .example = "nz 137 --conffile spider.conf",
             .usage = "nz 137|-|spider-conf-sample -f file",
+        },
+        139 => .{
+            .help = "Recursively mirror a web site starting from a URL.",
+            .example = "nz 139 --url http://192.0.2.1/site/",
+            .usage = "nz 139|-|spider-full -u url [-r rootdir] [-v|+v]",
         },
         211 => .{
             .help = "Convert a local downloaded filename to its original URL.",

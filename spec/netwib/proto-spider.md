@@ -2,7 +2,7 @@
 
 - 模块：net / webspider
 - 对照：`modules/webspider/`；工具 137–139、210–212
-- 状态：partial（webspidercf 读写与 urllist 双向映射已实现并由工具 137/211/212 接入；138/139/210 spider 流水线待续）
+- 状态：partial（webspidercf、139 全递归流水线与 urllist 双向映射已实现；138/210 入口待续）
 
 ## 能力
 
@@ -18,7 +18,17 @@ registry **backspace**：138、139、210（工具 0）。
 
 ## Zig 形状
 
-`SpiderConfig` + `Spider.runPipeline` + `localToUrl` / `urlToLocal`。
+`SpiderConfig` + `spider_pipeline.run` + `localToUrl` / `urlToLocal`。
+
+## 流水线实现（2026-12-10）
+
+- `spider_pipeline.run` 接收起始 URL、配置与注入 fetcher；按 BFS 抓取
+  HTTP HTML，`html.makeAbsolute` 后复用 `html.extractUrls` 入队。
+- 本地映射写入 `rootdir/files`，按文件序号高位 6 位分组生成十六进制
+  子目录；HTML relink 将已下载绝对 URL 改为相对本地文件路径并保留
+  fragment。
+- 收尾生成 `index.html`、按 URL 排序的 `urllist.txt`，删除 `tmp`；
+  `stay_in_start_dir` 为后续 210 提供同目录过滤。
 ## 非目标
 
 - 不对公网做 spider 集成测试
@@ -27,10 +37,10 @@ registry **backspace**：138、139、210（工具 0）。
 ## 验收
 
 - [x] `spider_cf_write_sample`
-- [ ] `spider_139_full_recursive_fake`
+- [x] `spider_139_full_recursive_fake`
 - [ ] `spider_210_rejects_outside_dir`
 - [x] `spider_url_local_roundtrip`
-- [ ] `registry_backspace_138_139_210`
+- [x] `registry_backspace_138_139_210`
 
 ## 覆盖率
 

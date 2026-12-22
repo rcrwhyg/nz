@@ -24,6 +24,7 @@ pub const url_download = @import("net/url_download.zig");
 pub const smb = @import("net/smb.zig");
 pub const smb_server = @import("net/smb_server.zig");
 pub const spider = @import("net/spider.zig");
+pub const spider_pipeline = @import("net/spider_pipeline.zig");
 
 comptime {
     // 锚定：平台相关模块（真后端按 comptime 平台分支引用）的纯逻辑测试
@@ -42,6 +43,7 @@ comptime {
     _ = @import("net/url_download.zig");
     _ = @import("net/smb.zig");
     _ = @import("net/smb_server.zig");
+    _ = @import("net/spider_pipeline.zig");
 }
 
 pub const IpAddress = ip.IpAddress;
@@ -99,4 +101,5 @@ test {
     _ = @import("net/url_download.zig");
     _ = @import("net/smb_server.zig");
     _ = @import("net/spider.zig");
+    _ = @import("net/spider_pipeline.zig");
 }
