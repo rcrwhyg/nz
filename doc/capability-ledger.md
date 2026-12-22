@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 159 |
-| 已登记未实现 | 46 |
+| 已实现 | 160 |
+| 已登记未实现 | 45 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **159 / 186（85.5%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **160 / 186（86.0%）** |
 
 ## 按族
 
@@ -32,7 +32,7 @@
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 7 | 0 | 0 |
-| client-tcp-http-spider | 6 | 5 | 1 | 0 |
+| client-tcp-http-spider | 6 | 6 | 0 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
@@ -170,6 +170,7 @@
 | 135 | `html-abs` | Convert urls/uris in a HTML file to absolute urls |
 | 136 | `web-get` | Web download (http://... or ftp://...) |
 | 137 | `spider-conf-sample` | Create a sample configuration file for tool 138 |
+| 138 | `spider-conf` | Web spider (use configuration file created by tool 137) |
 | 139 | `spider-full` | Web spider on command line (fully recursive) |
 | 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
 | 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |

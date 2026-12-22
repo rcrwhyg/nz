@@ -1,4 +1,4 @@
-//! Spider 命令行工具（139/210）共用的参数、真实 HTTP fetcher 与执行路径。
+//! Spider 命令行工具（138/139/210）共用的 fetcher 与执行路径。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -15,6 +15,17 @@ const spider = nz_net.net.spider;
 
 /// Spider 工具失败。
 pub const Error = nz_net.err.Error || error{ Parse, Output };
+
+/// 真实 HTTP fetcher 配置。
+pub const FetchOptions = struct {
+    use_proxy: bool = false,
+    proxy_ip: ?nz_net.net.ip.IpAddress = null,
+    proxy_port: u16 = http.default_proxy_port,
+    proxy_user: []const u8 = "",
+    proxy_password: []const u8 = "",
+    user_agent: []const u8 = "",
+    timeout_ms: u32 = http.default_timeout_ms,
+};
 
 /// Spider 公共参数。
 pub const Options = struct {
@@ -67,15 +78,47 @@ pub fn runReal(
     stay_in_start_dir: bool,
     failure: ?*Fail,
 ) Error![]u8 {
+    const starts = [_][]const u8{options.url};
+    return runRealWithOptions(
+        ctx,
+        options.rootdir,
+        stay_in_start_dir,
+        options.verbose,
+        starts[0..],
+        .{},
+        failure,
+    );
+}
+
+/// 使用指定 HTTP 配置抓取多个起始 URL 并运行流水线。
+pub fn runRealWithOptions(
+    ctx: *RunCtx,
+    rootdir: []const u8,
+    stay_in_start_dir: bool,
+    trace_enabled: bool,
+    start_urls: []const []const u8,
+    fetch_options: FetchOptions,
+    failure: ?*Fail,
+) Error![]u8 {
     var fetcher = RealFetcher{
         .allocator = ctx.allocator,
         .io = ctx.io,
-        .client = http.Client.init(ctx.allocator, ctx.io, .{}),
+        .client = http.Client.init(ctx.allocator, ctx.io, .{
+            .timeout_ms = fetch_options.timeout_ms,
+            .use_proxy = fetch_options.use_proxy,
+            .proxy_ip = fetch_options.proxy_ip,
+            .proxy_port = fetch_options.proxy_port,
+            .proxy_user = fetch_options.proxy_user,
+            .proxy_password = fetch_options.proxy_password,
+            .user_agent = fetch_options.user_agent,
+        }),
     };
-    return execute(
+    return executeUrls(
         ctx,
-        options,
+        rootdir,
         stay_in_start_dir,
+        trace_enabled,
+        start_urls,
         &fetcher,
         failure,
     );
@@ -89,21 +132,42 @@ pub fn execute(
     fetcher: anytype,
     failure: ?*Fail,
 ) Error![]u8 {
-    const config = spider.PipelineConfig{
-        .localrootdir = options.rootdir,
-        .stay_in_start_dir = stay_in_start_dir,
-        .trace = if (options.verbose) ctx.stdout else null,
-    };
     const starts = [_][]const u8{options.url};
+    return executeUrls(
+        ctx,
+        options.rootdir,
+        stay_in_start_dir,
+        options.verbose,
+        starts[0..],
+        fetcher,
+        failure,
+    );
+}
+
+/// 对任意起始 URL 列表执行注入 fetcher 流水线。
+pub fn executeUrls(
+    ctx: *RunCtx,
+    rootdir: []const u8,
+    stay_in_start_dir: bool,
+    trace_enabled: bool,
+    start_urls: []const []const u8,
+    fetcher: anytype,
+    failure: ?*Fail,
+) Error![]u8 {
+    const config = spider.PipelineConfig{
+        .localrootdir = rootdir,
+        .stay_in_start_dir = stay_in_start_dir,
+        .trace = if (trace_enabled) ctx.stdout else null,
+    };
     spider.runPipeline(
         ctx.allocator,
         ctx.io,
         config,
-        starts[0..],
+        start_urls,
         fetcher,
     ) catch |pipeline_error| return failPipeline(
         pipeline_error,
-        options.url,
+        if (start_urls.len != 0) start_urls[0] else "",
         failure,
     );
     ctx.stdout.flush() catch {
@@ -150,9 +214,12 @@ const RealFetcher = struct {
         defer request.deinit(self.allocator);
 
         var resolver = nz_net.net.SystemHostResolver{ .io = self.io };
-        const destination_ip = resolver.resolveFirstIp(
-            request.connect_host,
-        ) catch |resolve_error| return mapResolveError(resolve_error);
+        const destination_ip = if (request.use_proxy)
+            request.proxy_ip orelse return error.InvalidParameter
+        else
+            resolver.resolveFirstIp(
+                request.connect_host,
+            ) catch |resolve_error| return mapResolveError(resolve_error);
         var transport = client_socket.openTcpClient(
             self.io,
             .{

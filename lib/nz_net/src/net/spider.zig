@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const err = @import("../err.zig");
+const url_mod = @import("../dat/url.zig");
 const pipeline = @import("spider_pipeline.zig");
 
 /// 抓取流水线配置。
@@ -18,6 +19,34 @@ pub const runPipeline = pipeline.run;
 pub const SpiderConfig = struct {
     /// 本地镜像根目录；默认 `./spider`。
     localrootdir: []u8,
+    /// 配置中的起始下载 URL 列表。
+    urls_to_download: std.ArrayList([]u8) = .empty,
+    /// 可选 HTTP 代理主机。
+    proxy_host: ?[]u8 = null,
+    /// HTTP 代理端口。
+    proxy_port: u16 = 3128,
+    /// 可选 HTTP 代理用户名。
+    proxy_user: ?[]u8 = null,
+    /// 可选 HTTP 代理密码。
+    proxy_password: ?[]u8 = null,
+    /// 可选 HTTP User-Agent。
+    user_agent: ?[]u8 = null,
+    /// 最大递归深度；0 表示不限。
+    max_recursion: u32 = 0,
+    /// 是否下载图片链接。
+    get_image: bool = true,
+    /// 是否下载多媒体链接。
+    get_multimedia: bool = true,
+    /// 是否下载代码链接。
+    get_code: bool = true,
+    /// 链接转换模式（0=none, 1=web）。
+    link_conversion: u32 = 1,
+    /// 日志级别（0=none, 1=normal）。
+    log_level: u32 = 0,
+    /// 是否使用 passive FTP。
+    ftp_passive: bool = false,
+    /// HTTP 超时毫秒数。
+    timeout_ms: u32 = 60_000,
 
     /// 构造缺省配置。
     pub fn initDefault(allocator: std.mem.Allocator) error{OutOfMemory}!SpiderConfig {
@@ -61,8 +90,46 @@ pub const SpiderConfig = struct {
                 const owned = try allocator.dupe(u8, canonical);
                 allocator.free(config.localrootdir);
                 config.localrootdir = owned;
+            } else if (std.mem.eql(u8, variable, "urltodownload")) {
+                const canonical = try url_mod.canonicalize(arena, value);
+                const owned = try allocator.dupe(u8, canonical);
+                config.urls_to_download.append(allocator, owned) catch |append_error|
+                    {
+                        allocator.free(owned);
+                        return append_error;
+                    };
+            } else if (std.mem.eql(u8, variable, "proxyhost")) {
+                try setOptionalString(allocator, &config.proxy_host, value);
+            } else if (std.mem.eql(u8, variable, "proxyuser")) {
+                try setOptionalString(allocator, &config.proxy_user, value);
+            } else if (std.mem.eql(u8, variable, "proxypass")) {
+                try setOptionalString(allocator, &config.proxy_password, value);
+            } else if (std.mem.eql(u8, variable, "useragent")) {
+                try setOptionalString(allocator, &config.user_agent, value);
             } else if (isIntegerConfigVariable(variable)) {
-                _ = try parseConfigU32(value);
+                const parsed = try parseConfigU32(value);
+                if (std.mem.eql(u8, variable, "proxyport")) {
+                    if (parsed > std.math.maxInt(u16)) {
+                        return err.Error.InvalidParameter;
+                    }
+                    config.proxy_port = @intCast(parsed);
+                } else if (std.mem.eql(u8, variable, "maxrecursion")) {
+                    config.max_recursion = parsed;
+                } else if (std.mem.eql(u8, variable, "getimage")) {
+                    config.get_image = parsed != 0;
+                } else if (std.mem.eql(u8, variable, "getmultimedia")) {
+                    config.get_multimedia = parsed != 0;
+                } else if (std.mem.eql(u8, variable, "getcode")) {
+                    config.get_code = parsed != 0;
+                } else if (std.mem.eql(u8, variable, "linkconversion")) {
+                    config.link_conversion = parsed;
+                } else if (std.mem.eql(u8, variable, "loglevel")) {
+                    config.log_level = parsed;
+                } else if (std.mem.eql(u8, variable, "ftppassive")) {
+                    config.ftp_passive = parsed != 0;
+                } else if (std.mem.eql(u8, variable, "timeoutms")) {
+                    config.timeout_ms = parsed;
+                }
             } else if (isStringConfigVariable(variable)) {
                 continue;
             } else {
@@ -75,6 +142,12 @@ pub const SpiderConfig = struct {
     /// 释放配置拥有的内存。
     pub fn deinit(self: *SpiderConfig, allocator: std.mem.Allocator) void {
         allocator.free(self.localrootdir);
+        for (self.urls_to_download.items) |url| allocator.free(url);
+        self.urls_to_download.deinit(allocator);
+        if (self.proxy_host) |value| allocator.free(value);
+        if (self.proxy_user) |value| allocator.free(value);
+        if (self.proxy_password) |value| allocator.free(value);
+        if (self.user_agent) |value| allocator.free(value);
         self.* = undefined;
     }
 
@@ -91,6 +164,19 @@ pub const SpiderConfig = struct {
         return allocator.dupe(u8, sample_text);
     }
 };
+
+fn setOptionalString(
+    allocator: std.mem.Allocator,
+    target: *?[]u8,
+    value: []const u8,
+) err.Error!void {
+    const replacement = if (value.len == 0)
+        null
+    else
+        try allocator.dupe(u8, value);
+    if (target.*) |old| allocator.free(old);
+    target.* = replacement;
+}
 
 /// 在 `urllist.txt` 文本中按本地相对文件名查找原始 URL。
 ///
@@ -591,6 +677,46 @@ test "spider_config_parse_defaults_comments_and_quoted_values" {
         err.Error.InvalidParameter,
         SpiderConfig.parse(allocator, "localrootdir = \"\"\n"),
     );
+}
+
+test "spider_config_parse_url_list_and_http_fields" {
+    const allocator = std.testing.allocator;
+    var config = try SpiderConfig.parse(
+        allocator,
+        "localrootdir = \"mirror\"\n" ++
+            "urltodownload = \"http://example.test/one.html\"\n" ++
+            "urltodownload = \"http://example.test/dir/two.html\"\n" ++
+            "proxyhost = \"proxy.test\"\n" ++
+            "proxyport = 8080\n" ++
+            "proxyuser = \"alice\"\n" ++
+            "proxypass = \"secret\"\n" ++
+            "useragent = \"nz-spider\"\n" ++
+            "maxrecursion = 3\n" ++
+            "loglevel = 1\n" ++
+            "ftppassive = 1\n" ++
+            "timeoutms = 1234\n",
+    );
+    defer config.deinit(allocator);
+
+    try std.testing.expectEqualStrings("mirror", config.localrootdir);
+    try std.testing.expectEqual(@as(usize, 2), config.urls_to_download.items.len);
+    try std.testing.expectEqualStrings(
+        "http://example.test/one.html",
+        config.urls_to_download.items[0],
+    );
+    try std.testing.expectEqualStrings(
+        "http://example.test/dir/two.html",
+        config.urls_to_download.items[1],
+    );
+    try std.testing.expectEqualStrings("proxy.test", config.proxy_host.?);
+    try std.testing.expectEqual(@as(u16, 8080), config.proxy_port);
+    try std.testing.expectEqualStrings("alice", config.proxy_user.?);
+    try std.testing.expectEqualStrings("secret", config.proxy_password.?);
+    try std.testing.expectEqualStrings("nz-spider", config.user_agent.?);
+    try std.testing.expectEqual(@as(u32, 3), config.max_recursion);
+    try std.testing.expectEqual(@as(u32, 1), config.log_level);
+    try std.testing.expect(config.ftp_passive);
+    try std.testing.expectEqual(@as(u32, 1234), config.timeout_ms);
 }
 
 // spec `spider_url_local_roundtrip`

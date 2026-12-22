@@ -2,7 +2,7 @@
 
 - 模块：net / http + url
 - 对照：`modules/http/`、`modules/url/`；工具 118–125、136、175、182
-- 状态：partial（首期：HTTP/1.0 GET、代理、响应头与 body 读取）
+- 状态：implemented（HTTP/1.0 客户端/静态服务端、URL 下载摘要/大小与 spider 入口）
 
 ## 能力
 
@@ -57,6 +57,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   流式送入 MD5 等摘要算法，不落临时文件（工具 175）。
 - HTTP 大小查询复用 `HEAD`，仅返回 `200` 的 Content-Length，不读取
   正文；CLI 公共入口为 `loadSizeReal` / `loadSizeInjected`（工具 182）。
+- `net.url_download.parseTarget`、`http.Client` 与 `net.spider_pipeline`
+  共同覆盖 HTTP 配置抓取、递归镜像与链接重写（工具 138/139/210）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -81,8 +83,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：spider 配置执行/递归抓取工具尚未实现；真 TCP
-80 在 CI 不测，HTTPS 属 modern。
+库代码目标 ≥ 95%。缺口：真实外站互操作不在 CI，真 TCP 80 在 CI 不测，
+HTTPS 属 modern。
 
 ## 依赖
 

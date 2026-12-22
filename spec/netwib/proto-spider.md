@@ -2,7 +2,7 @@
 
 - 模块：net / webspider
 - 对照：`modules/webspider/`；工具 137–139、210–212
-- 状态：partial（webspidercf、139/210 流水线与 urllist 双向映射已实现；138 配置入口待续）
+- 状态：implemented（webspidercf、138 配置执行、139/210 流水线与 urllist 双向映射）
 
 ## 能力
 
@@ -30,6 +30,9 @@ registry **backspace**：138、139、210（工具 0）。
 - 收尾生成 `index.html`、按 URL 排序的 `urllist.txt`，删除 `tmp`；
   `stay_in_start_dir` 为 210 提供同目录过滤（目录前缀含末尾 `/`，
   防止 `/dir2/` 前缀碰撞）。
+- `SpiderConfig` 保存多个 `urltodownload`、`localrootdir`、代理/UA、
+  超时、递归、日志与抓取开关；138 将配置映射为 HTTP fetcher 与
+  pipeline 参数。
 ## 非目标
 
 - 不对公网做 spider 集成测试
