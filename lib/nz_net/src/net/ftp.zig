@@ -279,6 +279,17 @@ pub fn Session(comptime Transport: type) type {
             return error.Protocol;
         }
 
+        /// 发送 STOR 并确认进入数据阶段。
+        pub fn startStor(
+            self: *@This(),
+            remote_file: []const u8,
+        ) Error!void {
+            try self.sendCommand("STOR", remote_file);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code != 150) return error.Protocol;
+        }
+
         /// 读取数据阶段结束后的 226 回复。
         pub fn finishData(self: *@This()) Error!void {
             var reply = try self.readReply();
@@ -477,6 +488,29 @@ pub fn receiveFileData(
             .ended => return total,
             .timeout => return error.Timeout,
         }
+    }
+}
+
+/// 将本地文件原始字节顺序写入 FTP 数据通道。
+pub fn sendFileData(
+    io: std.Io,
+    writer: anytype,
+    file: std.Io.File,
+) Error!u64 {
+    var buffer: [8192]u8 = undefined;
+    var offset: u64 = 0;
+    var total: u64 = 0;
+    while (true) {
+        const count = file.readPositionalAll(
+            io,
+            &buffer,
+            offset,
+        ) catch return error.FileIo;
+        if (count == 0) return total;
+        writer.write(buffer[0..count]) catch |write_error|
+            return mapSocketError(write_error);
+        offset += count;
+        total += count;
     }
 }
 
@@ -842,6 +876,68 @@ test "ftp_retr_not_found" {
     try std.testing.expectEqualStrings(
         "RETR /missing\r\n",
         fake.sent.items[0],
+    );
+}
+
+test "ftp_put_uploads_local_file" {
+    const allocator = std.testing.allocator;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "upload.bin" },
+    );
+    defer allocator.free(local_path);
+    const payload = "upload\x00payload";
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = local_path,
+        .data = payload,
+    });
+
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening binary data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "221 Goodbye\r\n" }};
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var data = sock.FakeTcpClient.init(allocator, &.{});
+    defer data.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.binary();
+    _ = try session.enterPassive();
+    var file = try std.Io.Dir.cwd().openFile(
+        std.testing.io,
+        local_path,
+        .{},
+    );
+    defer file.close(std.testing.io);
+    try session.startStor("/pub/upload.bin");
+    const sent = try sendFileData(std.testing.io, &data, file);
+    try session.finishData();
+    session.quit();
+
+    try std.testing.expectEqual(@as(u64, payload.len), sent);
+    try std.testing.expectEqual(@as(usize, 1), data.sent.items.len);
+    try std.testing.expectEqualStrings(payload, data.sent.items[0]);
+    try std.testing.expectEqualStrings(
+        "STOR /pub/upload.bin\r\n",
+        control.sent.items[4],
     );
 }
 

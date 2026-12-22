@@ -20,4 +20,4 @@ CI 假通道，不对公网。
 | [167.md](167.md) | 167 | `tftp-server` |
 | [176.md](176.md) | 176 | `tftp-get-md5` |
 
-状态：111 `ftp-ls`、112 `ftp-get` 已实现；其余工具仍为 `draft`。
+状态：111 `ftp-ls`、112 `ftp-get`、113 `ftp-put` 已实现；其余工具仍为 `draft`。

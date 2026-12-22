@@ -2,7 +2,7 @@
 
 - 模块：net / ftp
 - 对照：`modules/ftp/`；工具 111–117、168、174
-- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST 与二进制 RETR）
+- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR）
 
 ## 能力
 
@@ -19,7 +19,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 
 `net.ftp.Config` + `Reply` + `DirectoryEntry` +
 `net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
-`readDirectoryEntries` + `receiveFileData`；后续扩展 put/delete/recursive_* 与
+`readDirectoryEntries` + `receiveFileData` + `sendFileData`；
+后续扩展 delete/recursive_* 与
 `FtpServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
@@ -34,6 +35,8 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - `Session.binary` 发送 `TYPE I`，`startRetr` 发送 `RETR` 并接受 `150`、
   将 `550` 映射为 `NotFound`；`receiveFileData` 把数据通道原始字节流
   写入本地文件（工具 112）。CLI 主动/被动下载共用 `ftp_common.zig`。
+- `Session.startStor` 发送 `STOR` 并接受 `150`；`sendFileData` 按
+  8192 字节块将本地文件写入数据通道（工具 113），结束后校验 `226`。
 - `TcpClient.localIp` / `FakeTcpClient.local_ip` 提供控制连接本端地址，
   供主动模式创建数据监听通道。
 ## 非目标
@@ -46,6 +49,7 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - [x] `ftp_login_anonymous_default`
 - [x] `ftp_passive_off_by_default`
 - [x] `ftp_get_writes_local_file`
+- [x] `ftp_put_uploads_local_file`
 - [ ] `ftp_recursive_get_fake_tree`
 - [ ] `ftp_server_allow_put_default_on`
 - [ ] `ftp_get_md5_mismatch_badvalue`
