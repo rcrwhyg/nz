@@ -290,6 +290,17 @@ pub fn Session(comptime Transport: type) type {
             if (reply.code != 150) return error.Protocol;
         }
 
+        /// 删除远端文件（DELE），要求 250 完成应答。
+        pub fn deleteFile(
+            self: *@This(),
+            remote_file: []const u8,
+        ) Error!void {
+            try self.sendCommand("DELE", remote_file);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code != 250) return error.Protocol;
+        }
+
         /// 读取数据阶段结束后的 226 回复。
         pub fn finishData(self: *@This()) Error!void {
             var reply = try self.readReply();
@@ -938,6 +949,26 @@ test "ftp_put_uploads_local_file" {
     try std.testing.expectEqualStrings(
         "STOR /pub/upload.bin\r\n",
         control.sent.items[4],
+    );
+}
+
+test "ftp_delete_file_command" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{ .data = "250 File deleted\r\n" }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{ .destination_ip = try IpAddress.parse("192.0.2.10") },
+    );
+    defer session.deinit();
+
+    try session.deleteFile("/pub/old.txt");
+    try std.testing.expectEqualStrings(
+        "DELE /pub/old.txt\r\n",
+        fake.sent.items[0],
     );
 }
 
