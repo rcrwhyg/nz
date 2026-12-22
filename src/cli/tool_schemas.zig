@@ -2603,6 +2603,10 @@ pub fn tool162Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool162_specs, null) catch unreachable;
 }
 
+pub fn tool163Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool162_specs, null) catch unreachable;
+}
+
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3054,6 +3058,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         160 => tool160Schema(),
         161 => tool161Schema(),
         162 => tool162Schema(),
+        163 => tool163Schema(),
         181 => tool181Schema(),
         182 => tool182Schema(),
         188 => tool188Schema(),
@@ -3839,6 +3844,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an SNMPv2 Trap2 with sysUpTime, snmpTrapOID and one user varbind.",
             .example = "nz 162 --version 2 --dst-ip 192.0.2.1 --enterprise .1.3.6.1.4.1.9 --timestamp 100 --oidname .1.3.6.1.4.1.9.1.1 --oidtype s --oidvalue alert",
             .usage = "nz 162|-|snmp-trap2 -i ip -r oid -z uint32 -n oid -t type -V value [-p port] [advanced]",
+        },
+        163 => .{
+            .help = "Send a request and wait for an SNMP Inform response.",
+            .example = "nz 163 --version 2 --dst-ip 192.0.2.1 --enterprise .1.3.6.1.4.1.9 --timestamp 200 --oidname .1.3.6.1.4.1.9.1.1 --oidtype s --oidvalue info",
+            .usage = "nz 163|-|snmp-inform -i ip -r oid -z uint32 -n oid -t oidtype -V value [-p port] [advanced]",
         },
         181 => .{
             .help = "Act as an SNTP server using the local clock.",

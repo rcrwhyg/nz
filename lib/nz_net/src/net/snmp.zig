@@ -223,6 +223,9 @@ pub const Trap2 = struct {
     value: Value,
 };
 
+/// SNMPv2 Inform 与 Trap2 共用 `snmpTrapOID` + sysUpTime + 用户 varbind 布局。
+pub const Inform = Trap2;
+
 /// 解码后的 SNMPv1/v2c 消息。
 pub const DecodedMessage = struct {
     allocator: std.mem.Allocator,
@@ -360,6 +363,41 @@ pub fn encodeTrap2(
     trap: Trap2,
     request_id: i64,
 ) Error![]u8 {
+    return encodeV2Notification(
+        allocator,
+        config,
+        .trap2,
+        trap,
+        request_id,
+    );
+}
+
+/// 编码 SNMPv2 InformRequest 消息（三个 varbind）。
+pub fn encodeInformRequest(
+    allocator: std.mem.Allocator,
+    config: Config,
+    inform: Inform,
+    request_id: i64,
+) Error![]u8 {
+    return encodeV2Notification(
+        allocator,
+        config,
+        .inform_request,
+        inform,
+        request_id,
+    );
+}
+
+fn encodeV2Notification(
+    allocator: std.mem.Allocator,
+    config: Config,
+    pdu_type: PduType,
+    trap: Trap2,
+    request_id: i64,
+) Error![]u8 {
+    if (pdu_type != .trap2 and pdu_type != .inform_request) {
+        return error.InvalidParameter;
+    }
     if (config.version == .v3) return error.NotImplemented;
     var sys_oid = asn1.Oid.parse(allocator, sys_up_time_oid) catch |error_value|
         return mapAsn1Error(error_value);
@@ -410,7 +448,7 @@ pub fn encodeTrap2(
         config.version.wireValue(),
     );
     try appendOctetString(allocator, &content, config.community);
-    try appendTlv(allocator, &content, PduType.trap2.tag(), pdu.items);
+    try appendTlv(allocator, &content, pdu_type.tag(), pdu.items);
 
     var packet: std.ArrayList(u8) = .empty;
     errdefer packet.deinit(allocator);
@@ -754,6 +792,26 @@ pub fn Session(comptime Transport: type) type {
                 return mapTransportError(send_error);
         }
 
+        /// 发送 InformRequest 并等待匹配 RESPONSE；只校验 error-status 与第三个 varbind OID。
+        pub fn inform(self: *@This(), notification: Inform) Error!void {
+            if (self.config.version == .v3) return error.NotImplemented;
+            const request_id = self.nextRequestId();
+            const request_bytes = try encodeInformRequest(
+                self.allocator,
+                self.config,
+                notification,
+                request_id,
+            );
+            defer self.allocator.free(request_bytes);
+            var message = try self.exchange(request_bytes, request_id);
+            defer message.deinit();
+            if (message.error_status != 0) return error.Protocol;
+            if (message.varbinds.items.len != 3) return error.Protocol;
+            if (!message.varbinds.items[2].oid.eql(notification.oid_name)) {
+                return error.Protocol;
+            }
+        }
+
         /// 发送 GETREQUEST 并等待匹配 RESPONSE。
         pub fn get(self: *@This(), oid: asn1.Oid) Error!GetResult {
             var message = try self.request(.get_request, oid);
@@ -828,6 +886,14 @@ pub fn Session(comptime Transport: type) type {
                 else => return error.InvalidParameter,
             };
             defer self.allocator.free(request_bytes);
+            return self.exchange(request_bytes, request_id);
+        }
+
+        fn exchange(
+            self: *@This(),
+            request_bytes: []const u8,
+            request_id: i64,
+        ) Error!DecodedMessage {
             if (self.config.display) {
                 try self.displayWire(request_bytes);
             }
@@ -1363,6 +1429,55 @@ test "snmp_trap2_three_varbinds" {
     try std.testing.expectEqualStrings("alert", user_var.value.data);
 }
 
+test "snmp_inform_waits_response" {
+    const allocator = std.testing.allocator;
+    var enterprise = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9");
+    defer enterprise.deinit();
+    var oid_name = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9.1.1");
+    defer oid_name.deinit();
+    const payload = try makeThreeVarbindResponse(
+        allocator,
+        .v2c,
+        "public",
+        0x5555,
+        0,
+        oid_name,
+    );
+    defer allocator.free(payload);
+    const responses = [_]FakeResponse{.{
+        .source = try ipAddress(allocator, "192.0.2.1"),
+        .source_port = 162,
+        .payload = payload,
+    }};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{
+            .version = .v2c,
+            .request_id_seed = 0x5555,
+        },
+    );
+
+    try session.inform(.{
+        .enterprise = enterprise,
+        .timestamp = 200,
+        .oid_name = oid_name,
+        .value = .{ .tag = 0x04, .data = "info" },
+    });
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        transport.timeout_requests.items.len,
+    );
+    var request = try decodeMessage(allocator, transport.sent.items[0]);
+    defer request.deinit();
+    try std.testing.expectEqual(PduType.inform_request, request.pdu_type);
+    try std.testing.expectEqual(@as(usize, 3), request.varbinds.items.len);
+}
+
 test "snmp_bad_response_is_protocol_error" {
     const allocator = std.testing.allocator;
     var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
@@ -1472,4 +1587,56 @@ fn makeResponse(
     errdefer packet.deinit(allocator);
     try asn1.appendTlv(allocator, &packet, 0x30, content.items);
     return packet.toOwnedSlice(allocator);
+}
+
+fn makeThreeVarbindResponse(
+    allocator: std.mem.Allocator,
+    version: Version,
+    community: []const u8,
+    request_id: i64,
+    error_status: i64,
+    third_oid: asn1.Oid,
+) ![]u8 {
+    var sys_oid = try asn1.Oid.parse(allocator, sys_up_time_oid);
+    defer sys_oid.deinit();
+    var trap_oid = try asn1.Oid.parse(allocator, snmp_trap_oid);
+    defer trap_oid.deinit();
+    var enterprise = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9");
+    defer enterprise.deinit();
+    var varbinds: std.ArrayList(u8) = .empty;
+    defer varbinds.deinit(allocator);
+    try appendVarbindUnsigned(allocator, &varbinds, sys_oid, 0x43, 100);
+    try appendVarbindOid(allocator, &varbinds, trap_oid, enterprise);
+    try appendVarbind(
+        allocator,
+        &varbinds,
+        third_oid,
+        .{ .tag = 0x04, .data = "ok" },
+    );
+    var varlist: std.ArrayList(u8) = .empty;
+    defer varlist.deinit(allocator);
+    try appendTlv(allocator, &varlist, 0x30, varbinds.items);
+
+    var pdu: std.ArrayList(u8) = .empty;
+    defer pdu.deinit(allocator);
+    try appendSigned(allocator, &pdu, 0x02, request_id);
+    try appendSigned(allocator, &pdu, 0x02, error_status);
+    try appendSigned(allocator, &pdu, 0x02, 0);
+    pdu.appendSlice(allocator, varlist.items) catch
+        return error.OutOfMemory;
+
+    var content: std.ArrayList(u8) = .empty;
+    defer content.deinit(allocator);
+    try appendSigned(
+        allocator,
+        &content,
+        0x02,
+        version.wireValue(),
+    );
+    try appendOctetString(allocator, &content, community);
+    try appendTlv(allocator, &content, PduType.response.tag(), pdu.items);
+    var packet: std.ArrayList(u8) = .empty;
+    errdefer packet.deinit(allocator);
+    try appendTlv(allocator, &packet, 0x30, content.items);
+    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }

@@ -2,9 +2,9 @@
 
 - 模块：net / snmp + asn1
 - 对照：`modules/snmp/`、`modules/asn1/`；工具 159–164
-- 状态：partial（v1/v2c GET/GETNEXT、v1 Trap 与 v2 Trap2 的 BER 编解码、
-  类型化值、请求/发送封装、Walk 终止与可注入 UDP 会话已实现；v3 USM、
-  Inform、SET 与完整 array 展示待续）
+- 状态：partial（v1/v2c GET/GETNEXT、v1 Trap、v2 Trap2 与 Inform 的 BER
+  编解码、类型化值、请求/发送封装、Walk 终止与可注入 UDP 会话已实现；
+  v3 USM、SET 与完整 array 展示待续）
 
 ## 能力
 
@@ -23,9 +23,9 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
 
 `dat.asn1` 提供 TLV/OID/基础值编解码与 synth 展示；`net.snmp.Session(Transport)`
 当前提供 `get`/`getNext`，`decodeMessage`/`encodeGetRequest`/
-`encodeGetNextRequest`/`encodeTrap`/`encodeTrap2` 负责 v1/v2c 报文、v1 Trap
-与 v2 Trap2，`sendTrap`/`sendTrap2` 完成单向发送。后续在同一会话形状上补
-set/inform 与 v3 USM MD5。
+`encodeGetNextRequest`/`encodeTrap`/`encodeTrap2`/`encodeInformRequest` 负责
+v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单向
+发送，`inform` 等待匹配 RESPONSE。后续在同一会话形状上补 set 与 v3 USM MD5。
 
 ## 非目标
 
@@ -41,14 +41,14 @@ set/inform 与 v3 USM MD5。
 - [x] `snmp_walk_getnext_until_dataend`
 - [x] `snmp_trap_v1_no_reply`
 - [x] `snmp_trap2_three_varbinds`
-- [ ] `snmp_inform_waits_response`
+- [x] `snmp_inform_waits_response`
 - [ ] `snmp_set_prints_set_value`
 - [x] `snmp_display_off_by_default`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测；v3 USM、Inform、SET 与
-完整 array 展示待 SNMP 族后续工具实现。
+库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测；v3 USM、SET 与完整
+array 展示待 SNMP 族后续工具实现。
 
 ## 落地记录
 
@@ -64,6 +64,9 @@ set/inform 与 v3 USM MD5。
 - `net/snmp.zig` 新增 `Trap2`/`encodeTrap2`/`Session.sendTrap2`：生成
   `sysUpTime.0`、`snmpTrapOID.0` 和用户 varbind 三个固定顺序条目，并保持
   Trap2 无响应等待语义。
+- `net/snmp.zig` 新增 `Inform`/`encodeInformRequest`/`Session.inform`：复用
+  三 varbind 布局与请求/响应交换路径，只校验 error-status 和第三个 varbind
+  OID，不额外约束原版未检查的字段。
 
 ## 依赖
 
