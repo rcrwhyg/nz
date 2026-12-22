@@ -11,6 +11,7 @@ const nz_net = @import("nz_net");
 const cli_mod = @import("../../cli.zig");
 const tool_schemas = @import("../tool_schemas.zig");
 const memfmt = @import("../memfmt.zig");
+const client_common = @import("transport_client_common.zig");
 
 const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
@@ -19,8 +20,6 @@ const EthernetAddress = nz_net.net.ethernet.EthernetAddress;
 const ParsedArgs = nz_arg.ParsedArgs;
 const client_socket = nz_net.net.sock;
 const SockInfo = client_socket.SockInfo;
-const DecodeFormat = nz_net.dat.DecodeFormat;
-const EncodeFormat = nz_net.dat.EncodeFormat;
 
 /// 工具 87 失败。
 pub const TcpClientError = error{
@@ -44,8 +43,7 @@ const Options = struct {
     destination_ethernet: ?EthernetAddress,
     ip4_options: []const u8,
     ip6_extensions: []const u8,
-    decode_format: DecodeFormat,
-    encode_format: EncodeFormat,
+    codec: client_common.Codec,
 };
 
 const ParseOutcome = union(enum) {
@@ -53,12 +51,11 @@ const ParseOutcome = union(enum) {
     options: Options,
 };
 
-const StdinInput = struct {
-    reader: std.Io.File.Reader,
-
-    fn read(self: *StdinInput) !?[]const u8 {
-        return try self.reader.interface.takeDelimiter('\n');
-    }
+const loop_labels = client_common.Labels{
+    .send = "TCP send",
+    .receive = "TCP receive",
+    .input = "TCP keyboard input",
+    .output = "TCP output",
 };
 
 /// 默认入口：真实 TCP 客户端与 stdin。
@@ -84,10 +81,16 @@ pub fn runTcpClient(
             );
             defer client.close();
             var stdin_buffer: [4096]u8 = undefined;
-            var input = StdinInput{
-                .reader = std.Io.File.stdin().reader(ctx.io, &stdin_buffer),
-            };
-            return execute(ctx, options, &client, &input, failure);
+            var input = client_common.LineInput.init(ctx.io, &stdin_buffer);
+            try client_common.execute(
+                ctx,
+                options.codec,
+                &client,
+                &input,
+                loop_labels,
+                failure,
+            );
+            return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
     }
 }
@@ -107,7 +110,15 @@ pub fn runTcpClientWith(
         },
         .options => |options| {
             try ensureTransportSupported(options, failure);
-            return execute(ctx, options, client, input, failure);
+            try client_common.execute(
+                ctx,
+                options.codec,
+                client,
+                input,
+                loop_labels,
+                failure,
+            );
+            return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
     }
 }
@@ -152,164 +163,6 @@ fn buildSockInfo(options: Options) SockInfo {
     };
 }
 
-fn execute(
-    ctx: *RunCtx,
-    options: Options,
-    client: anytype,
-    input: anytype,
-    failure: ?*Fail,
-) TcpClientError![]u8 {
-    var network_buffer: [4096]u8 = undefined;
-    while (true) {
-        if (try drainNetwork(
-            ctx,
-            options,
-            client,
-            &network_buffer,
-            failure,
-        )) break;
-
-        const chunk_optional = input.read() catch |input_error|
-            return mapInputError(input_error, failure);
-        const chunk = chunk_optional orelse break;
-        try sendKeyboardData(ctx, options, client, chunk, failure);
-    }
-    try flushOutput(ctx, failure);
-    return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
-}
-
-fn drainNetwork(
-    ctx: *RunCtx,
-    options: Options,
-    client: anytype,
-    buffer: *[4096]u8,
-    failure: ?*Fail,
-) TcpClientError!bool {
-    while (true) {
-        const read_result = try readTcp(client, buffer, 0, failure);
-        switch (read_result) {
-            .timeout => return false,
-            .ended => return true,
-            .data => |data| try displayNetworkData(
-                ctx,
-                options.encode_format,
-                data,
-                failure,
-            ),
-        }
-    }
-}
-
-fn displayNetworkData(
-    ctx: *RunCtx,
-    format: EncodeFormat,
-    data: []const u8,
-    failure: ?*Fail,
-) TcpClientError!void {
-    const rendered = nz_net.dat.encodeBytes(
-        ctx.allocator,
-        data,
-        format,
-    ) catch |encode_error| switch (encode_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-    };
-    defer ctx.allocator.free(rendered);
-    ctx.stdout.writeAll(rendered) catch {
-        setOperationFailure(failure, "TCP output");
-        return error.Output;
-    };
-    try flushOutput(ctx, failure);
-}
-
-fn sendKeyboardData(
-    ctx: *RunCtx,
-    options: Options,
-    client: anytype,
-    chunk: []const u8,
-    failure: ?*Fail,
-) TcpClientError!void {
-    if (options.decode_format == .data) {
-        var outgoing: std.ArrayList(u8) = .empty;
-        defer outgoing.deinit(ctx.allocator);
-        outgoing.appendSlice(ctx.allocator, chunk) catch
-            return error.OutOfMemory;
-        outgoing.append(ctx.allocator, '\n') catch return error.OutOfMemory;
-        try writeTcp(client, outgoing.items, failure);
-        return;
-    }
-
-    const decoded = nz_net.dat.decodeInput(
-        ctx.allocator,
-        chunk,
-        options.decode_format,
-    ) catch |decode_error| switch (decode_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            try writeScreen(ctx, "invalid keyboard data\n", failure);
-            return;
-        },
-    };
-    defer ctx.allocator.free(decoded);
-    try writeTcp(client, decoded, failure);
-}
-
-fn writeScreen(
-    ctx: *RunCtx,
-    text: []const u8,
-    failure: ?*Fail,
-) TcpClientError!void {
-    ctx.stdout.writeAll(text) catch {
-        setOperationFailure(failure, "TCP output");
-        return error.Output;
-    };
-    try flushOutput(ctx, failure);
-}
-
-fn flushOutput(ctx: *RunCtx, failure: ?*Fail) TcpClientError!void {
-    ctx.stdout.flush() catch {
-        setOperationFailure(failure, "TCP output");
-        return error.Output;
-    };
-}
-
-fn writeTcp(
-    client: anytype,
-    bytes: []const u8,
-    failure: ?*Fail,
-) TcpClientError!void {
-    client.write(bytes) catch |write_error| switch (write_error) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.NotImplemented => {
-            setNotImplemented(failure, "TCP send");
-            return error.NotImplemented;
-        },
-        else => {
-            setOperationFailure(failure, "TCP send");
-            return error.Channel;
-        },
-    };
-}
-
-fn readTcp(
-    client: anytype,
-    buffer: []u8,
-    timeout_ms: ?u32,
-    failure: ?*Fail,
-) TcpClientError!client_socket.TcpReadResult {
-    return client.read(buffer, timeout_ms) catch |read_error|
-        switch (read_error) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.NotImplemented => {
-                setNotImplemented(failure, "TCP receive");
-                return error.NotImplemented;
-            },
-            else => {
-                setOperationFailure(failure, "TCP receive");
-                return error.Channel;
-            },
-        };
-}
-
 fn mapOpenError(
     open_error: nz_net.err.Error,
     failure: ?*Fail,
@@ -329,15 +182,6 @@ fn mapOpenError(
             return error.Channel;
         },
     };
-}
-
-fn mapInputError(
-    input_error: anyerror,
-    failure: ?*Fail,
-) TcpClientError {
-    if (input_error == error.OutOfMemory) return error.OutOfMemory;
-    setOperationFailure(failure, "TCP keyboard input");
-    return error.Channel;
 }
 
 fn parseOptions(
@@ -366,16 +210,7 @@ fn parseOptions(
                 setInvalid(failure, "dst-ip", destination_text);
                 return error.Parse;
             };
-            const decode_text = values.getString('k') orelse "data";
-            const decode_format = DecodeFormat.parse(decode_text) catch {
-                setInvalid(failure, "decode", decode_text);
-                return error.Parse;
-            };
-            const encode_text = values.getString('n') orelse "data";
-            const encode_format = EncodeFormat.parse(encode_text) catch {
-                setInvalid(failure, "encode", encode_text);
-                return error.Parse;
-            };
+            const codec = try client_common.parseCodec(values, failure);
             return .{ .options = .{
                 .destination_ip = destination_ip,
                 .destination_port = try parseRequiredPortOption(
@@ -412,8 +247,7 @@ fn parseOptions(
                 ),
                 .ip4_options = values.getString('o') orelse "",
                 .ip6_extensions = values.getString('O') orelse "",
-                .decode_format = decode_format,
-                .encode_format = encode_format,
+                .codec = codec,
             } };
         },
     }
@@ -532,7 +366,7 @@ const ScriptedInput = struct {
     chunks: []const []const u8,
     index: usize = 0,
 
-    fn read(self: *ScriptedInput) !?[]const u8 {
+    pub fn read(self: *ScriptedInput) !?[]const u8 {
         if (self.index >= self.chunks.len) return null;
         const chunk = self.chunks[self.index];
         self.index += 1;

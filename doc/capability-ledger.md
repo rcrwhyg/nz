@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 178 |
-| 已登记未实现 | 27 |
+| 已实现 | 179 |
+| 已登记未实现 | 26 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **178 / 186（95.7%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **179 / 186（96.2%）** |
 
 ## 按族
 
@@ -46,7 +46,7 @@
 | client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 1 | 1 | 0 |
-| client-udp-generic | 2 | 0 | 2 | 0 |
+| client-udp-generic | 2 | 1 | 1 | 0 |
 | client-tcp-telnet | 2 | 2 | 0 | 0 |
 | client-udp-dns | 2 | 2 | 0 | 0 |
 | server-udp-dns | 2 | 2 | 0 | 0 |
@@ -144,6 +144,7 @@
 | 71 | `scan-arp` | Scan ARP |
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
 | 87 | `tcp-client` | TCP client |
+| 88 | `udp-client` | UDP client |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |
