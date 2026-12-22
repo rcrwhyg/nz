@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 158 |
-| 已登记未实现 | 47 |
+| 已实现 | 159 |
+| 已登记未实现 | 46 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **158 / 186（84.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **159 / 186（85.5%）** |
 
 ## 按族
 
@@ -32,7 +32,7 @@
 | traceroute | 10 | 10 | 0 | 0 |
 | record | 7 | 7 | 0 | 0 |
 | client-tcp-http | 7 | 7 | 0 | 0 |
-| client-tcp-http-spider | 6 | 4 | 2 | 0 |
+| client-tcp-http-spider | 6 | 5 | 1 | 0 |
 | client-udp-snmp | 6 | 0 | 6 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
@@ -217,6 +217,7 @@
 | 207 | `smb-get-dir` | SMB/CIFS client: recursively get a directory |
 | 208 | `smb-put-dir` | SMB/CIFS client: recursively put a directory |
 | 209 | `smb-rm-dir` | SMB/CIFS client: recursively delete a directory |
+| 210 | `spider-dir` | Web spider on command line (stay in same directory) |
 | 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
 | 212 | `spider-url-to-file` | Web spider : converts an url to its local downloaded filename |
 | 213 | `ip-list` | Display a list of IP addresses |

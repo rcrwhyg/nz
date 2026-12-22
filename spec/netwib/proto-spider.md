@@ -2,7 +2,7 @@
 
 - 模块：net / webspider
 - 对照：`modules/webspider/`；工具 137–139、210–212
-- 状态：partial（webspidercf、139 全递归流水线与 urllist 双向映射已实现；138/210 入口待续）
+- 状态：partial（webspidercf、139/210 流水线与 urllist 双向映射已实现；138 配置入口待续）
 
 ## 能力
 
@@ -28,7 +28,8 @@ registry **backspace**：138、139、210（工具 0）。
   子目录；HTML relink 将已下载绝对 URL 改为相对本地文件路径并保留
   fragment。
 - 收尾生成 `index.html`、按 URL 排序的 `urllist.txt`，删除 `tmp`；
-  `stay_in_start_dir` 为后续 210 提供同目录过滤。
+  `stay_in_start_dir` 为 210 提供同目录过滤（目录前缀含末尾 `/`，
+  防止 `/dir2/` 前缀碰撞）。
 ## 非目标
 
 - 不对公网做 spider 集成测试
@@ -38,7 +39,7 @@ registry **backspace**：138、139、210（工具 0）。
 
 - [x] `spider_cf_write_sample`
 - [x] `spider_139_full_recursive_fake`
-- [ ] `spider_210_rejects_outside_dir`
+- [x] `spider_210_rejects_outside_dir`
 - [x] `spider_url_local_roundtrip`
 - [x] `registry_backspace_138_139_210`
 

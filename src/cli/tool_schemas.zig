@@ -2297,6 +2297,11 @@ pub fn tool139Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool139_specs, null) catch unreachable;
 }
 
+/// 工具 210 参数表（与 139 相同，对照 `000210.c` / `spec/netwox/http/210.md`）。
+pub fn tool210Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool139_specs, null) catch unreachable;
+}
+
 /// 工具 211 参数表（对照 `000211.c` / `spec/netwox/http/211.md`）。
 const tool211_specs = [_]ArgSpec{
     ArgSpec.requiredString('c', "conffile", "configuration file"),
@@ -2757,6 +2762,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         135 => tool135Schema(),
         137 => tool137Schema(),
         139 => tool139Schema(),
+        210 => tool210Schema(),
         211 => tool211Schema(),
         212 => tool212Schema(),
         169 => tool169Schema(),
@@ -3388,6 +3394,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Recursively mirror a web site starting from a URL.",
             .example = "nz 139 --url http://192.0.2.1/site/",
             .usage = "nz 139|-|spider-full -u url [-r rootdir] [-v|+v]",
+        },
+        210 => .{
+            .help = "Recursively mirror only the starting URL directory.",
+            .example = "nz 210 --url http://192.0.2.1/dir/page.html",
+            .usage = "nz 210|-|spider-dir -u url [-r rootdir] [-v|+v]",
         },
         211 => .{
             .help = "Convert a local downloaded filename to its original URL.",
