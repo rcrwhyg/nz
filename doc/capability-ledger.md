@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 176 |
-| 已登记未实现 | 29 |
+| 已实现 | 177 |
+| 已登记未实现 | 28 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **176 / 186（94.6%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **177 / 186（95.2%）** |
 
 ## 按族
 
@@ -58,7 +58,7 @@
 | server-tcp-http | 1 | 1 | 0 | 0 |
 | server-udp-tftp | 1 | 1 | 0 | 0 |
 | server-tcp-ftp | 1 | 1 | 0 | 0 |
-| server-tcp-telnet | 1 | 0 | 1 | 0 |
+| server-tcp-telnet | 1 | 1 | 0 | 0 |
 | client-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-ntp | 1 | 1 | 0 | 0 |
 | server-udp-syslog | 1 | 1 | 0 | 0 |
@@ -200,6 +200,7 @@
 | 167 | `tftp-server` | TFTP server |
 | 168 | `ftp-server` | FTP server |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
+| 170 | `telnet-server` | TELNET server |
 | 171 | `dhcp-client` | DHCP client |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
 | 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |

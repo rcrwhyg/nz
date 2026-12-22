@@ -2678,6 +2678,26 @@ pub fn tool100Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool100_specs, null) catch unreachable;
 }
 
+/// 工具 170 参数表（对照 `000170.c` / `spec/netwox/telnet/170.md`）。
+const tool170_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 23)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    ArgSpec.optionalString('l', "login", "login needed to access", null),
+    ArgSpec.optionalString('w', "password", "password needed to access", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalBool('L', "line-by-line", "line by line mode")),
+};
+
+pub fn tool170Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool170_specs, null) catch unreachable;
+}
+
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3055,6 +3075,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
+        170 => tool170Schema(),
         110 => tool110Schema(),
         111 => tool111Schema(),
         112 => tool112Schema(),
@@ -3563,6 +3584,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Log in to a TELNET server, execute commands, then logout.",
             .example = "nz 100 --dst-ip 192.0.2.1 --login root --password pass -- whoami",
             .usage = "nz 100|-|telnet-exec -i ip -l login -w password [-T uint32] [cmd1 cmd2 ...]",
+        },
+        170 => .{
+            .help = "Serve simplified login shells over TCP TELNET.",
+            .example = "nz 170 --src-port 2323",
+            .usage = "nz 170|-|telnet-server [-P port] [-l login] [-w password] [-T uint32] [-c ips] [-L|+L]",
         },
         110 => .{
             .help = "Bridge Ethernet traffic between two devices with optional rate limiting.",

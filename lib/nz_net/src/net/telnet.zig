@@ -69,6 +69,14 @@ pub const Decoder = struct {
         };
     }
 
+    /// 构造服务端解码器。
+    pub fn initServer(allocator: std.mem.Allocator) Decoder {
+        return .{
+            .allocator = allocator,
+            .state = .{ .is_client = false },
+        };
+    }
+
     /// 释放内部缓冲。
     pub fn deinit(self: *Decoder) void {
         self.pending_iac.deinit(self.allocator);

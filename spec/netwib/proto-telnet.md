@@ -2,8 +2,9 @@
 
 - 模块：net / telnet
 - 对照：`modules/telnet/telnet.c`、`telnet.h`；工具 99、100
-- 状态：partial（RFC 854 基础 IAC、ECHO/SGA 协商、客户端数据路径与
-  login/exec/logout 会话已实现；子协商 SB/SE、LINEMODE 与服务端会话待续）
+- 状态：partial（RFC 854 基础 IAC、ECHO/SGA 协商、客户端数据路径、
+  login/exec/logout 客户端会话与简化 shell 服务端已实现；子协商 SB/SE、
+  LINEMODE 与并行服务端会话待续）
 
 ## 能力
 
@@ -51,3 +52,6 @@
   可注入输入源、registry stdin 标记与网络输出显示。
 - 工具 100 `telnet-exec` 复用协议层，完成大小写不敏感登录/密码/shell
   提示符匹配、逐命令输出裁剪与 logout；命令等待使用各自 deadline。
+- 工具 170 `telnet-server` 新增服务端协商角色、字符模式回显/退格、
+  可选认证、IP 集合过滤、简化 shell 循环与可注入命令执行器；真实 TCP
+  mulser 顺序接受多个连接。
