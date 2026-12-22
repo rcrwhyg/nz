@@ -2,7 +2,7 @@
 
 - 模块：net / ftp
 - 对照：`modules/ftp/`；工具 111–117、168、174
-- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR、DELE、递归 GET）
+- 状态：partial（首期：FTP 控制会话、主动/被动数据端点、LIST、二进制 RETR/STOR、DELE、递归 GET/PUT）
 
 ## 能力
 
@@ -20,7 +20,7 @@ FTP 控制连接 + 数据通道（主动/被动）：
 `net.ftp.Config` + `Reply` + `DirectoryEntry` +
 `net.ftp.Session(Transport)`（greeting/login/PASV/PORT/LIST/QUIT）+
 `readDirectoryEntries` + `receiveFileData` + `sendFileData` +
-`getDirectoryRecursive`；后续扩展 put/delete 递归与
+`getDirectoryRecursive` + `putDirectoryRecursive`；后续扩展 delete 递归与
 `FtpServer` 多客户端 serve。
 
 ## 首期实现（2026-12-10）
@@ -42,6 +42,9 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - `Session.changeDirectory` 使用 `CWD`（`550` → `NotFound`）；
   `getDirectoryRecursive` 逐层 LIST/RETR、创建本地目录与符号链接、
   忽略条目级错误、保留空目录，并限制递归深度 64（工具 115）。
+- `Session.makeDirectory` 使用 `MKD`（按 C 语义接受
+  `250/257/521/550`）；`putDirectoryRecursive` 按本地名称排序遍历、
+  递归 MKD/CWD/STOR、跳过非普通文件与目录，错误向上返回（工具 116）。
 - `TcpClient.localIp` / `FakeTcpClient.local_ip` 提供控制连接本端地址，
   供主动模式创建数据监听通道。
 ## 非目标
@@ -57,6 +60,7 @@ FTP 控制连接 + 数据通道（主动/被动）：
 - [x] `ftp_put_uploads_local_file`
 - [x] `ftp_delete_file_command`
 - [x] `ftp_recursive_get_fake_tree`
+- [x] `ftp_recursive_put_fake_tree`
 - [ ] `ftp_server_allow_put_default_on`
 - [ ] `ftp_get_md5_mismatch_badvalue`
 

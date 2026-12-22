@@ -314,6 +314,42 @@ pub fn Session(comptime Transport: type) type {
             return error.Protocol;
         }
 
+        /// 创建远端目录（MKD）；250/257/521/550 均按 C 语义忽略。
+        pub fn makeDirectory(
+            self: *@This(),
+            dirname: []const u8,
+        ) Error!void {
+            try self.sendCommand("MKD", dirname);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            return switch (reply.code) {
+                250, 257, 521, 550 => {},
+                else => error.Protocol,
+            };
+        }
+
+        /// 递归上传本地目录到远端目录。
+        pub fn putDirectoryRecursive(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            local_dir: []const u8,
+            remote_dir: []const u8,
+            trace: ?*std.Io.Writer,
+        ) Error!void {
+            try self.makeDirectory(remote_dir);
+            try self.changeDirectory(remote_dir);
+            try self.uploadDirectoryContents(
+                allocator,
+                data_backend,
+                local_ip,
+                local_dir,
+                trace,
+                0,
+            );
+        }
+
         /// 递归下载远端目录到本地目录。
         ///
         /// `data_backend` 需提供 `connectPassive` 与 `openActive`；
@@ -541,6 +577,143 @@ pub fn Session(comptime Transport: type) type {
                 file,
                 self.config.timeout_ms,
             );
+            data.close();
+            try self.finishData();
+        }
+
+        fn uploadDirectoryContents(
+            self: *@This(),
+            allocator: std.mem.Allocator,
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            local_dir: []const u8,
+            trace: ?*std.Io.Writer,
+            depth: usize,
+        ) Error!void {
+            const max_recursion_depth: usize = 64;
+            if (depth >= max_recursion_depth) return error.InvalidParameter;
+
+            const local = std.Io.Dir.cwd().openDir(
+                self.io,
+                local_dir,
+                .{ .iterate = true },
+            ) catch return error.FileIo;
+            defer local.close(self.io);
+            var iterator = local.iterate();
+            var entries: std.ArrayList(LocalUploadEntry) = .empty;
+            defer {
+                for (entries.items) |entry| allocator.free(entry.name);
+                entries.deinit(allocator);
+            }
+            while (true) {
+                const maybe_entry = iterator.next(self.io) catch
+                    return error.FileIo;
+                const directory_entry = maybe_entry orelse break;
+                if (!isSafeChildName(directory_entry.name)) {
+                    return error.InvalidParameter;
+                }
+                var kind = directory_entry.kind;
+                if (kind == .unknown) {
+                    const probe_path = std.fs.path.join(
+                        allocator,
+                        &.{ local_dir, directory_entry.name },
+                    ) catch return error.OutOfMemory;
+                    defer allocator.free(probe_path);
+                    const stat = std.Io.Dir.cwd().statFile(
+                        self.io,
+                        probe_path,
+                        .{ .follow_symlinks = false },
+                    ) catch return error.FileIo;
+                    kind = stat.kind;
+                }
+                const name = allocator.dupe(
+                    u8,
+                    directory_entry.name,
+                ) catch return error.OutOfMemory;
+                entries.append(allocator, .{
+                    .name = name,
+                    .kind = kind,
+                }) catch {
+                    allocator.free(name);
+                    return error.OutOfMemory;
+                };
+            }
+            std.mem.sort(
+                LocalUploadEntry,
+                entries.items,
+                {},
+                localUploadEntryLessThan,
+            );
+
+            for (entries.items) |directory_entry| {
+                const local_path = std.fs.path.join(
+                    allocator,
+                    &.{ local_dir, directory_entry.name },
+                ) catch return error.OutOfMemory;
+                defer allocator.free(local_path);
+                if (trace) |writer| {
+                    writer.print("{s}\n", .{local_path}) catch
+                        return error.Channel;
+                }
+
+                switch (directory_entry.kind) {
+                    .file => try self.uploadTransferFile(
+                        data_backend,
+                        local_ip,
+                        local_path,
+                        directory_entry.name,
+                    ),
+                    .directory => {
+                        try self.makeDirectory(directory_entry.name);
+                        try self.changeDirectory(directory_entry.name);
+                        try self.uploadDirectoryContents(
+                            allocator,
+                            data_backend,
+                            local_ip,
+                            local_path,
+                            trace,
+                            depth + 1,
+                        );
+                        try self.changeDirectory("..");
+                    },
+                    else => {},
+                }
+            }
+        }
+
+        fn uploadTransferFile(
+            self: *@This(),
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            local_path: []const u8,
+            remote_name: []const u8,
+        ) Error!void {
+            var file = std.Io.Dir.cwd().openFile(
+                self.io,
+                local_path,
+                .{},
+            ) catch return error.FileIo;
+            defer file.close(self.io);
+
+            if (self.config.passive) {
+                const endpoint = try self.enterPassive();
+                const data = try data_backend.connectPassive(endpoint);
+                defer data.close();
+                try self.startStor(remote_name);
+                _ = try sendFileData(self.io, data, file);
+                data.close();
+                try self.finishData();
+                return;
+            }
+
+            const active_ip = local_ip orelse return error.InvalidParameter;
+            var listener = try data_backend.openActive(active_ip);
+            defer listener.close();
+            try self.enterActive(active_ip, listener.localPort());
+            try self.startStor(remote_name);
+            const data = try listener.accept();
+            defer data.close();
+            _ = try sendFileData(self.io, data, file);
             data.close();
             try self.finishData();
         }
@@ -969,6 +1142,20 @@ fn isSafeChildName(name: []const u8) bool {
         if (byte == 0 or byte == '/' or byte == '\\') return false;
     }
     return true;
+}
+
+const LocalUploadEntry = struct {
+    name: []u8,
+    kind: std.Io.File.Kind,
+};
+
+fn localUploadEntryLessThan(
+    context: void,
+    left: LocalUploadEntry,
+    right: LocalUploadEntry,
+) bool {
+    _ = context;
+    return std.mem.order(u8, left.name, right.name) == .lt;
 }
 
 fn logIgnore(trace: ?*std.Io.Writer, value: anyerror) void {
@@ -1427,6 +1614,123 @@ test "ftp_recursive_get_fake_tree" {
         .{},
     );
     try std.testing.expectEqual(std.Io.File.Kind.directory, empty_stat.kind);
+}
+
+test "ftp_recursive_put_fake_tree" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const local_root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "source" },
+    );
+    defer allocator.free(local_root);
+    try std.Io.Dir.cwd().createDir(io, local_root, .default_dir);
+    const sub_dir = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "sub" },
+    );
+    defer allocator.free(sub_dir);
+    const empty_dir = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "empty" },
+    );
+    defer allocator.free(empty_dir);
+    try std.Io.Dir.cwd().createDir(io, sub_dir, .default_dir);
+    try std.Io.Dir.cwd().createDir(io, empty_dir, .default_dir);
+    const root_file = try std.fs.path.join(
+        allocator,
+        &.{ local_root, "root.txt" },
+    );
+    defer allocator.free(root_file);
+    const nested_file = try std.fs.path.join(
+        allocator,
+        &.{ sub_dir, "nested.bin" },
+    );
+    defer allocator.free(nested_file);
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = root_file,
+        .data = "alpha",
+    });
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = nested_file,
+        .data = "beta",
+    });
+
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "250 MKD /remote ok\r\n" ++
+        "250 CWD /remote ok\r\n" ++
+        "250 MKD empty ok\r\n" ++
+        "250 CWD empty ok\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 MKD sub ok\r\n" ++
+        "250 CWD sub ok\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "250 CWD .. ok\r\n" ++
+        "221 Goodbye\r\n" }};
+    var data1 = sock.FakeTcpClient.init(allocator, &.{});
+    defer data1.deinit();
+    var data2 = sock.FakeTcpClient.init(allocator, &.{});
+    defer data2.deinit();
+    const data_clients = [_]*sock.FakeTcpClient{ &data1, &data2 };
+    var backend = TestPassiveBackend{ .clients = &data_clients };
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.binary();
+    try session.putDirectoryRecursive(
+        allocator,
+        &backend,
+        null,
+        local_root,
+        "/remote",
+        null,
+    );
+    session.quit();
+
+    try std.testing.expectEqual(@as(usize, 2), backend.index);
+    try std.testing.expectEqual(@as(usize, 16), control.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "MKD /remote\r\n",
+        control.sent.items[3],
+    );
+    try std.testing.expectEqualStrings(
+        "CWD /remote\r\n",
+        control.sent.items[4],
+    );
+    try std.testing.expectEqualStrings(
+        "STOR root.txt\r\n",
+        control.sent.items[9],
+    );
+    try std.testing.expectEqualStrings(
+        "STOR nested.bin\r\n",
+        control.sent.items[13],
+    );
+    try std.testing.expectEqual(@as(usize, 1), data1.sent.items.len);
+    try std.testing.expectEqualStrings("alpha", data1.sent.items[0]);
+    try std.testing.expectEqual(@as(usize, 1), data2.sent.items.len);
+    try std.testing.expectEqualStrings("beta", data2.sent.items[0]);
 }
 
 test "ftp_active_ipv4_and_ipv6_commands" {

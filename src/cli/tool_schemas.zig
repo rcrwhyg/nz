@@ -1579,6 +1579,29 @@ pub fn tool115Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool115_specs, null) catch unreachable;
 }
 
+/// 工具 116 参数表（对照 `000116.c` / `spec/netwox/ftp/116.md`）。
+const tool116_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 21)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.optionalString('u', "user", "username", "anonymous"),
+    ArgSpec.optionalString('a', "pass", "password", "user@"),
+    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.requiredString('f', "local-dir", "local directory"),
+    ArgSpec.requiredString('F', "remote-dir", "remote directory"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool116Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool116_specs, null) catch unreachable;
+}
+
 /// 工具 150 参数表（对照 `000150.c` / `spec/netwox/diagnose/150.md`）。
 const tool150_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
@@ -2317,6 +2340,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         113 => tool113Schema(),
         114 => tool114Schema(),
         115 => tool115Schema(),
+        116 => tool116Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -2791,6 +2815,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Recursively download a directory from an FTP server.",
             .example = "nz 115 --dst-ip 192.0.2.1 --remote-dir /pub --local-dir ./mirror",
             .usage = "nz 115|-|ftp-get-dir -i ip -F remote-dir -f local-dir [-u login] [-a pass] [-V|+V] [-p port] [-T uint32] [advanced]",
+        },
+        116 => .{
+            .help = "Recursively upload a local directory to an FTP server.",
+            .example = "nz 116 --dst-ip 192.0.2.1 --local-dir ./data --remote-dir /incoming",
+            .usage = "nz 116|-|ftp-put-dir -i ip -f local-dir -F remote-dir [-u login] [-a pass] [-V|+V] [-p port] [-T uint32] [advanced]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",

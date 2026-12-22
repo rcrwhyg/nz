@@ -21,4 +21,4 @@ CI 假通道，不对公网。
 | [176.md](176.md) | 176 | `tftp-get-md5` |
 
 状态：111 `ftp-ls`、112 `ftp-get`、113 `ftp-put`、114 `ftp-rm`、
-115 `ftp-get-dir` 已实现；其余工具仍为 `draft`。
+115 `ftp-get-dir`、116 `ftp-put-dir` 已实现；其余工具仍为 `draft`。
