@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 179 |
-| 已登记未实现 | 26 |
+| 已实现 | 180 |
+| 已登记未实现 | 25 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **179 / 186（96.2%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **180 / 186（96.8%）** |
 
 ## 按族
 
@@ -36,7 +36,7 @@
 | client-udp-snmp | 6 | 6 | 0 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
-| server-tcp-generic | 5 | 0 | 5 | 0 |
+| server-tcp-generic | 5 | 1 | 4 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
 | server-udp-generic | 4 | 0 | 4 | 0 |
@@ -145,6 +145,7 @@
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
 | 87 | `tcp-client` | TCP client |
 | 88 | `udp-client` | UDP client |
+| 89 | `tcp-server` | TCP server |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |

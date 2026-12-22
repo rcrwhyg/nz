@@ -1540,6 +1540,23 @@ pub fn tool88Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool88_specs, null) catch unreachable;
 }
 
+/// 工具 89 参数表（对照 `000089.c` / `spec/netwox/transport/089.md`）。
+const tool89_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredU32('P', "src-port", "source port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
+    adv(ArgSpec.optionalString('k', "decode", "keyboard input encoding", "data")),
+    adv(ArgSpec.optionalString('n', "encode", "network output encoding", "data")),
+};
+
+pub fn tool89Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool89_specs, null) catch unreachable;
+}
+
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -3112,6 +3129,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         72 => tool72Schema(),
         87 => tool87Schema(),
         88 => tool88Schema(),
+        89 => tool89Schema(),
         97 => tool97Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
@@ -3619,6 +3637,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send UDP datagrams and display replies from a remote endpoint.",
             .example = "nz 88 --dst-ip 192.0.2.1 --dst-port 53",
             .usage = "nz 88|-|udp-client -i ip -p port [-P port] [-k decode] [-n encode] [advanced]",
+        },
+        89 => .{
+            .help = "Listen for one TCP client and exchange keyboard and network data.",
+            .example = "nz 89 --src-port 8080",
+            .usage = "nz 89|-|tcp-server -P port [-k decode] [-n encode] [advanced]",
         },
         97 => .{
             .help = "Send a message to a SYSLOG server over UDP.",
