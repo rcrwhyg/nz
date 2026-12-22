@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 182 |
-| 已登记未实现 | 23 |
+| 已实现 | 183 |
+| 已登记未实现 | 22 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **182 / 186（97.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **183 / 186（98.4%）** |
 
 ## 按族
 
@@ -39,7 +39,7 @@
 | server-tcp-generic | 5 | 2 | 3 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
-| server-udp-generic | 4 | 1 | 3 | 0 |
+| server-udp-generic | 4 | 2 | 2 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 3 | 0 | 0 |
@@ -148,6 +148,7 @@
 | 89 | `tcp-server` | TCP server |
 | 90 | `udp-server` | UDP server |
 | 91 | `tcp-mulser` | TCP server multiclients |
+| 92 | `udp-mulser` | UDP server multiclients |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |
