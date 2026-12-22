@@ -43,6 +43,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   为 null 时只读取状态行与响应头，不消费正文（工具 122）。
 - `Method.trace` 复用同一请求构造并经可选 body sink 读取响应正文；
   display/file 目标遵循同一输出优先级（工具 123）。
+- `Method.options` 复用同一请求构造且无请求体；响应只读状态行与头，
+  不消费正文（工具 124）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标

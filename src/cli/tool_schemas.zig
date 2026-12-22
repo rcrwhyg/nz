@@ -1740,6 +1740,24 @@ pub fn tool123Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool123_specs, null) catch unreachable;
 }
 
+/// 工具 124 参数表（对照 `000124.c` / `spec/netwox/http/124.md`）。
+const tool124_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri to download"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
+    ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
+    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+};
+
+pub fn tool124Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool124_specs, null) catch unreachable;
+}
+
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2617,6 +2635,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         121 => tool121Schema(),
         122 => tool122Schema(),
         123 => tool123Schema(),
+        124 => tool124Schema(),
         148 => tool148Schema(),
         149 => tool149Schema(),
         150 => tool150Schema(),
@@ -3137,6 +3156,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Send an HTTP TRACE request and optionally read the response body.",
             .example = "nz 123 --uri http://192.0.2.1/trace",
             .usage = "nz 123|-|http-trace -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-b|+b] [-B file] [-T ms]",
+        },
+        124 => .{
+            .help = "Send an HTTP OPTIONS request.",
+            .example = "nz 124 --uri http://192.0.2.1/resource",
+            .usage = "nz 124|-|http-options -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-s|+s] [-h|+h] [-H file] [-T ms]",
         },
         148 => .{
             .help = "Ping an IPv6 host using ICMPv6 Neighbor Discovery.",
