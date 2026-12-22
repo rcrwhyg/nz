@@ -2,7 +2,7 @@
 
 - 模块：net / perf
 - 对照：`modules/perf.c`、`modules/perf.h`；工具 155–158
-- 状态：partial（工具 155–156 的 TCP 服务端/客户端与协议帧层已实现；157–158 待续）
+- 状态：partial（工具 155–157 的 TCP 服务端/客户端、UDP 服务端与协议帧层已实现；158 待续）
 
 ## 能力
 
@@ -29,6 +29,8 @@ netwox 私有性能测量协议，所有字段为大端 uint32：
 6. **客户端统计输出**：自会话开始每 1 秒输出接收字节速率、对照原版的
    近似 kbit/s 与 jitter，随后清零周期字节数；结束时按是否收到 DATA
    或 BYE 输出缺包/失联提示。
+7. **UDP 服务端固定对端**：首个入站数据报来源锁定为唯一对端；只有该
+   来源的数据报进入流式 Reader，输出总是发回该端点，并复用服务端状态机。
 
 ## Zig 形状
 
@@ -48,12 +50,15 @@ netwox 私有性能测量协议，所有字段为大端 uint32：
 - [x] CLI `t156_sends_hello_v1`
 - [x] CLI `t156_chunksize_duration_defaults`
 - [x] CLI `t156_prints_stats_line`
+- [x] CLI `t157_help_parses`
+- [x] CLI `t157_udp_perf_handshake`
 
 ## 已知缺口
 
-- 工具 157 UDP 服务端、158 UDP 客户端待实现。
+- 工具 158 UDP 客户端待实现。
 - TCP 服务端虚拟通道与 IP 选项返回 `NotImplemented`。
 - TCP 客户端本地绑定、虚拟通道与 IP 选项返回 `NotImplemented`。
+- UDP 服务端虚拟通道与 IP 选项返回 `NotImplemented`。
 - 性能测试真实网络互操作不在 CI；当前使用假通道与短 duration。
 
 ## 依赖

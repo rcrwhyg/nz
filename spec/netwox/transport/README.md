@@ -23,4 +23,5 @@ CI 假套接字/假通道，不对公网。87–90 registry stdin。
 
 状态：87 `tcp-client`、88 `udp-client`、89 `tcp-server`、90 `udp-server`、
 91 `tcp-mulser`、92 `udp-mulser`、110 `eth-bridge`、155
-`perf-tcp-server`、156 `perf-tcp-client` 已实现；其余仍为 `draft`。
+`perf-tcp-server`、156 `perf-tcp-client`、157 `perf-udp-server` 已实现；
+其余仍为 `draft`。

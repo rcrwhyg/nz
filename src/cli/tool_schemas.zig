@@ -2782,6 +2782,21 @@ pub fn tool156Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool156_specs, null) catch unreachable;
 }
 
+/// 工具 157 参数表（对照 `000157.c` / `spec/netwox/transport/157.md`）。
+const tool157_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredU32('P', "src-port", "source port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
+};
+
+pub fn tool157Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool157_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3511,6 +3526,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         154 => tool154Schema(),
         155 => tool155Schema(),
         156 => tool156Schema(),
+        157 => tool157Schema(),
         192 => tool192Schema(),
         193 => tool193Schema(),
         194 => tool194Schema(),
@@ -4201,6 +4217,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Run the TCP client side of the network performance measurement.",
             .example = "nz 156 --dst-ip 192.0.2.1 --dst-port 5001 --duration 100",
             .usage = "nz 156|-|perf-tcp-client [-d device] [-E eth] [-e eth] [-I ip] -i ip [-P port] -p port [-o mixed] [-O mixed] [-s uint32] [-u uint32] [advanced]",
+        },
+        157 => .{
+            .help = "Run the UDP server side of the network performance measurement.",
+            .example = "nz 157 --src-port 5001",
+            .usage = "nz 157|-|perf-udp-server [-d device] [-E eth] [-I ip] -P port [-o mixed] [-O mixed] [-t iptype]",
         },
         214 => .{
             .help = "Discover a graph of network topology using ICMP, TCP and UDP traceroutes.",

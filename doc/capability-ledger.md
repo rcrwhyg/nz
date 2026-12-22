@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 198 |
-| 已登记未实现 | 7 |
+| 已实现 | 199 |
+| 已登记未实现 | 6 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **198 / 205（96.6%）** |
+| **能力覆盖（已实现 / 已登记）** | **199 / 205（97.1%）** |
 
 ## 按族
 
@@ -42,7 +42,7 @@
 | server-tcp-generic | 5 | 3 | 2 | 0 |
 | remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
-| server-udp-generic | 4 | 2 | 2 | 0 |
+| server-udp-generic | 4 | 3 | 1 | 0 |
 | client-tcp-irc | 4 | 4 | 0 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
 | netaudit-tcp | 4 | 0 | 0 | 4 |
@@ -215,6 +215,7 @@
 | 154 | `irc-listen` | IRC client listening on a channel |
 | 155 | `perf-tcp-server` | Network performance measurement : TCP server |
 | 156 | `perf-tcp-client` | Network performance measurement : TCP client |
+| 157 | `perf-udp-server` | Network performance measurement : UDP server |
 | 159 | `snmp-get` | SNMP Get |
 | 160 | `snmp-walk` | SNMP Walk |
 | 161 | `snmp-trap` | SNMP Trap |
