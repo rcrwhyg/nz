@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 191 |
-| 已登记未实现 | 14 |
+| 已实现 | 192 |
+| 已登记未实现 | 13 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **191 / 205（93.2%）** |
+| **能力覆盖（已实现 / 已登记）** | **192 / 205（93.7%）** |
 
 ## 按族
 
@@ -41,7 +41,7 @@
 | sniff | 5 | 5 | 0 | 0 |
 | server-tcp-generic | 5 | 2 | 3 | 0 |
 | remadm | 5 | 4 | 1 | 0 |
-| client-tcp-nntp | 5 | 4 | 1 | 0 |
+| client-tcp-nntp | 5 | 5 | 0 | 0 |
 | server-udp-generic | 4 | 2 | 2 | 0 |
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
@@ -224,6 +224,7 @@
 | 170 | `telnet-server` | TELNET server |
 | 171 | `dhcp-client` | DHCP client |
 | 172 | `nntp-range` | List articles range |
+| 173 | `nntp-over` | Download overview |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
 | 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |
 | 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |

@@ -1,8 +1,8 @@
 # 库能力 spec
 
 - 模块：net / nntp
-- 对照：`modules/nntp/nntp.c`、`modules/nntp/nntpses.c`；工具 107–109、172
-- 状态：partial（工具 107–109、172 所需会话已实现；173 待续）
+- 对照：`modules/nntp/nntp.c`、`modules/nntp/nntpses.c`；工具 107–109、172–173
+- 状态：implemented（NNTP 工具族所需会话均已实现）
 
 ## 能力
 
@@ -15,7 +15,9 @@
    以读取 `<count> <low> <high> <group>`；`post` 执行 `POST` → 340 →
    点填充文章 → 结束点 → 240；`list` 发送 `LIST`、接受 215 并读取直到
    单独 `"."` 的正文行；`article` 发送 `ARTICLE`、接受 220 并读取反转义
-   点填充的正文，423/430 映射为 `NotFound`；`quit` 等待 205。
+   点填充的正文，423/430 映射为 `NotFound`；`xover` 发送
+   `XOVER <first>[-<last>]`、接受 224 并读取反转义后的摘要行；`quit`
+   等待 205。
 3. **认证**：任一命令收到 480 时发送 `AUTHINFO USER`；收到 381 后发送
    `AUTHINFO PASS`，收到 281 后重试原命令。无用户名时不发认证命令并
    返回 `AuthRequired`。
@@ -28,12 +30,14 @@
 7. **GROUP 范围解析**：`parseGroupRange` 按原版
    `%{*;uint32:08} %{uint32:08} %{uint32:08} ` 规则提取 low/high；
    不符合时由 CLI 原样输出 211 文本。
+8. **XOVER 区间**：仅当 `last > first` 时写出 `first-last`，否则只写
+   `first`；224 多行正文反转义点填充。
 
 ## Zig 形状
 
 `net.nntp.Reply`、`Lines`、`ListEntry`、`parseListEntry`、`ArticleRange`、
 `parseGroupRange`、`Config`、
-`net.nntp.Client(Transport).banner/modeReader/groupReply/group/post/list/article/quit`；
+`net.nntp.Client(Transport).banner/modeReader/groupReply/group/post/list/article/xover/quit`；
 `smtp.MimeOptions.newsgroups`。
 
 传输只要求与 `net.sock.TcpLineReader` 兼容的 `read/write` 通道，测试使用
@@ -47,6 +51,8 @@
 - [x] `nntp_article_unstuffs_and_maps_not_found`
 - [x] `nntp_group_reply_returns_211_message`
 - [x] `nntp_parse_group_range_matches_netwox_format`
+- [x] `nntp_xover_sends_range_and_unstuffs`
+- [x] `nntp_xover_uses_single_number_when_last_not_greater`
 - [x] `mailex_newsgroup_header`
 - [x] CLI `t107_help_parses`
 - [x] CLI `t107_posts_message`
@@ -63,12 +69,14 @@
 - [x] CLI `t172_prints_range`
 - [x] CLI `t172_falls_back_to_raw_reply`
 - [x] CLI `t172_defaults_parse`
+- [x] CLI `t173_help_parses`
+- [x] CLI `t173_downloads_overview`
+- [x] CLI `t173_defaults_parse`
 
 ## 已知缺口
 
-- 当前覆盖 107–109、172 所需会话命令；XOVER 及对应 CLI 随 173 扩展；
-  HEAD/BODY 暂不单独提供。
 - 不做 NNTPS/STARTTLS。
+- HEAD/BODY 暂不单独提供 CLI。
 - 真实 TCP 互操作不在 CI；本轮使用假通道回放，不访问公网。
 - 虚拟客户端、非零本地绑定和 IP 选项映射到现有 `NotImplemented` 边界。
 

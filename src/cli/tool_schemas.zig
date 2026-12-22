@@ -2708,6 +2708,29 @@ pub fn tool172Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool172_specs, null) catch unreachable;
 }
 
+/// 工具 173 参数表（对照 `000173.c` / `spec/netwox/nntp/173.md`）。
+const tool173_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 119)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('g', "newsgroup", "newsgroup name"),
+    ArgSpec.requiredU32('n', "firstartnum", "first article number"),
+    ArgSpec.optionalU32('N', "lastartnum", "last article number", 1),
+    ArgSpec.optionalString('u', "user", "username", null),
+    ArgSpec.optionalString('a', "pass", "password", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+};
+
+pub fn tool173Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool173_specs, null) catch unreachable;
+}
+
 /// 工具 179 参数表（对照 `000179.c` / `spec/netwox/dhcp/179.md`）。
 const tool179_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
@@ -3410,6 +3433,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         169 => tool169Schema(),
         171 => tool171Schema(),
         172 => tool172Schema(),
+        173 => tool173Schema(),
         174 => tool174Schema(),
         175 => tool175Schema(),
         168 => tool168Schema(),
@@ -4223,6 +4247,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "List the article number range of a newsgroup.",
             .example = "nz 172 --dst-ip 192.0.2.1 --newsgroup comp.test",
             .usage = "nz 172|-|nntp-range -i ip [-p port] -g newsgroup [-u user] [-a pass] [-T ms] [advanced]",
+        },
+        173 => .{
+            .help = "Download overview of one or more newsgroup messages.",
+            .example = "nz 173 --dst-ip 192.0.2.1 --newsgroup comp.test --firstartnum 1 --lastartnum 2",
+            .usage = "nz 173|-|nntp-over -i ip [-p port] -g newsgroup -n first [-N last] [-u user] [-a pass] [-T ms] [advanced]",
         },
         174 => .{
             .help = "Download a remote FTP file and verify its MD5.",

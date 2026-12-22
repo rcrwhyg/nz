@@ -198,6 +198,35 @@ pub fn Client(comptime Transport: type) type {
             return self.readMultiline(.preserve_dots);
         }
 
+        /// 发送 XOVER 范围并读取 224 之后反转义点填充的摘要行。
+        pub fn xover(
+            self: *@This(),
+            first_article: u32,
+            last_article: u32,
+            user: []const u8,
+            password: []const u8,
+        ) Error!Lines {
+            const command = if (last_article > first_article)
+                self.allocator.print(
+                    "XOVER {d}-{d}\r\n",
+                    .{ first_article, last_article },
+                ) catch return error.OutOfMemory
+            else
+                self.allocator.print(
+                    "XOVER {d}\r\n",
+                    .{first_article},
+                ) catch return error.OutOfMemory;
+            defer self.allocator.free(command);
+            try self.sendExpectWithAuth(
+                command,
+                user,
+                password,
+                224,
+                null,
+            );
+            return self.readMultiline(.unstuff_dots);
+        }
+
         /// 发送 ARTICLE 并按 220 读取文章，423/430 映射为 `NotFound`。
         pub fn article(
             self: *@This(),
@@ -797,4 +826,84 @@ test "nntp_parse_group_range_matches_netwox_format" {
     const trailing_whitespace = parseGroupRange("0 5 42 ").?;
     try std.testing.expectEqual(@as(u32, 5), trailing_whitespace.first_article);
     try std.testing.expectEqual(@as(u32, 42), trailing_whitespace.last_article);
+}
+
+test "nntp_xover_sends_range_and_unstuffs" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{
+        .data = "200 ready\r\n" ++
+            "200 reader\r\n" ++
+            "211 0 1 20 comp.test\r\n" ++
+            "480 auth required\r\n" ++
+            "381 password\r\n" ++
+            "281 ok\r\n" ++
+            "224 overview follows\r\n" ++
+            "10\tSubject\tAuthor\tdate\t<id>\trefs\t20\t2\r\n" ++
+            "..dot line\r\n" ++
+            ".\r\n" ++
+            "205 bye\r\n",
+    }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    try client.banner();
+    try client.modeReader("", "");
+    try client.group("comp.test", "", "");
+    var lines = try client.xover(10, 20, "alice", "secret");
+    defer lines.deinit(allocator);
+    try client.quit();
+
+    try std.testing.expectEqual(@as(usize, 2), lines.items.len);
+    try std.testing.expectEqualStrings(
+        "10\tSubject\tAuthor\tdate\t<id>\trefs\t20\t2",
+        lines.items[0],
+    );
+    try std.testing.expectEqualStrings(".dot line", lines.items[1]);
+    try std.testing.expectEqual(@as(usize, 7), fake.sent.items.len);
+    try std.testing.expectEqualStrings(
+        "XOVER 10-20\r\n",
+        fake.sent.items[2],
+    );
+    try std.testing.expectEqualStrings(
+        "AUTHINFO USER alice\r\n",
+        fake.sent.items[3],
+    );
+    try std.testing.expectEqualStrings(
+        "AUTHINFO PASS secret\r\n",
+        fake.sent.items[4],
+    );
+    try std.testing.expectEqualStrings(
+        "XOVER 10-20\r\n",
+        fake.sent.items[5],
+    );
+}
+
+test "nntp_xover_uses_single_number_when_last_not_greater" {
+    const FakeTcpClient = sock.FakeTcpClient;
+    const FakeTcpEvent = sock.FakeTcpEvent;
+    const allocator = std.testing.allocator;
+    const events = [_]FakeTcpEvent{.{ .data = "224 overview follows\r\n.\r\n" }};
+    var fake = FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client(*FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &fake,
+        .{},
+    );
+    defer client.deinit();
+
+    var lines = try client.xover(10, 10, "", "");
+    defer lines.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 0), lines.items.len);
+    try std.testing.expectEqualStrings("XOVER 10\r\n", fake.sent.items[0]);
 }
