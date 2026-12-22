@@ -2,7 +2,7 @@
 
 - 模块：pkt / dhcp4
 - 对照：`modules/dhcp4/`；工具 171、179
-- 状态：partial（171 所需 DHCPv4 编解码与发现/续租/释放已实现）
+- 状态：implemented（DHCPv4 编解码、发现/续租/释放与 INFORM 均已实现）
 
 ## 能力
 
@@ -19,7 +19,8 @@ DHCPv4 over Ethernet/UDP（67/68）编解码与客户端状态机：
 ## Zig 形状
 
 `pkt.dhcp.Header` / `Option` encode/decode + `net.dhcp.Session.discover` /
-`extendLease` / `release` + `runDiscoverClient`；179 后续补 INFORM。
+`extendLease` / `release` / `inform` + `runDiscoverClient` /
+`runInformClient`。
 
 ### 首期实现（2026-12-10）
 
@@ -29,6 +30,9 @@ DHCPv4 over Ethernet/UDP（67/68）编解码与客户端状态机：
 - 新增 `net/dhcp.zig`：完整构造 DISCOVER、接受 REQUEST、续租 REQUEST 与
   RELEASE 的 Ethernet/IPv4/UDP 帧；按 UDP 67/68、xid、Ethernet/IP 来源
   过滤 OFFER/ACK；默认续租间隔为 30 秒或 option 51 的 `lease / 3`。
+- 179 复用同一会话发送一次 INFORM（已有 `ciaddr`），按 UDP 67/68、xid
+  与 msgtype ACK 接收应答；无重发、无 stdin 续租循环。
+- 报文展示解析网关、DNS、NTP、WINS 等服务端 IPv4 列表选项。
 - 支持真实 `Sniff + LinkSpoof` 通道、`FakeTransport` 回放与按键源注入；
   `q/Q` 触发 RELEASE，非 `q` 键继续等待。
 ## 非目标
@@ -41,14 +45,14 @@ DHCPv4 over Ethernet/UDP（67/68）编解码与客户端状态机：
 
 - [x] `dhcp4_discover_encode_broadcast`
 - [x] `dhcp4_first_offer_accepted`
-- [ ] `dhcp4_inform_requires_client_ip`
+- [x] `dhcp4_inform_requires_client_ip`
 - [x] `dhcp4_extend_lease_third_of_leasetime`
 - [x] `dhcp4_release_on_q_key`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：工具 179 的 INFORM 流程尚未实现；真网卡
-sniff/spoof 在 CI 不测，默认网卡/MAC 解析只在真实路径使用。
+库代码目标 ≥ 95%。缺口：真网卡 sniff/spoof 在 CI 不测，默认网卡/
+MAC/IP 解析只在真实路径使用。
 
 ## 依赖
 

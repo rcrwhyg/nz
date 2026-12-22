@@ -392,6 +392,12 @@ fn appendOptionText(
                 try appendHex(allocator, out, option.data);
             }
         },
+        3, 4, 5, 6, 7, 9, 41, 42, 44, 45, 65, 66, 69, 70, 71, 72, 74 => {
+            try out.append(allocator, ' ');
+            try out.appendSlice(allocator, ipArrayLabel(option.code));
+            try out.append(allocator, '=');
+            try appendIpv4Array(allocator, out, option.data);
+        },
         51, 58, 59 => {
             try out.appendSlice(allocator, " seconds=");
             if (option.data.len == 4) {
@@ -432,6 +438,49 @@ fn appendIpv4(
         return err.Error.OutOfMemory;
     defer allocator.free(text);
     try out.appendSlice(allocator, text);
+}
+
+fn appendIpv4Array(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    bytes: []const u8,
+) err.Error!void {
+    if (bytes.len == 0 or bytes.len % 4 != 0) {
+        try appendHex(allocator, out, bytes);
+        return;
+    }
+    var offset: usize = 0;
+    while (offset < bytes.len) : (offset += 4) {
+        if (offset != 0) try out.append(allocator, ',');
+        try appendIpv4(
+            allocator,
+            out,
+            Ipv4Address.fromBytes(bytes[offset..][0..4].*),
+        );
+    }
+}
+
+fn ipArrayLabel(code: u8) []const u8 {
+    return switch (code) {
+        3 => "gateways",
+        4 => "time-servers",
+        5 => "name-servers",
+        6 => "dns",
+        7 => "log-servers",
+        9 => "lpr-servers",
+        41 => "nis-servers",
+        42 => "ntp-servers",
+        44 => "netbios-ns",
+        45 => "netbios-dd",
+        65 => "nis+-servers",
+        66 => "tftp-servers",
+        69 => "smtp-servers",
+        70 => "pop3-servers",
+        71 => "nntp-servers",
+        72 => "www-servers",
+        74 => "irc-servers",
+        else => "ip-list",
+    };
 }
 
 fn appendHex(

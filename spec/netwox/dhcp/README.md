@@ -9,4 +9,4 @@
 | [171.md](171.md) | 171 | `dhcp-client` |
 | [179.md](179.md) | 179 | `dhcp-inform` |
 
-状态：171 为 `implemented`（2026-12-10）；179 仍为 `draft`。
+状态：171/179 均为 `implemented`（2026-12-10）。

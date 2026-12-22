@@ -287,6 +287,42 @@ pub fn Session(comptime Transport: type) type {
             return self.waitAck(&buffer, deadline, lease, xid);
         }
 
+        /// 发送一次 INFORM，等待匹配 ACK；不重发、不进入续租循环。
+        pub fn inform(
+            self: *@This(),
+            client_ip: Ipv4Address,
+        ) Error!void {
+            if (client_ip.toU32() == 0) return error.InvalidParameter;
+            const xid = self.nextXid();
+            const frame = try encodeInform(
+                self.allocator,
+                self.config.client_ethernet,
+                client_ip,
+                xid,
+            );
+            defer self.allocator.free(frame);
+            try self.sendFrame("I send a INFORM:\n", frame);
+
+            const deadline = makeDeadline(self.io, self.config.timeout_ms);
+            var buffer: [65536]u8 = undefined;
+            while (true) {
+                var decoded = try self.readDecodedFrame(
+                    &buffer,
+                    deadline,
+                );
+                defer decoded.deinit();
+                if (decoded.packet.header.xid != xid) continue;
+                const message_type = decoded.packet.messageType() orelse
+                    continue;
+                if (!message_type.eql(.ack)) continue;
+                try self.traceDecoded(
+                    "\nServer sent us this ACK:\n",
+                    &decoded,
+                );
+                return;
+            }
+        }
+
         /// 发送 RELEASE；不等待应答。
         pub fn release(self: *@This(), lease: Lease) Error!void {
             const xid = self.nextXid();
@@ -503,6 +539,23 @@ pub fn runDiscoverClient(
     return lease;
 }
 
+/// 运行工具 179：发送一次 INFORM 并等待 ACK。
+pub fn runInformClient(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    config: Config,
+    client_ip: Ipv4Address,
+) Error!void {
+    var session = Session(@TypeOf(transport)).init(
+        allocator,
+        io,
+        transport,
+        config,
+    );
+    return session.inform(client_ip);
+}
+
 fn tracePrompt(config: Config, text: []const u8) Error!void {
     const writer = config.trace orelse return;
     writer.writeAll(text) catch return error.Output;
@@ -578,6 +631,44 @@ pub fn encodeRequestAccept(
         broadcastEthernet(),
         client_ethernet,
         Ipv4Address.unspecified(),
+        broadcastIpv4(),
+        dhcp.client_port,
+        dhcp.server_port,
+        dhcp_bytes,
+    );
+}
+
+/// 构造带已有客户端 IP 的 INFORM 广播帧。
+pub fn encodeInform(
+    allocator: std.mem.Allocator,
+    client_ethernet: EthernetAddress,
+    client_ip: Ipv4Address,
+    xid: u32,
+) Error![]u8 {
+    if (client_ip.toU32() == 0) return error.InvalidParameter;
+    const inform_type: dhcp.MessageType = .inform;
+    const message_type = [_]u8{inform_type.asU8()};
+    var client_id: [7]u8 = undefined;
+    client_id[0] = 1;
+    @memcpy(client_id[1..], &client_ethernet.octets);
+    const options = [_]dhcp.Option{
+        .{ .code = 53, .data = &message_type },
+        .{ .code = 61, .data = &client_id },
+        .{ .code = 55, .data = &dhcp.parameter_request_list },
+    };
+    const dhcp_bytes = dhcp.encode(allocator, .{
+        .xid = xid,
+        .client_ip = client_ip,
+        .client_ethernet = client_ethernet,
+    }, &options) catch |encode_error| return mapEncodeError(
+        encode_error,
+    );
+    defer allocator.free(dhcp_bytes);
+    return wrapUdpFrame(
+        allocator,
+        broadcastEthernet(),
+        client_ethernet,
+        client_ip,
         broadcastIpv4(),
         dhcp.client_port,
         dhcp.server_port,
@@ -1025,6 +1116,76 @@ test "dhcp4_release_on_q_key" {
     );
 }
 
+test "dhcp4_inform_requires_client_ip" {
+    const allocator = std.testing.allocator;
+    const client_mac = EthernetAddress.fromBytes(.{ 0, 2, 3, 4, 5, 6 });
+    var transport = FakeTransport.init(allocator, &.{});
+    defer transport.deinit();
+    var session = Session(*FakeTransport).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{
+            .client_ethernet = client_mac,
+            .xid_seed = 0x3000,
+        },
+    );
+    try std.testing.expectError(
+        error.InvalidParameter,
+        session.inform(Ipv4Address.unspecified()),
+    );
+    try std.testing.expectEqual(@as(usize, 0), transport.sent.items.len);
+}
+
+test "dhcp4_inform_ack_displays_options" {
+    const allocator = std.testing.allocator;
+    const client_mac = EthernetAddress.fromBytes(.{ 0, 2, 3, 4, 5, 6 });
+    const server_mac = EthernetAddress.fromBytes(.{ 0, 8, 9, 10, 11, 12 });
+    const server_ip = try Ipv4Address.parse("192.0.2.1");
+    const client_ip = try Ipv4Address.parse("192.0.2.10");
+    const ack = try makeInformAckFrame(
+        allocator,
+        0x3000,
+        server_mac,
+        server_ip,
+        client_ip,
+        client_mac,
+    );
+    defer allocator.free(ack);
+    const incoming = [_][]const u8{ack};
+    var transport = FakeTransport.init(allocator, &incoming);
+    defer transport.deinit();
+    var trace = std.Io.Writer.Allocating.init(allocator);
+    defer trace.deinit();
+    var session = Session(*FakeTransport).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{
+            .client_ethernet = client_mac,
+            .trace = &trace.writer,
+            .xid_seed = 0x3000,
+        },
+    );
+    try session.inform(client_ip);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        trace.written(),
+        "gateways=192.0.2.1",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        trace.written(),
+        "dns=192.0.2.53",
+    ) != null);
+
+    var sent = try pktForFrame(allocator, transport.sent.items[0]);
+    defer sent.deinit();
+    try std.testing.expect(sent.packet.messageType().?.eql(.inform));
+    try std.testing.expect(sent.packet.header.client_ip.eql(client_ip));
+}
+
 const FakeKeys = struct {
     results: []const KeyResult,
     index: usize = 0,
@@ -1086,6 +1247,45 @@ fn makeReplyFrame(
         .{ .code = 53, .data = &message_type_byte },
         .{ .code = 54, .data = &server_id },
         .{ .code = 51, .data = &lease_bytes },
+    };
+    const dhcp_bytes = try dhcp.encode(allocator, .{
+        .opcode = .reply,
+        .xid = xid,
+        .your_ip = client_ip,
+        .server_ip = server_ip,
+        .client_ethernet = client_mac,
+    }, &options);
+    defer allocator.free(dhcp_bytes);
+    return wrapUdpFrame(
+        allocator,
+        broadcastEthernet(),
+        server_mac,
+        server_ip,
+        broadcastIpv4(),
+        dhcp.server_port,
+        dhcp.client_port,
+        dhcp_bytes,
+    );
+}
+
+fn makeInformAckFrame(
+    allocator: std.mem.Allocator,
+    xid: u32,
+    server_mac: EthernetAddress,
+    server_ip: Ipv4Address,
+    client_ip: Ipv4Address,
+    client_mac: EthernetAddress,
+) ![]u8 {
+    const ack_type: dhcp.MessageType = .ack;
+    const message_type_byte = [_]u8{ack_type.asU8()};
+    const server_id = server_ip.octets;
+    const gateways = [_]u8{ 192, 0, 2, 1 };
+    const dns = [_]u8{ 192, 0, 2, 53 };
+    const options = [_]dhcp.Option{
+        .{ .code = 53, .data = &message_type_byte },
+        .{ .code = 54, .data = &server_id },
+        .{ .code = 3, .data = &gateways },
+        .{ .code = 6, .data = &dns },
     };
     const dhcp_bytes = try dhcp.encode(allocator, .{
         .opcode = .reply,

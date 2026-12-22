@@ -2448,6 +2448,18 @@ pub fn tool171Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool171_specs, null) catch unreachable;
 }
 
+/// 工具 179 参数表（对照 `000179.c` / `spec/netwox/dhcp/179.md`）。
+const tool179_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device for spoof", null),
+    ArgSpec.optionalString('e', "eth-src", "Ethernet src", null),
+    ArgSpec.optionalString('i', "ip-src", "IP src", null),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 30000)),
+};
+
+pub fn tool179Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool179_specs, null) catch unreachable;
+}
+
 /// 工具 187 参数表（对照 `000187.c` / `spec/netwox/info/187.md`）。
 const tool187_specs = [_]ArgSpec{
     ArgSpec.optionalU32('t', "time", "time in seconds since epoch", null),
@@ -2929,6 +2941,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         167 => tool167Schema(),
         176 => tool176Schema(),
         177 => tool177Schema(),
+        179 => tool179Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
         180 => tool180Schema(),
@@ -3682,6 +3695,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Check if an SMTP server is up.",
             .example = "nz 177 --dst-ip 192.0.2.1",
             .usage = "nz 177|-|smtp-probe [-d device] [-E eth] [-e eth] [-I ip] -i ip [-P port] [-p port] [-o mixed] [-O mixed] [-T uint32]",
+        },
+        179 => .{
+            .help = "Request DHCP parameters with an INFORM message.",
+            .example = "nz 179 --ip-src 192.0.2.10 --device eth0",
+            .usage = "nz 179|-|dhcp-inform [-d device] [-e eth] [-i ip] [-T uint32]",
         },
         187 => .{
             .help = "Display date and time.",

@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 167 |
-| 已登记未实现 | 38 |
+| 已实现 | 168 |
+| 已登记未实现 | 37 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **167 / 186（89.8%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **168 / 186（90.3%）** |
 
 ## 按族
 
@@ -50,7 +50,7 @@
 | client-tcp-telnet | 2 | 0 | 2 | 0 |
 | client-udp-dns | 2 | 2 | 0 | 0 |
 | server-udp-dns | 2 | 2 | 0 | 0 |
-| client-udp-dhcp | 2 | 1 | 1 | 0 |
+| client-udp-dhcp | 2 | 2 | 0 | 0 |
 | client-tcp-ident | 2 | 2 | 0 | 0 |
 | client-tcp-whois | 2 | 2 | 0 | 0 |
 | ? | 1 | 1 | 0 | 0 |
@@ -197,6 +197,7 @@
 | 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |
 | 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
 | 177 | `smtp-probe` | Check if a SMTP server is up |
+| 179 | `dhcp-inform` | DHCP client requesting an INFORM |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |
 | 182 | `web-size` | Obtain size of a web file (http://... or ftp://...) |
