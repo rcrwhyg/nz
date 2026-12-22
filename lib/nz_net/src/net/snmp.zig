@@ -1,8 +1,8 @@
-//! SNMPv1/v2c 基础消息与 GET 客户端。
+//! SNMPv1/v2c 基础消息与 GET/GETNEXT 客户端。
 //!
 //! 对照 `spec/netwib/proto-snmp.md`、`modules/snmp/snmpmsg.c`、
-//! `snmppdu.c` 与 `snmpex.c`：当前切片支持 v1/v2c GET，按请求 ID
-//! 匹配 RESPONSE，校验唯一 varbind 并输出 synth 值。v3 USM 后续补齐。
+//! `snmppdu.c` 与 `snmpex.c`：当前切片支持 v1/v2c GET/GETNEXT，按请求
+//! ID 匹配 RESPONSE，校验唯一 varbind 并输出 synth 值。v3 USM 后续补齐。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -205,6 +205,22 @@ pub const GetResult = struct {
     }
 };
 
+/// GETNEXT 单步结果。
+pub const NextResult = struct {
+    allocator: std.mem.Allocator,
+    /// 响应返回的下一 OID。
+    oid: asn1.Oid,
+    /// 该 OID 的 synth 展示文本。
+    value_text: []u8,
+
+    /// 释放下一 OID 与值文本。
+    pub fn deinit(self: *NextResult) void {
+        self.oid.deinit();
+        self.allocator.free(self.value_text);
+        self.value_text = &.{};
+    }
+};
+
 /// 编码 v1/v2c GETREQUEST。
 pub fn encodeGetRequest(
     allocator: std.mem.Allocator,
@@ -212,6 +228,41 @@ pub fn encodeGetRequest(
     oid: asn1.Oid,
     request_id: i64,
 ) Error![]u8 {
+    return encodeSingleVarbindRequest(
+        allocator,
+        config,
+        .get_request,
+        oid,
+        request_id,
+    );
+}
+
+/// 编码 v1/v2c GETNEXTREQUEST。
+pub fn encodeGetNextRequest(
+    allocator: std.mem.Allocator,
+    config: Config,
+    oid: asn1.Oid,
+    request_id: i64,
+) Error![]u8 {
+    return encodeSingleVarbindRequest(
+        allocator,
+        config,
+        .get_next_request,
+        oid,
+        request_id,
+    );
+}
+
+fn encodeSingleVarbindRequest(
+    allocator: std.mem.Allocator,
+    config: Config,
+    pdu_type: PduType,
+    oid: asn1.Oid,
+    request_id: i64,
+) Error![]u8 {
+    if (pdu_type != .get_request and pdu_type != .get_next_request) {
+        return error.InvalidParameter;
+    }
     if (config.version == .v3) return error.NotImplemented;
 
     var varbind: std.ArrayList(u8) = .empty;
@@ -242,7 +293,7 @@ pub fn encodeGetRequest(
         config.version.wireValue(),
     );
     try appendOctetString(allocator, &content, config.community);
-    try appendTlv(allocator, &content, 0xA0, pdu.items);
+    try appendTlv(allocator, &content, pdu_type.tag(), pdu.items);
 
     var packet: std.ArrayList(u8) = .empty;
     errdefer packet.deinit(allocator);
@@ -401,45 +452,105 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送 GETREQUEST 并等待匹配 RESPONSE。
         pub fn get(self: *@This(), oid: asn1.Oid) Error!GetResult {
+            var message = try self.request(.get_request, oid);
+            defer message.deinit();
+            if (message.error_status != 0) return error.Protocol;
+            if (message.varbinds.items.len != 1) return error.Protocol;
+            const varbind = message.varbinds.items[0];
+            if (!varbind.oid.eql(oid)) return error.Protocol;
+            const value_text = formatValue(
+                self.allocator,
+                varbind.value,
+            ) catch |format_error| switch (format_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.Protocol,
+            };
+            return .{
+                .allocator = self.allocator,
+                .value_text = value_text,
+            };
+        }
+
+        /// 发送一步 GETNEXTREQUEST；`null` 表示 walk 正常结束。
+        pub fn getNext(self: *@This(), oid: asn1.Oid) Error!?NextResult {
+            var message = try self.request(.get_next_request, oid);
+            defer message.deinit();
+            if (message.error_status != 0) return null;
+            if (message.varbinds.items.len != 1) return error.Protocol;
+            const varbind = &message.varbinds.items[0];
+            if (varbind.oid.eql(oid)) return null;
+            const value_text = formatValue(
+                self.allocator,
+                varbind.value,
+            ) catch |format_error| switch (format_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.Protocol,
+            };
+            errdefer self.allocator.free(value_text);
+            const next_arcs = self.allocator.dupe(
+                u32,
+                varbind.oid.arcs,
+            ) catch return error.OutOfMemory;
+            return .{
+                .allocator = self.allocator,
+                .oid = .{
+                    .allocator = self.allocator,
+                    .arcs = next_arcs,
+                },
+                .value_text = value_text,
+            };
+        }
+
+        fn request(
+            self: *@This(),
+            pdu_type: PduType,
+            oid: asn1.Oid,
+        ) Error!DecodedMessage {
             if (self.config.version == .v3) return error.NotImplemented;
             const request_id = self.nextRequestId();
-            const request = try encodeGetRequest(
-                self.allocator,
-                self.config,
-                oid,
-                request_id,
-            );
-            defer self.allocator.free(request);
+            const request_bytes = switch (pdu_type) {
+                .get_request => try encodeGetRequest(
+                    self.allocator,
+                    self.config,
+                    oid,
+                    request_id,
+                ),
+                .get_next_request => try encodeGetNextRequest(
+                    self.allocator,
+                    self.config,
+                    oid,
+                    request_id,
+                ),
+                else => return error.InvalidParameter,
+            };
+            defer self.allocator.free(request_bytes);
             if (self.config.display) {
-                try self.displayWire(request);
+                try self.displayWire(request_bytes);
             }
-            self.transport.send(request) catch |send_error|
+            self.transport.send(request_bytes) catch |send_error|
                 return mapTransportError(send_error);
 
             const deadline = makeDeadline(self.io, self.config.timeout_ms);
             var buffer: [65536]u8 = undefined;
             while (true) {
                 var message = try self.readMessage(&buffer, deadline);
-                defer message.deinit();
-                if (self.config.display) try self.displayMessage(&message);
-                if (message.version != self.config.version) continue;
-                if (message.request_id != request_id) continue;
-                if (message.pdu_type != .response) return error.Protocol;
-                if (message.error_status != 0) return error.Protocol;
-                if (message.varbinds.items.len != 1) return error.Protocol;
-                const varbind = message.varbinds.items[0];
-                if (!varbind.oid.eql(oid)) return error.Protocol;
-                const value_text = formatValue(
-                    self.allocator,
-                    varbind.value,
-                ) catch |format_error| switch (format_error) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    else => return error.Protocol,
-                };
-                return .{
-                    .allocator = self.allocator,
-                    .value_text = value_text,
-                };
+                if (self.config.display) {
+                    self.displayMessage(&message) catch |display_error| {
+                        message.deinit();
+                        return display_error;
+                    };
+                }
+                if (message.version != self.config.version or
+                    message.request_id != request_id)
+                {
+                    message.deinit();
+                    continue;
+                }
+                if (message.pdu_type != .response) {
+                    message.deinit();
+                    return error.Protocol;
+                }
+                return message;
             }
         }
 
@@ -682,6 +793,137 @@ test "snmp_get_prints_synth_value" {
     defer result.deinit();
     try std.testing.expectEqualStrings("'router'", result.value_text);
     try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+}
+
+test "snmp_walk_getnext_until_dataend" {
+    const allocator = std.testing.allocator;
+    var start = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1");
+    defer start.deinit();
+    var first = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer first.deinit();
+    var second = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.2.0");
+    defer second.deinit();
+    const source = try ipAddress(allocator, "192.0.2.1");
+    const first_payload = try makeResponse(
+        allocator,
+        .v2c,
+        "public",
+        0x1234,
+        0,
+        0,
+        first,
+        .{ .tag = 0x04, .data = "router" },
+    );
+    defer allocator.free(first_payload);
+    const second_payload = try makeResponse(
+        allocator,
+        .v2c,
+        "public",
+        0x1235,
+        0,
+        0,
+        second,
+        .{ .tag = 0x02, .data = &.{42} },
+    );
+    defer allocator.free(second_payload);
+    const end_payload = try makeResponse(
+        allocator,
+        .v2c,
+        "public",
+        0x1236,
+        0,
+        0,
+        second,
+        .{ .tag = 0x02, .data = &.{42} },
+    );
+    defer allocator.free(end_payload);
+    const responses = [_]FakeResponse{
+        .{ .source = source, .source_port = 161, .payload = first_payload },
+        .{ .source = source, .source_port = 161, .payload = second_payload },
+        .{ .source = source, .source_port = 161, .payload = end_payload },
+    };
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{
+            .version = .v2c,
+            .request_id_seed = 0x1234,
+        },
+    );
+
+    var first_step = (try session.getNext(start)) orelse
+        return error.TestUnexpectedResult;
+    defer first_step.deinit();
+    try std.testing.expect(first_step.oid.eql(first));
+    try std.testing.expectEqualStrings("'router'", first_step.value_text);
+
+    var second_step = (try session.getNext(first_step.oid)) orelse
+        return error.TestUnexpectedResult;
+    defer second_step.deinit();
+    try std.testing.expect(second_step.oid.eql(second));
+    try std.testing.expectEqualStrings("42", second_step.value_text);
+    try std.testing.expect((try session.getNext(second_step.oid)) == null);
+
+    try std.testing.expectEqual(@as(usize, 3), transport.sent.items.len);
+    for (transport.sent.items) |request_bytes| {
+        var request = try decodeMessage(allocator, request_bytes);
+        defer request.deinit();
+        try std.testing.expectEqual(PduType.get_next_request, request.pdu_type);
+    }
+}
+
+test "snmp_walk_v1_ends_on_errorstatus" {
+    const allocator = std.testing.allocator;
+    var start = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1");
+    defer start.deinit();
+    var next = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer next.deinit();
+    const source = try ipAddress(allocator, "192.0.2.1");
+    const first_payload = try makeResponse(
+        allocator,
+        .v1,
+        "public",
+        0x2000,
+        0,
+        0,
+        next,
+        .{ .tag = 0x02, .data = &.{1} },
+    );
+    defer allocator.free(first_payload);
+    const end_payload = try makeResponse(
+        allocator,
+        .v1,
+        "public",
+        0x2001,
+        2,
+        0,
+        next,
+        .{ .tag = 0x05, .data = &.{} },
+    );
+    defer allocator.free(end_payload);
+    const responses = [_]FakeResponse{
+        .{ .source = source, .source_port = 161, .payload = first_payload },
+        .{ .source = source, .source_port = 161, .payload = end_payload },
+    };
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        .{ .request_id_seed = 0x2000 },
+    );
+
+    var step = (try session.getNext(start)) orelse
+        return error.TestUnexpectedResult;
+    defer step.deinit();
+    try std.testing.expect(step.oid.eql(next));
+    try std.testing.expectEqualStrings("1", step.value_text);
+    try std.testing.expect((try session.getNext(step.oid)) == null);
+    try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
 }
 
 test "snmp_bad_response_is_protocol_error" {

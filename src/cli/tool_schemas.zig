@@ -2528,6 +2528,10 @@ pub fn tool159Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool159_specs, null) catch unreachable;
 }
 
+pub fn tool160Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool159_specs, null) catch unreachable;
+}
+
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2976,6 +2980,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         187 => tool187Schema(),
         180 => tool180Schema(),
         159 => tool159Schema(),
+        160 => tool160Schema(),
         181 => tool181Schema(),
         182 => tool182Schema(),
         188 => tool188Schema(),
@@ -3746,6 +3751,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Request one object identifier from an SNMP agent.",
             .example = "nz 159 --dst-ip 192.0.2.1 --oid .1.3.6.1.2.1.1.4.0",
             .usage = "nz 159|-|snmp-get -i ip -q oid [-p port] [advanced]",
+        },
+        160 => .{
+            .help = "Walk an SNMP subtree using successive GETNEXT requests.",
+            .example = "nz 160 --dst-ip 192.0.2.1 --oid .1.3.6.1.2.1.1",
+            .usage = "nz 160|-|snmp-walk -i ip -q oid [-p port] [advanced]",
         },
         181 => .{
             .help = "Act as an SNTP server using the local clock.",

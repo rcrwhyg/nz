@@ -657,6 +657,10 @@ pub const snmp_get = @import("snmp_get.zig");
 pub const runSnmpGet = snmp_get.runSnmpGet;
 pub const runSnmpGetWith = snmp_get.runSnmpGetWith;
 pub const SnmpGetError = snmp_get.SnmpGetError;
+pub const snmp_walk = @import("snmp_walk.zig");
+pub const runSnmpWalk = snmp_walk.runSnmpWalk;
+pub const runSnmpWalkWith = snmp_walk.runSnmpWalkWith;
+pub const SnmpWalkError = snmp_walk.SnmpWalkError;
 pub const sntp_server = @import("sntp_server.zig");
 pub const runSntpServer = sntp_server.runSntpServer;
 pub const runSntpServerWith = sntp_server.runSntpServerWith;
@@ -839,4 +843,5 @@ test {
     _ = @import("smb_server.zig");
     _ = @import("snmp_common.zig");
     _ = @import("snmp_get.zig");
+    _ = @import("snmp_walk.zig");
 }
