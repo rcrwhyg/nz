@@ -1733,6 +1733,28 @@ pub fn tool167Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool167_specs, null) catch unreachable;
 }
 
+/// 工具 176 参数表（对照 `000176.c` / `spec/netwox/ftp/176.md`）。
+const tool176_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 69)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    ArgSpec.requiredString('F', "remote-file", "remote file name"),
+    ArgSpec.requiredString('s', "md5", "expected MD5 digest"),
+    ArgSpec.optionalString('m', "mode", "octet or netascii", "octet"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
+};
+
+pub fn tool176Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool176_specs, null) catch unreachable;
+}
+
 /// 工具 150 参数表（对照 `000150.c` / `spec/netwox/diagnose/150.md`）。
 const tool150_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
@@ -2517,6 +2539,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         165 => tool165Schema(),
         166 => tool166Schema(),
         167 => tool167Schema(),
+        176 => tool176Schema(),
         186 => tool186Schema(),
         187 => tool187Schema(),
         180 => tool180Schema(),
@@ -3167,6 +3190,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Serve TFTP read and write requests in a root directory.",
             .example = "nz 167 --src-port 6969 --rootdir ./tftp",
             .usage = "nz 167|-|tftp-server [-P port] [-r rootdir] [-c ips] [-G|+G] [-U|+U] [-T uint32] [-R uint32] [advanced]",
+        },
+        176 => .{
+            .help = "Download a TFTP file and verify its MD5.",
+            .example = "nz 176 --dst-ip 192.0.2.1 --remote-file file --md5 d41d8cd98f00b204e9800998ecf8427e",
+            .usage = "nz 176|-|tftp-get-md5 -i ip -F remote -s md5 [-m mode] [-p port] [-T uint32] [-R uint32] [advanced]",
         },
         187 => .{
             .help = "Display date and time.",

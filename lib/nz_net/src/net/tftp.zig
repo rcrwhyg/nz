@@ -5,6 +5,7 @@
 //! 确认。传输通道保持 comptime 接口，测试注入假 UDP 客户端。
 
 const std = @import("std");
+const hash = @import("../dat/hash.zig");
 const ip = @import("ip.zig");
 const sock = @import("sock.zig");
 
@@ -67,6 +68,24 @@ pub const Error = error{
     FileIo,
     /// 内存不足。
     OutOfMemory,
+};
+
+const FileSink = struct {
+    io: std.Io,
+    file: std.Io.File,
+
+    fn writeChunk(self: *FileSink, bytes: []const u8) Error!void {
+        self.file.writeStreamingAll(self.io, bytes) catch
+            return error.FileIo;
+    }
+};
+
+const Md5Sink = struct {
+    hasher: hash.Hasher,
+
+    fn writeChunk(self: *Md5Sink, bytes: []const u8) Error!void {
+        self.hasher.update(bytes);
+    }
 };
 
 /// RRQ/WRQ 载荷。
@@ -284,6 +303,43 @@ pub const Client = struct {
         ) catch return error.FileIo;
         defer file.close(self.io);
 
+        var sink = FileSink{
+            .io = self.io,
+            .file = file,
+        };
+        try self.downloadToSink(transport, request, &sink);
+    }
+
+    /// 通过 RRQ 下载远端文件并流式计算 MD5。
+    pub fn getFileMd5(
+        self: *Client,
+        transport: anytype,
+        remote_file: []const u8,
+        mode: Mode,
+    ) Error!hash.Digest {
+        const request = try encodeRequest(
+            self.allocator,
+            .rrq,
+            remote_file,
+            mode.name,
+        );
+        defer self.allocator.free(request);
+        transport.send(request) catch |send_error|
+            return mapTransportError(send_error);
+
+        var sink = Md5Sink{
+            .hasher = hash.Hasher.init(.md5),
+        };
+        try self.downloadToSink(transport, request, &sink);
+        return sink.hasher.final();
+    }
+
+    fn downloadToSink(
+        self: *Client,
+        transport: anytype,
+        request: []const u8,
+        sink: anytype,
+    ) Error!void {
         const retry_limit = if (self.config.retry == 0)
             @as(u32, 1)
         else
@@ -338,10 +394,7 @@ pub const Client = struct {
                     }
                     if (data_packet.block != expected_block) continue;
 
-                    file.writeStreamingAll(
-                        self.io,
-                        data_packet.data,
-                    ) catch return error.FileIo;
+                    try sink.writeChunk(data_packet.data);
                     last_ack = encodeAck(expected_block);
                     transport.sendTo(
                         datagram.source,
@@ -621,6 +674,47 @@ test "tftp_get_roundtrip_fake" {
     try std.testing.expectEqual(@as(usize, block_size + 3), downloaded.len);
     try std.testing.expectEqualSlices(u8, &first_payload, downloaded[0..block_size]);
     try std.testing.expectEqualStrings("xyz", downloaded[block_size..]);
+}
+
+test "tftp_get_md5_fake" {
+    const allocator = std.testing.allocator;
+    const server_ip = try IpAddress.parse("192.0.2.10");
+    const packet = try encodeData(allocator, 1, "hello");
+    defer allocator.free(packet);
+    const responses = [_]sock.FakeResponse{.{
+        .source = server_ip,
+        .source_port = 50_799,
+        .payload = packet,
+    }};
+    var fake = sock.FakeUdpClient.init(allocator, &responses);
+    defer fake.deinit();
+    var client = Client.init(
+        allocator,
+        std.testing.io,
+        .{ .destination_ip = server_ip, .timeout_ms = 60_000 },
+        null,
+    );
+
+    const digest = try client.getFileMd5(
+        &fake,
+        "/hello.txt",
+        Mode.octet,
+    );
+    const expected = [_]u8{
+        0x5d, 0x41, 0x40, 0x2a, 0xbc, 0x4b, 0x2a, 0x76,
+        0xb9, 0x71, 0x9d, 0x91, 0x10, 0x17, 0xc5, 0x92,
+    };
+    try std.testing.expectEqualSlices(u8, &expected, digest.slice());
+    try std.testing.expectEqual(@as(usize, 2), fake.sent.items.len);
+    try std.testing.expectEqual(
+        @as(u16, 1),
+        (try decodePacket(fake.sent.items[1])).ack,
+    );
+    try std.testing.expectEqual(@as(u16, 50_799), fake.last_send_port);
+    try std.testing.expectEqual(
+        @as(u32, 60_000),
+        fake.timeout_requests.items[0],
+    );
 }
 
 test "tftp_octet_mode_default" {

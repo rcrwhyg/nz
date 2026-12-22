@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 145 |
-| 已登记未实现 | 60 |
+| 已实现 | 146 |
+| 已登记未实现 | 59 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **145 / 186（78.0%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **146 / 186（78.5%）** |
 
 ## 按族
 
@@ -43,7 +43,7 @@
 | client-tcp-irc | 4 | 0 | 4 | 0 |
 | info-netw | 3 | 2 | 1 | 0 |
 | client-tcp-smtp | 3 | 0 | 3 | 0 |
-| client-udp-tftp | 3 | 2 | 1 | 0 |
+| client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
 | client-udp-generic | 2 | 0 | 2 | 0 |
@@ -179,6 +179,7 @@
 | 168 | `ftp-server` | FTP server |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
 | 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
+| 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |
 | 186 | `sleep-ms` | Millisecond sleep |
