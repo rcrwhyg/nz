@@ -2,8 +2,8 @@
 
 - 模块：net / telnet
 - 对照：`modules/telnet/telnet.c`、`telnet.h`；工具 99、100
-- 状态：partial（RFC 854 基础 IAC、ECHO/SGA 协商与客户端数据路径已实现；
-  子协商 SB/SE、LINEMODE 与服务端会话待续）
+- 状态：partial（RFC 854 基础 IAC、ECHO/SGA 协商、客户端数据路径与
+  login/exec/logout 会话已实现；子协商 SB/SE、LINEMODE 与服务端会话待续）
 
 ## 能力
 
@@ -49,3 +49,5 @@
   ECHO/SGA 字符/行模式协商、重复坚持计数与行模式回退。
 - 接入工具 99 `telnet-client`：默认字符模式、`-L` 行模式、真实 TCP 客户端、
   可注入输入源、registry stdin 标记与网络输出显示。
+- 工具 100 `telnet-exec` 复用协议层，完成大小写不敏感登录/密码/shell
+  提示符匹配、逐命令输出裁剪与 logout；命令等待使用各自 deadline。

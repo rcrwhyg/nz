@@ -10,4 +10,4 @@ CI 假通道，不对公网。
 | [100.md](100.md) | 100 | `telnet-exec` |
 | [170.md](170.md) | 170 | `telnet-server` |
 
-状态：99 `telnet-client` 为 `implemented`；100、170 仍为 `draft`。
+状态：99 `telnet-client`、100 `telnet-exec` 为 `implemented`；170 仍为 `draft`。

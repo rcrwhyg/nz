@@ -571,11 +571,16 @@
     反转义、CR NUL→CR LF 规范化、ECHO/SGA 字符模式协商与行模式回退；新增
     `telnet-client` CLI，保留 registry stdin 标记，完成默认字符模式与
     `-L` 行模式的协商/发送回放验收；capability ledger 更新为 175/186。
+160. **工具 100 落地**：复用 TELNET 协议层，新增 `telnet-exec` CLI，
+    实现大小写不敏感 login/username、password、shell prompt 与
+    `login incorrect` 匹配，按命令独立 deadline 顺序执行、裁剪回显/提示符并
+    logout；完成多命令、用户名提示、超时和默认 60000 ms 验收；
+    capability ledger 更新为 176/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、97、99、102–106、110–125、127–129、133–147、148–149、150–151、159–164、165–169、171、174–177、179–182、186–217、219–223；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、97、99–100、102–106、110–125、127–129、133–147、148–149、150–151、159–164、165–169、171、174–177、179–182、186–217、219–223；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

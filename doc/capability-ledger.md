@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 175 |
-| 已登记未实现 | 30 |
+| 已实现 | 176 |
+| 已登记未实现 | 29 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **175 / 186（94.1%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **176 / 186（94.6%）** |
 
 ## 按族
 
@@ -47,7 +47,7 @@
 | info-local | 2 | 2 | 0 | 0 |
 | client-tcp-generic | 2 | 0 | 2 | 0 |
 | client-udp-generic | 2 | 0 | 2 | 0 |
-| client-tcp-telnet | 2 | 1 | 1 | 0 |
+| client-tcp-telnet | 2 | 2 | 0 | 0 |
 | client-udp-dns | 2 | 2 | 0 | 0 |
 | server-udp-dns | 2 | 2 | 0 | 0 |
 | client-udp-dhcp | 2 | 2 | 0 | 0 |
@@ -145,6 +145,7 @@
 | 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
+| 100 | `telnet-exec` | TELNET client executing one or several commands |
 | 102 | `dns-query` | Query a DNS server |
 | 103 | `dns-bind-version` | Obtain version of a Bind DNS server |
 | 104 | `dns-fixed` | DNS server always answering same values |
