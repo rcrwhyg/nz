@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 181 |
-| 已登记未实现 | 24 |
+| 已实现 | 182 |
+| 已登记未实现 | 23 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **181 / 186（97.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **182 / 186（97.8%）** |
 
 ## 按族
 
@@ -36,7 +36,7 @@
 | client-udp-snmp | 6 | 6 | 0 | 0 |
 | info-remote | 5 | 5 | 0 | 0 |
 | sniff | 5 | 5 | 0 | 0 |
-| server-tcp-generic | 5 | 1 | 4 | 0 |
+| server-tcp-generic | 5 | 2 | 3 | 0 |
 | remadm | 5 | 0 | 5 | 0 |
 | client-tcp-nntp | 5 | 0 | 5 | 0 |
 | server-udp-generic | 4 | 1 | 3 | 0 |
@@ -147,6 +147,7 @@
 | 88 | `udp-client` | UDP client |
 | 89 | `tcp-server` | TCP server |
 | 90 | `udp-server` | UDP server |
+| 91 | `tcp-mulser` | TCP server multiclients |
 | 97 | `syslog-client` | SYSLOG client |
 | 99 | `telnet-client` | TELNET client |
 | 100 | `telnet-exec` | TELNET client executing one or several commands |
