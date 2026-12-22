@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 140 |
-| 已登记未实现 | 65 |
+| 已实现 | 141 |
+| 已登记未实现 | 64 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **140 / 186（75.3%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **141 / 186（75.8%）** |
 
 ## 按族
 
@@ -26,7 +26,7 @@
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 12 | 0 | 0 |
 | scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 7 | 4 | 0 |
+| client-tcp-ftp | 11 | 8 | 3 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
@@ -174,6 +174,7 @@
 | 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
 | 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
 | 169 | `net-conf-simple` | Display simple network configuration easy to parse |
+| 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |
 | 186 | `sleep-ms` | Millisecond sleep |

@@ -6,6 +6,7 @@
 //! 结束回复。通道保持通用 comptime 接口，测试注入假 TCP 客户端。
 
 const std = @import("std");
+const hash = @import("../dat/hash.zig");
 const ip = @import("ip.zig");
 const sock = @import("sock.zig");
 
@@ -337,6 +338,45 @@ pub fn Session(comptime Transport: type) type {
             var reply = try self.readReply();
             defer reply.deinit(self.allocator);
             if (reply.code != 250) return error.Protocol;
+        }
+
+        /// 通过 RETR 下载远端文件并返回 MD5 摘要。
+        ///
+        /// 数据直接流式送入哈希上下文，不创建本地临时文件。
+        pub fn getFileMd5(
+            self: *@This(),
+            data_backend: anytype,
+            local_ip: ?IpAddress,
+            remote_file: []const u8,
+        ) Error!hash.Digest {
+            if (self.config.passive) {
+                const endpoint = try self.enterPassive();
+                const data = try data_backend.connectPassive(endpoint);
+                defer data.close();
+                try self.startRetr(remote_file);
+                const digest = try receiveFileMd5(
+                    data,
+                    self.config.timeout_ms,
+                );
+                data.close();
+                try self.finishData();
+                return digest;
+            }
+
+            const active_ip = local_ip orelse return error.InvalidParameter;
+            var listener = try data_backend.openActive(active_ip);
+            defer listener.close();
+            try self.enterActive(active_ip, listener.localPort());
+            try self.startRetr(remote_file);
+            const data = try listener.accept();
+            defer data.close();
+            const digest = try receiveFileMd5(
+                data,
+                self.config.timeout_ms,
+            );
+            data.close();
+            try self.finishData();
+            return digest;
         }
 
         /// 递归上传本地目录到远端目录。
@@ -1025,6 +1065,29 @@ pub fn receiveFileData(
     }
 }
 
+/// 从 FTP 数据通道流式读取原始字节并计算 MD5。
+pub fn receiveFileMd5(
+    reader: anytype,
+    timeout_ms: u32,
+) Error!hash.Digest {
+    var hasher = hash.Hasher.init(.md5);
+    var buffer: [8192]u8 = undefined;
+    while (true) {
+        const result = reader.read(
+            &buffer,
+            if (timeout_ms == 0) null else timeout_ms,
+        ) catch |read_error| return mapSocketError(read_error);
+        switch (result) {
+            .data => |bytes| {
+                if (bytes.len == 0) return error.Channel;
+                hasher.update(bytes);
+            },
+            .ended => return hasher.final(),
+            .timeout => return error.Timeout,
+        }
+    }
+}
+
 /// 将本地文件原始字节顺序写入 FTP 数据通道。
 pub fn sendFileData(
     io: std.Io,
@@ -1460,6 +1523,60 @@ test "ftp_get_writes_local_file" {
         "RETR /pub/download.bin\r\n",
         control.sent.items[4],
     );
+}
+
+test "ftp_get_md5_passive" {
+    const allocator = std.testing.allocator;
+    const control_events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "227 Entering Passive Mode (192,0,2,10,195,80).\r\n" ++
+        "150 Opening binary data\r\n" ++
+        "226 Transfer complete\r\n" ++
+        "221 Goodbye\r\n" }};
+    const data_events = [_]sock.FakeTcpEvent{.{ .data = "abc" }};
+    var control = sock.FakeTcpClient.init(allocator, &control_events);
+    defer control.deinit();
+    var data = sock.FakeTcpClient.init(allocator, &data_events);
+    defer data.deinit();
+    const data_clients = [_]*sock.FakeTcpClient{&data};
+    var backend = TestPassiveBackend{ .clients = &data_clients };
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &control,
+        .{
+            .destination_ip = try IpAddress.parse("192.0.2.10"),
+            .passive = true,
+        },
+    );
+    defer session.deinit();
+
+    try session.begin();
+    try session.login();
+    try session.binary();
+    const digest = try session.getFileMd5(
+        &backend,
+        null,
+        "/pub/abc.txt",
+    );
+    session.quit();
+
+    const expected = [_]u8{
+        0x90, 0x01, 0x50, 0x98, 0x3c, 0xd2, 0x4f, 0xb0,
+        0xd6, 0x96, 0x3f, 0x7d, 0x28, 0xe1, 0x7f, 0x72,
+    };
+    try std.testing.expectEqualSlices(u8, &expected, digest.slice());
+    try std.testing.expectEqual(@as(usize, 1), backend.index);
+    try std.testing.expectEqual(@as(usize, 6), control.sent.items.len);
+    try std.testing.expectEqualStrings("TYPE I\r\n", control.sent.items[2]);
+    try std.testing.expectEqualStrings("PASV\r\n", control.sent.items[3]);
+    try std.testing.expectEqualStrings(
+        "RETR /pub/abc.txt\r\n",
+        control.sent.items[4],
+    );
+    try std.testing.expectEqualStrings("QUIT\r\n", control.sent.items[5]);
 }
 
 test "ftp_retr_not_found" {
