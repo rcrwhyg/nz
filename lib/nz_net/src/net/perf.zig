@@ -117,6 +117,14 @@ pub const ClientConfig = struct {
     duration_ms: u32 = 5000,
 };
 
+/// 性能客户端传输语义；仅影响结束提示和 UDP 汇总。
+pub const ClientMode = enum {
+    /// TCP 客户端。
+    tcp,
+    /// UDP 客户端。
+    udp,
+};
+
 const hello_size: usize = 20;
 const data_header_size: usize = 24;
 const bye_size: usize = 12;
@@ -493,6 +501,64 @@ pub fn runTcpClientWithClock(
     config: ClientConfig,
     clock: TimeSource,
 ) ClientError!void {
+    return runClientWithClock(
+        allocator,
+        io,
+        transport,
+        output,
+        config,
+        clock,
+        .tcp,
+    );
+}
+
+/// 运行 UDP 性能客户端，向 `output` 写周期统计和结束提示。
+pub fn runUdpClient(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    output: *std.Io.Writer,
+    config: ClientConfig,
+) ClientError!void {
+    return runUdpClientWithClock(
+        allocator,
+        io,
+        transport,
+        output,
+        config,
+        TimeSource.real(),
+    );
+}
+
+/// 使用注入时钟运行 UDP 性能客户端（测试/回放）。
+pub fn runUdpClientWithClock(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    output: *std.Io.Writer,
+    config: ClientConfig,
+    clock: TimeSource,
+) ClientError!void {
+    return runClientWithClock(
+        allocator,
+        io,
+        transport,
+        output,
+        config,
+        clock,
+        .udp,
+    );
+}
+
+fn runClientWithClock(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    transport: anytype,
+    output: *std.Io.Writer,
+    config: ClientConfig,
+    clock: TimeSource,
+    mode: ClientMode,
+) ClientError!void {
     const start_ns = clock.nowNs(io);
     var display_deadline = start_ns + std.time.ns_per_s;
     const extra_ms: i96 = @as(i96, config.duration_ms) + 1000;
@@ -590,19 +656,56 @@ pub fn runTcpClientWithClock(
         }
     }
 
+    try writeClientSummary(
+        output,
+        num_data_recv,
+        num_data_sent,
+        mode,
+    );
+    output.flush() catch return error.Output;
+}
+
+fn writeClientSummary(
+    output: *std.Io.Writer,
+    num_data_recv: u32,
+    num_data_sent: ?u32,
+    mode: ClientMode,
+) error{Output}!void {
     if (num_data_recv == 0) {
         output.writeAll(
             "No packet was received (did you setup the server side ?).\n",
         ) catch return error.Output;
-    } else if (num_data_sent == null) {
+        return;
+    }
+    if (num_data_sent == null) {
         output.writeAll(
             "No packet received during last second: ",
         ) catch return error.Output;
+        switch (mode) {
+            .tcp => output.writeAll(
+                "connection was perhaps lost.\n",
+            ) catch return error.Output,
+            .udp => output.writeAll(
+                "the BYE packet was perhaps lost.\n",
+            ) catch return error.Output,
+        }
+    }
+    if (mode != .udp) return;
+
+    output.writeAll(
+        "Packets sent by server: ",
+    ) catch return error.Output;
+    if (num_data_sent) |sent| {
+        output.print("{d}\n", .{sent}) catch return error.Output;
+    } else {
         output.writeAll(
-            "connection was perhaps lost.\n",
+            "unknown (no BYE packet)\n",
         ) catch return error.Output;
     }
-    output.flush() catch return error.Output;
+    output.print(
+        "Packets recv by client: {d}\n",
+        .{num_data_recv},
+    ) catch return error.Output;
 }
 
 fn diffUsec(send: Timestamp, recv: Timestamp) i64 {
