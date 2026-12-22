@@ -55,6 +55,8 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
   复用 `ftp.Session.getFile`（工具 136）。
 - `http.Client.executeHash` 通过 `std.Io.Writer.Hashing` 将响应 body
   流式送入 MD5 等摘要算法，不落临时文件（工具 175）。
+- HTTP 大小查询复用 `HEAD`，仅返回 `200` 的 Content-Length，不读取
+  正文；CLI 公共入口为 `loadSizeReal` / `loadSizeInjected`（工具 182）。
 - body 按 Content-Length 精确读取，缺省读至 EOF；`TcpLineReader.read`
   先排空行解析预读缓冲，避免 headers 与 body 交界丢字节。
 ## 非目标
@@ -74,13 +76,13 @@ HTTP/1.x 明文客户端与服务端（**不含 TLS**；HTTPS 进 `spec/modern/`
 - [x] `http_put_streams_file_body`
 - [x] `url_download_parse_target`
 - [x] `http_download_hash_streams_body`
-- [ ] `url_download_size_prints_uint32`
+- [x] `url_download_size_prints_uint32`（工具层 `t182_prints_size_line`）
 - [x] `http_server_rootdir_default_dot`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：URL 下载 MD5/size 上层工具尚未实现；真 TCP 80
-在 CI 不测，HTTPS 属 modern。
+库代码目标 ≥ 95%。缺口：spider 配置执行/递归抓取工具尚未实现；真 TCP
+80 在 CI 不测，HTTPS 属 modern。
 
 ## 依赖
 

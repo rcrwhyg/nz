@@ -876,3 +876,27 @@ test "http_download_hash_streams_body" {
         fake.sent.items[0],
     );
 }
+
+test "http_head_size_reads_content_length" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{ .data = "HTTP/1.0 200 OK\r\nContent-Length: 4321\r\n\r\n" }};
+    var fake = sock.FakeTcpClient.init(allocator, &events);
+    defer fake.deinit();
+    var client = Client.init(allocator, std.testing.io, .{});
+    var request = try client.prepareRequest(
+        .head,
+        "http://example.test/file",
+    );
+    defer request.deinit(allocator);
+
+    var response = try client.execute(&fake, &request, null, null);
+    defer response.deinit(allocator);
+    try std.testing.expectEqual(@as(u16, 200), response.status_code);
+    try std.testing.expectEqual(@as(?u32, 4321), response.content_length);
+    try std.testing.expectEqualStrings(
+        "HEAD /file HTTP/1.0\r\n" ++
+            "Host: example.test\r\n" ++
+            "\r\n",
+        fake.sent.items[0],
+    );
+}

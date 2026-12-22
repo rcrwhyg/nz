@@ -265,6 +265,61 @@ pub fn executeHashInjected(
     ) catch |request_error| failHttp(request_error, failure);
 }
 
+/// 对真实 HTTP 服务执行 HEAD 并返回 200 响应的 Content-Length。
+pub fn loadSizeReal(
+    ctx: *RunCtx,
+    options: Options,
+    failure: ?*Fail,
+) Error!?u32 {
+    var client = buildClient(ctx, options);
+    var request = prepareRequest(
+        ctx,
+        &client,
+        options,
+        .head,
+        null,
+        null,
+        failure,
+    ) catch |prepare_error| return prepare_error;
+    defer request.deinit(ctx.allocator);
+    var transport = try openRealTransport(ctx, &request, failure);
+    defer transport.close();
+    return executeSizeWithTransport(
+        &client,
+        &request,
+        &transport,
+        failure,
+    );
+}
+
+/// 对注入 HTTP 通道执行 HEAD 并返回 200 响应的 Content-Length。
+pub fn loadSizeInjected(
+    ctx: *RunCtx,
+    options: Options,
+    transport: anytype,
+    resolver: anytype,
+    failure: ?*Fail,
+) Error!?u32 {
+    var client = buildClient(ctx, options);
+    var request = try prepareRequest(
+        ctx,
+        &client,
+        options,
+        .head,
+        null,
+        null,
+        failure,
+    );
+    defer request.deinit(ctx.allocator);
+    _ = try resolveConnectIp(&request, resolver, failure);
+    return executeSizeWithTransport(
+        &client,
+        &request,
+        transport,
+        failure,
+    );
+}
+
 /// 注入 TCP 通道并流式发送本地文件作为请求体。
 pub fn executeFileInjected(
     ctx: *RunCtx,
@@ -387,6 +442,23 @@ fn openRealTransport(
             return error.Channel;
         },
     };
+}
+
+fn executeSizeWithTransport(
+    client: *http.Client,
+    request: *const http.PreparedRequest,
+    transport: anytype,
+    failure: ?*Fail,
+) Error!?u32 {
+    var response = client.execute(
+        transport,
+        request,
+        null,
+        null,
+    ) catch |request_error| return failHttp(request_error, failure);
+    defer response.deinit(client.allocator);
+    if (response.status_code != 200) return null;
+    return response.content_length;
 }
 
 fn resolveConnectIp(

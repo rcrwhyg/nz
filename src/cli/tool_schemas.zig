@@ -2379,6 +2379,22 @@ pub fn tool181Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool181_specs, null) catch unreachable;
 }
 
+/// 工具 182 参数表（对照 `000182.c` / `spec/netwox/http/182.md`）。
+const tool182_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "url/uri"),
+    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
+    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
+    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
+    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
+    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP"),
+    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+};
+
+pub fn tool182Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool182_specs, null) catch unreachable;
+}
+
 /// 工具 188 参数表（对照 `000188.c` / `spec/netwox/syslog/188.md`）。
 const tool188_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
@@ -2743,6 +2759,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         187 => tool187Schema(),
         180 => tool180Schema(),
         181 => tool181Schema(),
+        182 => tool182Schema(),
         188 => tool188Schema(),
         196 => tool196Schema(),
         197 => tool197Schema(),
@@ -3459,6 +3476,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Act as an SNTP server using the local clock.",
             .example = "nz 181 --src-port 123",
             .usage = "nz 181|-|sntp-server [-P port] [advanced]",
+        },
+        182 => .{
+            .help = "Obtain the size of an HTTP or FTP file without downloading it.",
+            .example = "nz 182 --uri http://192.0.2.1/big.bin",
+            .usage = "nz 182|-|web-size -u uri [-p ip] [-P port] [-l login] [-L password] [-U useragent] [-f|+f] [-T ms]",
         },
         188 => .{
             .help = "Receive SYSLOG messages, optionally displaying and logging them.",

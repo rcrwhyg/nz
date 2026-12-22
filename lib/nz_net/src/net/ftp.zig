@@ -384,6 +384,20 @@ pub fn Session(comptime Transport: type) type {
             return written;
         }
 
+        /// 通过 SIZE 查询远端文件大小。
+        pub fn fileSize(
+            self: *@This(),
+            remote_file: []const u8,
+        ) Error!u32 {
+            try self.sendCommand("SIZE", remote_file);
+            var reply = try self.readReply();
+            defer reply.deinit(self.allocator);
+            if (reply.code == 550) return error.NotFound;
+            if (reply.code != 213) return error.Protocol;
+            const text = std.mem.trim(u8, reply.message, " \t");
+            return std.fmt.parseInt(u32, text, 10) catch error.Protocol;
+        }
+
         /// 通过 RETR 下载远端文件并返回 MD5 摘要。
         ///
         /// 数据直接流式送入哈希上下文，不创建本地临时文件。
@@ -1621,6 +1635,34 @@ test "ftp_get_md5_passive" {
         control.sent.items[4],
     );
     try std.testing.expectEqualStrings("QUIT\r\n", control.sent.items[5]);
+}
+
+test "ftp_size_reply_u32" {
+    const allocator = std.testing.allocator;
+    const events = [_]sock.FakeTcpEvent{.{ .data = "220 Ready\r\n" ++
+        "331 Password required\r\n" ++
+        "230 Logged in\r\n" ++
+        "200 Type set to I\r\n" ++
+        "213 4321\r\n" ++
+        "221 Goodbye\r\n" }};
+    var control = sock.FakeTcpClient.init(allocator, &events);
+    defer control.deinit();
+    var session = Session(*sock.FakeTcpClient).init(
+        allocator,
+        std.testing.io,
+        &control,
+        .{ .destination_ip = try IpAddress.parse("192.0.2.10") },
+    );
+    defer session.deinit();
+    try session.begin();
+    try session.login();
+    try session.binary();
+    try std.testing.expectEqual(@as(u32, 4321), try session.fileSize("/pub/file"));
+    session.quit();
+    try std.testing.expectEqualStrings(
+        "SIZE /pub/file\r\n",
+        control.sent.items[3],
+    );
 }
 
 test "ftp_retr_not_found" {

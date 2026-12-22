@@ -494,11 +494,15 @@
     `Session.getFileMd5`，不一致打印实际/期望值并以 `BADVALUE` 失败；
     完成 HTTP/FTP 匹配与 HTTP 不匹配回放验收；capability ledger 更新为
     156/186。
+141. **工具 182 落地**：新增 `ftp.Session.fileSize` 与 HTTP 公共
+    `loadSizeReal`/`loadSizeInjected`；新增 `web-size` CLI，HTTP 复用
+    HEAD Content-Length（不消费正文），FTP 复用 SIZE；完成 HTTP/FTP
+    大小回放验收；capability ledger 更新为 157/186。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现用户工具**。规则是一次一工具或一次一块库能力，不能整族抢跑。
-- 已实现工具：0–72、97、104–105、110–125、127–129、133–137、140–147、148–149、150–151、165–169、174–176、180–181、186–188、190–209、211–215、216–217、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
+- 已实现工具：0–72、97、104–105、110–125、127–129、133–137、140–147、148–149、150–151、165–169、174–176、180–182、186–188、190–209、211–215、216–217、219–222；以 `IMPLEMENTED_TOOL_IDS` 为唯一进度源。工具 218 的对齐契约由 no-CLI-entry 测试承载。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec，再实现/接库层，更新验收勾选和 capability ledger。
 - 后置审计/洪水/暴力工具仍未单独批准；GUI 闸未开，native 选型待拍板。

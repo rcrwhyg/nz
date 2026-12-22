@@ -12,10 +12,10 @@
 | 状态 | 数量 |
 |---|---:|
 | 登记全集（含工具 0） | 205 |
-| 已实现 | 156 |
-| 已登记未实现 | 49 |
+| 已实现 | 157 |
+| 已登记未实现 | 48 |
 | deferred（缓议） | 19 |
-| **能力覆盖（已实现 / 全集不含 deferred）** | **156 / 186（83.9%）** |
+| **能力覆盖（已实现 / 全集不含 deferred）** | **157 / 186（84.4%）** |
 
 ## 按族
 
@@ -26,7 +26,7 @@
 | notnet-file | 12 | 12 | 0 | 0 |
 | client-tcp-smb | 12 | 12 | 0 | 0 |
 | scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 10 | 1 | 0 |
+| client-tcp-ftp | 11 | 11 | 0 | 0 |
 | spoof-eth | 10 | 10 | 0 | 0 |
 | ping | 10 | 10 | 0 | 0 |
 | traceroute | 10 | 10 | 0 | 0 |
@@ -192,6 +192,7 @@
 | 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
 | 180 | `sntp-client` | SNTP client obtaining time |
 | 181 | `sntp-server` | SNTP server |
+| 182 | `web-size` | Obtain size of a web file (http://... or ftp://...) |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
 | 188 | `syslog-server` | SYSLOG server |
