@@ -16,6 +16,7 @@ pub const spoof = @import("net/spoof.zig");
 pub const sock = @import("net/sock.zig");
 pub const dhcp = @import("net/dhcp.zig");
 pub const snmp = @import("net/snmp.zig");
+pub const telnet = @import("net/telnet.zig");
 pub const ftp = @import("net/ftp.zig");
 pub const ftp_server = @import("net/ftp_server.zig");
 pub const tftp = @import("net/tftp.zig");
@@ -40,6 +41,7 @@ comptime {
     _ = @import("net/sock.zig");
     _ = @import("net/dhcp.zig");
     _ = @import("net/snmp.zig");
+    _ = @import("net/telnet.zig");
     _ = @import("net/ftp.zig");
     _ = @import("net/ftp_server.zig");
     _ = @import("net/tftp.zig");

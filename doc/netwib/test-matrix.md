@@ -34,6 +34,7 @@
 | `net_conf*.c`（conf/confarp/confdev/confip/confrout） | `net/conf.zig`：`conf_*`（5 条）+ `net/system_inventory.zig` | ⚠️ | 假四表覆盖语义；真读取仅平台分支，macOS 路由为派生（缺口已记） |
 | `net_sniff.c` / `net_spoof.c` / `net_sock.c` | `net/sniff.zig`（Fake + Linux AF_PACKET + macOS BPF）、`net/bpf_filter.zig`（子集编译器 + 解释器）、`net/spoof.zig` | ⚠️ | 官方用例全部需管理员（`netwibtest_testadm`）且为 5 秒实时抓包：语义部分已移植（含官方过滤器 `ip or not ip`）；真通道需 root（/dev/bpf* 600），本机 sudo 手测 |
 | `net_debug.c` / `net_priv.c` | — | ⏳ | 展示由工具 1/2/0 承担；priv 不复制 |
+| `telnet`（netwox `modules/telnet`，netwibtest 无独立用例） | `net/telnet.zig`：`telnet_encode_escapes_iac_and_normalizes_eol`、`telnet_decode_handles_negotiation_and_data`、`telnet_line_mode_negotiation` | ⚠️ | IAC 转义/反转义、CR-LF 规范化与 ECHO/SGA 字符/行模式协商；SB/SE、LINEMODE 与服务端待续 |
 | `snmp`（netwox `modules/snmp`，netwibtest 无独立用例） | `net/snmp.zig`：`snmp_v1_community_public_default`、`snmp_get_prints_synth_value`、`snmp_set_prints_set_value`、`snmp_walk_getnext_until_dataend`、`snmp_walk_v1_ends_on_errorstatus`、`snmp_trap_v1_no_reply`、`snmp_trap2_three_varbinds`、`snmp_inform_waits_response`、`snmp_bad_response_is_protocol_error`、`snmp_display_off_by_default`、`snmp_v3_usm_not_implemented` | ⚠️ | v1/v2c GET/GETNEXT/SET、v1 Trap、v2 Trap2/Inform 编解码与会话；v3 USM 与完整 array 展示待续 |
 
 ## pkt

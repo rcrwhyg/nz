@@ -677,6 +677,10 @@ pub const snmp_set = @import("snmp_set.zig");
 pub const runSnmpSet = snmp_set.runSnmpSet;
 pub const runSnmpSetWith = snmp_set.runSnmpSetWith;
 pub const SnmpSetError = snmp_set.SnmpSetError;
+pub const telnet_client = @import("telnet_client.zig");
+pub const runTelnetClient = telnet_client.runTelnetClient;
+pub const runTelnetClientWith = telnet_client.runTelnetClientWith;
+pub const TelnetClientError = telnet_client.TelnetClientError;
 pub const sntp_server = @import("sntp_server.zig");
 pub const runSntpServer = sntp_server.runSntpServer;
 pub const runSntpServerWith = sntp_server.runSntpServerWith;
@@ -864,4 +868,5 @@ test {
     _ = @import("snmp_trap2.zig");
     _ = @import("snmp_inform.zig");
     _ = @import("snmp_set.zig");
+    _ = @import("telnet_client.zig");
 }
