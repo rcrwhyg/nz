@@ -2834,6 +2834,24 @@ pub fn tool183Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool183_specs, null) catch unreachable;
 }
 
+/// 工具 184 参数表（对照 `000184.c` / `spec/netwox/transport/184.md`）。
+const tool184_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredU32('P', "src-port", "source port number"),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
+    adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
+    ArgSpec.requiredString('x', "server-ip", "backend IP address"),
+    ArgSpec.requiredU32('X', "server-port", "backend port number"),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+};
+
+pub fn tool184Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool184_specs, null) catch unreachable;
+}
+
 /// 工具 169 参数表（无参数；对照 `000169.c` / `spec/netwox/info/169.md`）。
 const tool169_specs = [_]ArgSpec{};
 
@@ -3628,6 +3646,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         181 => tool181Schema(),
         182 => tool182Schema(),
         183 => tool183Schema(),
+        184 => tool184Schema(),
         188 => tool188Schema(),
         189 => tool189Schema(),
         196 => tool196Schema(),
@@ -4566,6 +4585,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Relay one TCP client to a configured backend server.",
             .example = "nz 183 --src-port 8080 --server-ip 192.0.2.2 --server-port 80",
             .usage = "nz 183|-|tcp-relay [-d device] [-E eth] [-I ip] -P port [-o mixed] [-O mixed] [-t iptype] -x ip -X port [-c ips]",
+        },
+        184 => .{
+            .help = "Relay one fixed UDP client to a configured backend server.",
+            .example = "nz 184 --src-port 5353 --server-ip 192.0.2.2 --server-port 53",
+            .usage = "nz 184|-|udp-relay [-d device] [-E eth] [-I ip] -P port [-o mixed] [-O mixed] [-t iptype] -x ip -X port [-c ips]",
         },
         188 => .{
             .help = "Receive SYSLOG messages, optionally displaying and logging them.",

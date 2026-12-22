@@ -14,10 +14,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已实现 | 201 |
-| 已登记未实现 | 4 |
+| 已实现 | 202 |
+| 已登记未实现 | 3 |
 | deferred（缓议，未登记） | 19 |
-| **能力覆盖（已实现 / 已登记）** | **201 / 205（98.0%）** |
+| **能力覆盖（已实现 / 已登记）** | **202 / 205（98.5%）** |
 
 ## 按族
 
@@ -42,7 +42,7 @@
 | server-tcp-generic | 5 | 4 | 1 | 0 |
 | remadm | 5 | 4 | 1 | 0 |
 | client-tcp-nntp | 5 | 5 | 0 | 0 |
-| server-udp-generic | 4 | 3 | 1 | 0 |
+| server-udp-generic | 4 | 4 | 0 | 0 |
 | client-tcp-irc | 4 | 4 | 0 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
 | netaudit-tcp | 4 | 0 | 0 | 4 |
@@ -242,6 +242,7 @@
 | 181 | `sntp-server` | SNTP server |
 | 182 | `web-size` | Obtain size of a web file (http://... or ftp://...) |
 | 183 | `tcp-relay` | TCP relay |
+| 184 | `udp-relay` | UDP relay |
 | 186 | `sleep-ms` | Millisecond sleep |
 | 187 | `datetime` | Display date and time |
 | 188 | `syslog-server` | SYSLOG server |
