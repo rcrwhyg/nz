@@ -2,9 +2,9 @@
 
 - 模块：net / snmp + asn1
 - 对照：`modules/snmp/`、`modules/asn1/`；工具 159–164
-- 状态：partial（v1/v2c/v3 USM/MD5 的 GET/GETNEXT/SET、v1 Trap、v2 Trap2
-  与 Inform 的 BER 编解码、类型化值、请求/发送封装、Walk 终止、engine
-  探测与可注入 UDP 会话已实现；完整 array 展示待续）
+- 状态：implemented（v1/v2c/v3 USM/MD5 的 GET/GETNEXT/SET、v1 Trap、v2
+  Trap2 与 Inform 的 BER 编解码、类型化值、请求/发送封装、Walk 终止、
+  engine 探测、可注入 UDP 会话与完整 netwox array 展示均已实现）
 
 ## 能力
 
@@ -27,6 +27,8 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
 `encodeResponseVarbinds`/`encodeTrap`/`encodeTrap2`/`encodeInformRequest`
 负责 v1/v2c/v3 报文与 PDU；v3 在缺少 engine ID 时先发 Reportable GET 探测
 并保存权威 engine/boots/time，USM 参数支持 MD5 认证与 12 字节 HMAC 截断。
+`formatMessage` 按 netwox array 框线输出版本、community / v3 全局头与 USM、
+context、全部 PDU/状态文字与 varbind synth 值，长字段按 63 列内容宽度折行。
 
 ## 非目标
 
@@ -45,10 +47,16 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
 - [x] `snmp_inform_waits_response`
 - [x] `snmp_set_prints_set_value`
 - [x] `snmp_display_off_by_default`
+- [x] `snmp_display_array_v1_response`
+- [x] `snmp_display_array_wraps_long_fields`
+- [x] `snmp_display_array_v1_trap`
+- [x] `snmp_display_array_v3_usm`
+- [x] `snmp_display_array_getbulk_fields`
+- [x] `snmp_display_array_label_tables`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测；完整 array 展示仍待续。
+库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测。
 
 ## 落地记录
 
@@ -75,6 +83,12 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
   boots/time 缓存、认证响应校验和篡改拒绝。`snmp_v3_usm_md5_vector` 覆盖
   Ku/Kul/HMAC 向量，`snmp_v3_engine_discovery_roundtrip` 覆盖探测与正式请求，
   `snmp_v3_rejects_bad_md5_digest` 覆盖坏摘要。
+- 完整 array 展示：`formatMessage` 以 64 列 array 框线输出 SNMPv1/v2c/v3
+  报文，覆盖 v3 flags/securitymodel/USM/context、普通 PDU 的
+  requestid/errorstatus/errorindex、GetBulk 的 nonrepeaters/maxrepetitions、
+  v1 Trap 的 enterprise/agent/traptype/specifictrap/timestamp，以及 varbind
+  OID + synth 值；全部 error-status、trap-type、SNMPv3 flags 与 security-model
+  文字映射，以及长 community/长标题字段的数据折行均有自动化验收。
 
 ## 依赖
 

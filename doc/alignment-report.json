@@ -23,7 +23,7 @@
     "not_implemented_returns": 255,
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
-    "library_partial": 6,
+    "library_partial": 5,
     "library_unchecked": 0
   },
   "tools": [
@@ -29927,14 +29927,6 @@
       "path": "spec/netwib/proto-smb.md",
       "status": "partial",
       "checked": 16,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "proto-snmp",
-      "path": "spec/netwib/proto-snmp.md",
-      "status": "partial",
-      "checked": 9,
       "unchecked": 0,
       "unchecked_items": []
     },

@@ -906,6 +906,12 @@
      经典 IPv4 总长/首部差、括号整体、混合 EtherType OR、除零与越界移位
      验收；`net-sniff` 从 partial 转为 implemented，partial 库 spec 由
      7 降为 6。
+225. **SNMP 完整 array 展示**：`net/snmp.zig` 的 `formatMessage` 改为 64 列
+     netwox array 框线，覆盖 v1/v2c/v3 版本、community / v3 全局头与 USM、
+     context、普通 PDU 与 GetBulk 字段、v1 Trap、varbind OID + synth 值、
+     全部 error-status / trap-type / SNMPv3 flags / security-model 文字与长
+     字段折行。新增 6 组 array 展示验收；`proto-snmp` 从 partial 转为
+     implemented，partial 库 spec 由 6 降为 5。
 
 ## 当前闸与状态
 

@@ -1291,77 +1291,115 @@ pub fn formatMessage(
 ) Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
+    try appendArrayTitle(allocator, &out, "SNMP");
+    try appendArrayBoxPrint(
+        allocator,
+        &out,
+        " version: {d} ({s})",
+        .{
+            @backingInt(message.version),
+            versionText(message.version),
+        },
+    );
     if (message.version == .v3) {
-        out.print(
+        try appendArrayBoxPrint(
             allocator,
-            "SNMP version: 3 (SNMPv3)\n id: {d}\n maxsize: {d}\n" ++
-                " flags: {d}\n securitymodel: {d}\n",
+            &out,
+            " id: {d}",
+            .{message.message_id},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            &out,
+            " maxsize: {d}",
+            .{message.max_size},
+        );
+        var flags_line: std.ArrayList(u8) = .empty;
+        defer flags_line.deinit(allocator);
+        flags_line.appendSlice(allocator, " flags: ") catch
+            return error.OutOfMemory;
+        appendBinaryByte(allocator, &flags_line, message.flags) catch
+            return error.OutOfMemory;
+        flags_line.appendSlice(allocator, " (") catch
+            return error.OutOfMemory;
+        flags_line.appendSlice(
+            allocator,
+            snmp3FlagsText(message.flags),
+        ) catch return error.OutOfMemory;
+        flags_line.append(allocator, ')') catch
+            return error.OutOfMemory;
+        try appendArrayBoxLine(allocator, &out, flags_line.items);
+        try appendArrayBoxPrint(
+            allocator,
+            &out,
+            " securitymodel: {d} ({s})",
             .{
-                message.message_id,
-                message.max_size,
-                message.flags,
                 message.security_model,
+                securityModelText(message.security_model),
             },
-        ) catch return error.OutOfMemory;
+        );
         if (message.usm) |usm| {
-            const engine_id = encode.encodeBytes(
+            try appendArrayBoxPrint(
                 allocator,
+                &out,
+                " securityparameters:",
+                .{},
+            );
+            try appendEncodedArrayData(
+                allocator,
+                &out,
+                "  authoritativeengineid",
+                .hexa0,
                 usm.authoritative_engine_id,
-                .hexa,
-            ) catch return error.OutOfMemory;
-            defer allocator.free(engine_id);
-            const username = encode.encodeBytes(
+            );
+            try appendArrayBoxPrint(
                 allocator,
-                usm.username,
+                &out,
+                "  authoritativeengineboots: {d}",
+                .{usm.authoritative_engine_boots},
+            );
+            try appendArrayBoxPrint(
+                allocator,
+                &out,
+                "  authoritativeenginetime: {d}",
+                .{usm.authoritative_engine_time},
+            );
+            try appendEncodedArrayData(
+                allocator,
+                &out,
+                "  username",
                 .mixed,
-            ) catch return error.OutOfMemory;
-            defer allocator.free(username);
-            const auth_params = encode.encodeBytes(
+                usm.username,
+            );
+            try appendEncodedArrayData(
                 allocator,
+                &out,
+                "  authenticationparameters",
+                .hexa0,
                 usm.authentication_parameters,
-                .hexa,
-            ) catch return error.OutOfMemory;
-            defer allocator.free(auth_params);
-            const privacy_params = encode.encodeBytes(
+            );
+            try appendEncodedArrayData(
                 allocator,
+                &out,
+                "  privacyparameters",
+                .hexa0,
                 usm.privacy_parameters,
-                .hexa,
-            ) catch return error.OutOfMemory;
-            defer allocator.free(privacy_params);
-            out.print(
-                allocator,
-                " securityparameters:\n  authoritativeengineid: {s}\n" ++
-                    "  authoritativeengineboots: {d}\n" ++
-                    "  authoritativeenginetime: {d}\n  username: {s}\n" ++
-                    "  authenticationparameters: {s}\n" ++
-                    "  privacyparameters: {s}\n",
-                .{
-                    engine_id,
-                    usm.authoritative_engine_boots,
-                    usm.authoritative_engine_time,
-                    username,
-                    auth_params,
-                    privacy_params,
-                },
-            ) catch return error.OutOfMemory;
+            );
         }
-        const context_engine_id = encode.encodeBytes(
+        try appendEncodedArrayData(
             allocator,
+            &out,
+            " contextengineid",
+            .hexa0,
             message.context_engine_id,
-            .hexa,
-        ) catch return error.OutOfMemory;
-        defer allocator.free(context_engine_id);
-        const context_name = encode.encodeBytes(
+        );
+        try appendEncodedArrayData(
             allocator,
-            message.context_name,
+            &out,
+            " contextname",
             .mixed,
-        ) catch return error.OutOfMemory;
-        defer allocator.free(context_name);
-        out.print(
-            allocator,
-            " contextengineid: {s}\n contextname: {s}\n",
-            .{ context_engine_id, context_name },
-        ) catch return error.OutOfMemory;
+            message.context_name,
+        );
     } else {
         const community = encode.encodeBytes(
             allocator,
@@ -1369,49 +1407,134 @@ pub fn formatMessage(
             .mixed,
         ) catch return error.OutOfMemory;
         defer allocator.free(community);
-        out.print(
+        try appendArrayData(
             allocator,
-            "SNMP version: {d} ({s})\n community: {s}\n",
-            .{
-                @backingInt(message.version),
-                versionText(message.version),
-                community,
-            },
-        ) catch return error.OutOfMemory;
+            &out,
+            " community",
+            community,
+            ' ',
+        );
     }
+    try appendPduArray(allocator, &out, message);
+    try appendArrayTail(allocator, &out);
+    return out.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+const ArrayEncoding = enum {
+    hexa0,
+    mixed,
+};
+
+fn appendEncodedArrayData(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    title: []const u8,
+    encoding: ArrayEncoding,
+    data: []const u8,
+) Error!void {
+    const text = switch (encoding) {
+        .hexa0 => try encodeHexa0(allocator, data),
+        .mixed => encode.encodeBytes(allocator, data, .mixed) catch
+            return error.OutOfMemory,
+    };
+    defer allocator.free(text);
+    try appendArrayData(allocator, out, title, text, ' ');
+}
+
+fn appendPduArray(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    message: *const DecodedMessage,
+) Error!void {
+    try appendArrayBoxPrint(
+        allocator,
+        out,
+        " {s}:",
+        .{pduDisplayText(message.pdu_type)},
+    );
     if (message.trap) |trap| {
         const enterprise = trap.enterprise.textAlloc(allocator) catch
             return error.OutOfMemory;
         defer allocator.free(enterprise);
-        out.print(
+        try appendArrayBoxPrint(
             allocator,
-            " pdu: {s}\n" ++
-                "  enterprise: {s}\n  agent: {d}.{d}.{d}.{d}\n" ++
-                "  traptype: {d}\n  specifictrap: {d}\n  timestamp: {d}\n",
+            out,
+            "  enterprise: {s}",
+            .{enterprise},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  agent: {d}.{d}.{d}.{d}",
             .{
-                message.pdu_type.text(),
-                enterprise,
                 trap.agent_address.octets[0],
                 trap.agent_address.octets[1],
                 trap.agent_address.octets[2],
                 trap.agent_address.octets[3],
-                trap.trap_type,
-                trap.specific_trap,
-                trap.timestamp,
             },
-        ) catch return error.OutOfMemory;
-    } else {
-        out.print(
+        );
+        try appendArrayBoxPrint(
             allocator,
-            " pdu: {s}\n" ++
-                "  requestid: {d}\n  errorstatus: {d}\n  errorindex: {d}\n",
+            out,
+            "  traptype: {d} ({s})",
             .{
-                message.pdu_type.text(),
-                message.request_id,
-                message.error_status,
-                message.error_index,
+                trap.trap_type,
+                trapTypeText(trap.trap_type),
             },
-        ) catch return error.OutOfMemory;
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  specifictrap: {d}",
+            .{trap.specific_trap},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  timestamp: {d}",
+            .{trap.timestamp},
+        );
+    } else if (message.pdu_type == .get_bulk_request) {
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  requestid: {d}",
+            .{message.request_id},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  nonrepeaters: {d}",
+            .{message.error_status},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  maxrepetitions: {d}",
+            .{message.error_index},
+        );
+    } else {
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  requestid: {d}",
+            .{message.request_id},
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  errorstatus: {d} ({s})",
+            .{
+                message.error_status,
+                errorStatusText(message.error_status),
+            },
+        );
+        try appendArrayBoxPrint(
+            allocator,
+            out,
+            "  errorindex: {d}",
+            .{message.error_index},
+        );
     }
     for (message.varbinds.items) |varbind| {
         const oid_text = varbind.oid.textAlloc(allocator) catch
@@ -1423,13 +1546,256 @@ pub fn formatMessage(
                 else => return error.InvalidParameter,
             };
         defer allocator.free(value_text);
-        out.print(
+        var title: std.ArrayList(u8) = .empty;
+        defer title.deinit(allocator);
+        title.print(allocator, "  {s}", .{oid_text}) catch
+            return error.OutOfMemory;
+        try appendArrayData(
             allocator,
-            "  varbind: {s} = {s}\n",
-            .{ oid_text, value_text },
+            out,
+            title.items,
+            value_text,
+            ' ',
+        );
+    }
+}
+
+fn appendArrayTitle(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    title: []const u8,
+) Error!void {
+    out.appendSlice(allocator, title) catch return error.OutOfMemory;
+    var width = title.len;
+    while (width < 64) : (width += 1) {
+        out.append(allocator, '_') catch return error.OutOfMemory;
+    }
+    out.appendSlice(allocator, ".\n") catch return error.OutOfMemory;
+}
+
+fn appendArrayTail(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+) Error!void {
+    out.append(allocator, '|') catch return error.OutOfMemory;
+    var index: usize = 0;
+    while (index < 63) : (index += 1) {
+        out.append(allocator, '_') catch return error.OutOfMemory;
+    }
+    out.appendSlice(allocator, "|\n") catch return error.OutOfMemory;
+}
+
+fn appendArrayBoxPrint(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    comptime fmt: []const u8,
+    args: anytype,
+) Error!void {
+    var line: std.ArrayList(u8) = .empty;
+    defer line.deinit(allocator);
+    line.print(allocator, fmt, args) catch return error.OutOfMemory;
+    return appendArrayBoxLine(allocator, out, line.items);
+}
+
+fn appendArrayBoxLine(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    detail: []const u8,
+) Error!void {
+    out.append(allocator, '|') catch return error.OutOfMemory;
+    out.appendSlice(allocator, detail) catch return error.OutOfMemory;
+    var width = detail.len;
+    while (width < 63) : (width += 1) {
+        out.append(allocator, ' ') catch return error.OutOfMemory;
+    }
+    out.appendSlice(allocator, "|\n") catch return error.OutOfMemory;
+}
+
+fn appendArrayData(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    title: []const u8,
+    data: []const u8,
+    fill: u8,
+) Error!void {
+    var left_size: usize = 1;
+    out.append(allocator, '|') catch return error.OutOfMemory;
+    out.appendSlice(allocator, title) catch return error.OutOfMemory;
+    out.append(allocator, ':') catch return error.OutOfMemory;
+    if (title.len < 40) {
+        left_size += title.len + 1;
+    } else {
+        if (title.len < 62) {
+            var padding = 62 - title.len;
+            while (padding != 0) : (padding -= 1) {
+                out.append(allocator, ' ') catch
+                    return error.OutOfMemory;
+            }
+        }
+        out.appendSlice(allocator, "|\n|") catch
+            return error.OutOfMemory;
+    }
+    const right_padding: usize = 1;
+    const center_size = 63 - right_padding - left_size;
+    if (data.len <= center_size) {
+        out.append(allocator, fill) catch return error.OutOfMemory;
+        out.appendSlice(allocator, data) catch return error.OutOfMemory;
+        var padding = right_padding + center_size - data.len;
+        while (padding != 0) : (padding -= 1) {
+            out.append(allocator, fill) catch
+                return error.OutOfMemory;
+        }
+        out.appendSlice(allocator, "|\n") catch
+            return error.OutOfMemory;
+        return;
+    }
+
+    out.append(allocator, ' ') catch return error.OutOfMemory;
+    var offset: usize = 0;
+    while (data.len - offset > center_size) {
+        if (offset != 0) {
+            out.append(allocator, '|') catch return error.OutOfMemory;
+            var prefix = left_size;
+            while (prefix != 0) : (prefix -= 1) {
+                out.append(allocator, ' ') catch
+                    return error.OutOfMemory;
+            }
+        }
+        out.appendSlice(
+            allocator,
+            data[offset .. offset + center_size],
         ) catch return error.OutOfMemory;
+        var padding = right_padding;
+        while (padding != 0) : (padding -= 1) {
+            out.append(allocator, ' ') catch return error.OutOfMemory;
+        }
+        out.appendSlice(allocator, "|\n") catch
+            return error.OutOfMemory;
+        offset += center_size;
+    }
+
+    out.append(allocator, '|') catch return error.OutOfMemory;
+    var prefix = left_size;
+    while (prefix != 0) : (prefix -= 1) {
+        out.append(allocator, fill) catch return error.OutOfMemory;
+    }
+    out.appendSlice(allocator, data[offset..]) catch
+        return error.OutOfMemory;
+    var padding = right_padding + center_size - (data.len - offset);
+    while (padding != 0) : (padding -= 1) {
+        out.append(allocator, fill) catch return error.OutOfMemory;
+    }
+    out.appendSlice(allocator, "|\n") catch return error.OutOfMemory;
+}
+
+fn encodeHexa0(
+    allocator: std.mem.Allocator,
+    data: []const u8,
+) Error![]u8 {
+    const hex = "0123456789abcdef";
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (data) |byte| {
+        out.append(allocator, hex[byte >> 4]) catch
+            return error.OutOfMemory;
+        out.append(allocator, hex[byte & 0x0F]) catch
+            return error.OutOfMemory;
     }
     return out.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+fn appendBinaryByte(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    value: u8,
+) Error!void {
+    var shift: u8 = 8;
+    while (shift != 0) {
+        shift -= 1;
+        out.append(
+            allocator,
+            if ((value >> @as(u3, @intCast(shift))) & 1 != 0)
+                '1'
+            else
+                '0',
+        ) catch return error.OutOfMemory;
+    }
+}
+
+fn snmp3FlagsText(flags: u8) []const u8 {
+    const labels = [_][]const u8{
+        "!reportable,!priv,!auth",
+        "!reportable,!priv,auth",
+        "!reportable,priv,!auth",
+        "!reportable,priv,auth",
+        "reportable,!priv,!auth",
+        "reportable,!priv,auth",
+        "reportable,priv,!auth",
+        "reportable,priv,auth",
+    };
+    return labels[flags & 0x07];
+}
+
+fn securityModelText(value: i64) []const u8 {
+    return switch (value) {
+        0 => "any",
+        1 => "1",
+        2 => "2c",
+        3 => "usm",
+        else => "unknown",
+    };
+}
+
+fn pduDisplayText(value: PduType) []const u8 {
+    return switch (value) {
+        .get_request => "GetRequest",
+        .get_next_request => "GetNextRequest",
+        .response => "Response",
+        .set_request => "SetRequest",
+        .trap => "Trap",
+        .get_bulk_request => "GetBulkRequest",
+        .inform_request => "InformRequest",
+        .trap2 => "Trap2",
+        .report => "Report",
+    };
+}
+
+fn errorStatusText(value: i64) []const u8 {
+    return switch (value) {
+        0 => "no error",
+        1 => "too big",
+        2 => "no such name",
+        3 => "bad value",
+        4 => "read only",
+        5 => "gen err",
+        6 => "no access",
+        7 => "wrong type",
+        8 => "wrong length",
+        9 => "wrong encoding",
+        10 => "wrong value",
+        11 => "no creation",
+        12 => "inconsistent value",
+        13 => "resource unavailable",
+        14 => "commit failed",
+        15 => "undo failed",
+        16 => "authorization error",
+        17 => "not writable",
+        18 => "inconsistent name",
+        else => "unknown",
+    };
+}
+
+fn trapTypeText(value: i64) []const u8 {
+    return switch (value) {
+        0 => "cold start",
+        1 => "warn start",
+        2 => "link down",
+        3 => "link up",
+        4 => "authentication failure",
+        5 => "egp neighbor loss",
+        6 => "enterprise specific",
+        else => "unknown",
+    };
 }
 
 /// 基于注入 UDP 通道的 SNMP GET 会话。
@@ -2476,6 +2842,306 @@ test "snmp_display_off_by_default" {
     try std.testing.expectEqual(@as(usize, 0), trace.written().len);
 }
 
+test "snmp_display_array_v1_response" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer oid.deinit();
+    const payload = try encodeResponse(
+        allocator,
+        .{ .version = .v1, .community = "public" },
+        123,
+        2,
+        1,
+        oid,
+        .{ .tag = 0x04, .data = "router" },
+    );
+    defer allocator.free(payload);
+    var message = try decodeMessage(allocator, payload);
+    defer message.deinit();
+    const text = try formatMessage(allocator, &message);
+    defer allocator.free(text);
+
+    try expectArrayBoxShape(text, "SNMP");
+    try expectArrayBoxLine(text, " version: 0 (SNMPv1)");
+    try expectArrayBoxLine(text, " community: 'public'");
+    try expectArrayBoxLine(text, " Response:");
+    try expectArrayBoxLine(text, "  requestid: 123");
+    try expectArrayBoxLine(text, "  errorstatus: 2 (no such name)");
+    try expectArrayBoxLine(text, "  errorindex: 1");
+    try expectArrayBoxLine(
+        text,
+        "  .1.3.6.1.2.1.1.1.0: 'router'",
+    );
+}
+
+test "snmp_display_array_wraps_long_fields" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(
+        allocator,
+        ".1.3.6.1.4.1.9.1.2.3.4.5.6.7.8.9.10.11.12",
+    );
+    defer oid.deinit();
+    const long_community =
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const payload = try encodeResponse(
+        allocator,
+        .{ .version = .v2c, .community = long_community },
+        1,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x04, .data = "ok" },
+    );
+    defer allocator.free(payload);
+    var message = try decodeMessage(allocator, payload);
+    defer message.deinit();
+    const text = try formatMessage(allocator, &message);
+    defer allocator.free(text);
+
+    try expectArrayBoxShape(text, "SNMP");
+    const community_line = findArrayBoxLinePrefix(text, " community: '") orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 62), community_line.len);
+    try std.testing.expectEqual(
+        @as(usize, 49),
+        countByte(community_line, 'a'),
+    );
+    try std.testing.expectEqual(
+        @as(usize, 11),
+        countByte(text, '\n'),
+    );
+    try expectArrayBoxLine(
+        text,
+        "  .1.3.6.1.4.1.9.1.2.3.4.5.6.7.8.9.10.11.12:",
+    );
+    try expectArrayBoxLine(text, " 'ok'");
+}
+
+test "snmp_display_array_v1_trap" {
+    const allocator = std.testing.allocator;
+    var enterprise = try asn1.Oid.parse(allocator, ".1.3.6.1.4.1.9");
+    defer enterprise.deinit();
+    var oid_name = try asn1.Oid.parse(
+        allocator,
+        ".1.3.6.1.4.1.9.7.1",
+    );
+    defer oid_name.deinit();
+    const payload = try encodeTrap(
+        allocator,
+        .{ .version = .v1, .community = "public" },
+        .{
+            .enterprise = enterprise,
+            .agent_address = .{ .octets = .{ 192, 0, 2, 10 } },
+            .trap_type = 3,
+            .specific_trap = 7,
+            .timestamp = 12345,
+            .oid_name = oid_name,
+            .value = .{ .tag = 0x04, .data = "link" },
+        },
+    );
+    defer allocator.free(payload);
+    var message = try decodeMessage(allocator, payload);
+    defer message.deinit();
+    const text = try formatMessage(allocator, &message);
+    defer allocator.free(text);
+
+    try expectArrayBoxShape(text, "SNMP");
+    try expectArrayBoxLine(text, " Trap:");
+    try expectArrayBoxLine(text, "  enterprise: .1.3.6.1.4.1.9");
+    try expectArrayBoxLine(text, "  agent: 192.0.2.10");
+    try expectArrayBoxLine(text, "  traptype: 3 (link up)");
+    try expectArrayBoxLine(text, "  specifictrap: 7");
+    try expectArrayBoxLine(text, "  timestamp: 12345");
+    try expectArrayBoxLine(
+        text,
+        "  .1.3.6.1.4.1.9.7.1: 'link'",
+    );
+}
+
+test "snmp_display_array_v3_usm" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer oid.deinit();
+    const payload = try encodeResponse(
+        allocator,
+        .{
+            .version = .v3,
+            .username = "user",
+            .password = "secret",
+            .authoritative_engine_id = "engine01",
+            .authoritative_engine_boots = 7,
+            .authoritative_engine_time = 11,
+            .context_engine_id = "ctx-engine",
+            .context_name = "ctx",
+        },
+        0x2000,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x04, .data = "value" },
+    );
+    defer allocator.free(payload);
+    var message = try decodeMessage(allocator, payload);
+    defer message.deinit();
+    const text = try formatMessage(allocator, &message);
+    defer allocator.free(text);
+
+    try expectArrayBoxShape(text, "SNMP");
+    try expectArrayBoxLine(text, " version: 3 (SNMPv3)");
+    try expectArrayBoxLine(text, " id: 8192");
+    try expectArrayBoxLine(text, " maxsize: 1472");
+    try expectArrayBoxLine(
+        text,
+        " flags: 00000001 (!reportable,!priv,auth)",
+    );
+    try expectArrayBoxLine(text, " securitymodel: 3 (usm)");
+    try expectArrayBoxLine(text, " securityparameters:");
+    try expectArrayBoxLine(
+        text,
+        "  authoritativeengineid: 656e67696e653031",
+    );
+    try expectArrayBoxLine(
+        text,
+        "  authoritativeengineboots: 7",
+    );
+    try expectArrayBoxLine(
+        text,
+        "  authoritativeenginetime: 11",
+    );
+    try expectArrayBoxLine(text, "  username: 'user'");
+    try std.testing.expect(
+        findArrayBoxLinePrefix(
+            text,
+            "  authenticationparameters: ",
+        ) != null,
+    );
+    try expectArrayBoxLine(text, "  privacyparameters:");
+    try expectArrayBoxLine(
+        text,
+        " contextengineid: 6374782d656e67696e65",
+    );
+    try expectArrayBoxLine(text, " contextname: 'ctx'");
+    try expectArrayBoxLine(text, " Response:");
+}
+
+test "snmp_display_array_getbulk_fields" {
+    const allocator = std.testing.allocator;
+    var pdu: std.ArrayList(u8) = .empty;
+    defer pdu.deinit(allocator);
+    try appendSigned(allocator, &pdu, 0x02, 99);
+    try appendSigned(allocator, &pdu, 0x02, 3);
+    try appendSigned(allocator, &pdu, 0x02, 10);
+    try appendTlv(allocator, &pdu, 0x30, &.{});
+    const payload = try encodeMessageWithPdu(
+        allocator,
+        .{ .version = .v2c, .community = "public" },
+        99,
+        .get_bulk_request,
+        pdu.items,
+    );
+    defer allocator.free(payload);
+    var message = try decodeMessage(allocator, payload);
+    defer message.deinit();
+    const text = try formatMessage(allocator, &message);
+    defer allocator.free(text);
+
+    try expectArrayBoxShape(text, "SNMP");
+    try expectArrayBoxLine(text, " GetBulkRequest:");
+    try expectArrayBoxLine(text, "  requestid: 99");
+    try expectArrayBoxLine(text, "  nonrepeaters: 3");
+    try expectArrayBoxLine(text, "  maxrepetitions: 10");
+}
+
+test "snmp_display_array_label_tables" {
+    const statuses = [_][]const u8{
+        "no error",
+        "too big",
+        "no such name",
+        "bad value",
+        "read only",
+        "gen err",
+        "no access",
+        "wrong type",
+        "wrong length",
+        "wrong encoding",
+        "wrong value",
+        "no creation",
+        "inconsistent value",
+        "resource unavailable",
+        "commit failed",
+        "undo failed",
+        "authorization error",
+        "not writable",
+        "inconsistent name",
+    };
+    for (statuses, 0..) |expected, index| {
+        try std.testing.expectEqualStrings(
+            expected,
+            errorStatusText(@intCast(index)),
+        );
+    }
+    try std.testing.expectEqualStrings("unknown", errorStatusText(19));
+
+    const trap_types = [_][]const u8{
+        "cold start",
+        "warn start",
+        "link down",
+        "link up",
+        "authentication failure",
+        "egp neighbor loss",
+        "enterprise specific",
+    };
+    for (trap_types, 0..) |expected, index| {
+        try std.testing.expectEqualStrings(
+            expected,
+            trapTypeText(@intCast(index)),
+        );
+    }
+    try std.testing.expectEqualStrings("unknown", trapTypeText(7));
+
+    const flag_texts = [_][]const u8{
+        "!reportable,!priv,!auth",
+        "!reportable,!priv,auth",
+        "!reportable,priv,!auth",
+        "!reportable,priv,auth",
+        "reportable,!priv,!auth",
+        "reportable,!priv,auth",
+        "reportable,priv,!auth",
+        "reportable,priv,auth",
+    };
+    for (flag_texts, 0..) |expected, index| {
+        try std.testing.expectEqualStrings(
+            expected,
+            snmp3FlagsText(@intCast(index)),
+        );
+    }
+
+    try std.testing.expectEqualStrings("any", securityModelText(0));
+    try std.testing.expectEqualStrings("1", securityModelText(1));
+    try std.testing.expectEqualStrings("2c", securityModelText(2));
+    try std.testing.expectEqualStrings("usm", securityModelText(3));
+    try std.testing.expectEqualStrings("unknown", securityModelText(4));
+
+    try std.testing.expectEqualStrings(
+        "GetRequest",
+        pduDisplayText(.get_request),
+    );
+    try std.testing.expectEqualStrings(
+        "GetNextRequest",
+        pduDisplayText(.get_next_request),
+    );
+    try std.testing.expectEqualStrings(
+        "GetBulkRequest",
+        pduDisplayText(.get_bulk_request),
+    );
+    try std.testing.expectEqualStrings(
+        "InformRequest",
+        pduDisplayText(.inform_request),
+    );
+    try std.testing.expectEqualStrings("Trap2", pduDisplayText(.trap2));
+    try std.testing.expectEqualStrings("Report", pduDisplayText(.report));
+}
+
 test "snmp_v3_usm_md5_vector" {
     const password = "maplesyrup";
     const engine_id = [_]u8{
@@ -2794,4 +3460,56 @@ fn makeThreeVarbindResponse(
     errdefer packet.deinit(allocator);
     try appendTlv(allocator, &packet, 0x30, content.items);
     return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+fn expectArrayBoxShape(text: []const u8, title: []const u8) !void {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    const header = lines.next() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 65), header.len);
+    try std.testing.expect(std.mem.startsWith(u8, header, title));
+    try std.testing.expectEqual(@as(u8, '.'), header[64]);
+    for (header[title.len..64]) |byte| {
+        try std.testing.expectEqual(@as(u8, '_'), byte);
+    }
+    var has_box_line = false;
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        try std.testing.expectEqual(@as(usize, 65), line.len);
+        try std.testing.expectEqual(@as(u8, '|'), line[0]);
+        try std.testing.expectEqual(@as(u8, '|'), line[64]);
+        has_box_line = true;
+    }
+    try std.testing.expect(has_box_line);
+}
+
+fn findArrayBoxLinePrefix(
+    text: []const u8,
+    prefix: []const u8,
+) ?[]const u8 {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len != 65 or line[0] != '|' or line[64] != '|') continue;
+        const detail = std.mem.trimEnd(u8, line[1..64], " ");
+        if (std.mem.startsWith(u8, detail, prefix)) return detail;
+    }
+    return null;
+}
+
+fn expectArrayBoxLine(text: []const u8, expected: []const u8) !void {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len != 65 or line[0] != '|' or line[64] != '|') continue;
+        const detail = std.mem.trimEnd(u8, line[1..64], " ");
+        if (std.mem.eql(u8, detail, expected)) return;
+    }
+    std.debug.print("missing array line: {s}\n", .{expected});
+    return error.TestUnexpectedResult;
+}
+
+fn countByte(text: []const u8, byte: u8) usize {
+    var count: usize = 0;
+    for (text) |item| {
+        if (item == byte) count += 1;
+    }
+    return count;
 }
