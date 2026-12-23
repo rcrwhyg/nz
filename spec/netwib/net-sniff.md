@@ -73,8 +73,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - `ReadFilters(Source)` 可包装 `Sniff` 或 `FakeSniff` 等读源；`ReadFilterOptions`
   控制 IPv4/IPv6 分片重组与 TCP 序号重排。未知/其它 DLT 下两者均透传。
 - 一次 `read` 的参数 `timeout_ms` 作为整次等待预算；分片未齐、乱序缓存、
-  窗口外或重复 TCP 包会继续向底层读取。`ended()` 在底层读尽但仍有可按序
-  交付的 TCP 缓存时返回 false。
+  窗口外、重复 TCP 包或冲突重叠分片组会继续向底层读取。`ended()` 在底层
+  读尽但仍有可按序交付的 TCP 缓存时返回 false。
 - 重组结果或重排缓存超过调用方 `buffer` 时返回 `InvalidParameter`，已分配
   包均在返回前释放。TCP 窗口、30 秒过期与 SYN/FIN 占号语义由
   [pkt.md](pkt.md) 的 `IpReassembler` / `TcpReorderer` 统一实现，不在嗅探层

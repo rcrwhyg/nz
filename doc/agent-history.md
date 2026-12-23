@@ -952,6 +952,13 @@
      与 request broadcast / reply target 规则推断地址。新增 ARP 请求、ARP
      应答、RARP 请求、IPX PPP/null 往返验收；`pkt` 仍因重叠片策略与 IPv6
      原子分片规范化保持 partial（计数 4 不变）。
+232. **重组冲突策略与 IPv6 原子分片规范化**：`FeedResult` 增加
+     `rejected`；同组重复片幂等忽略，重叠字节/MF/IPv6 前缀元数据冲突时
+     释放整组并丢弃当前片，sniff 过滤与工具 18 继续处理后续记录。IPv6
+     原子分片（offset=0、M=0）移除 Fragment 头并恢复扩展链/基础头
+     Next Header，保留 Ethernet/PPP 链路头；新增冲突与原子分片验收。
+     `pkt_ipfrag.c` 对齐项转为完整，`proto pkt` 仍因 layer/packet 与完整
+     ICMP 码点保持 partial（计数 4 不变）。
 
 ## 当前闸与状态
 

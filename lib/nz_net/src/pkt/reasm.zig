@@ -23,6 +23,8 @@ pub const FeedResult = union(enum) {
     packet: []u8,
     /// 已缓存分片，等待后续分片。
     pending,
+    /// 冲突重叠或分片元数据不一致；整组已丢弃，当前分片应忽略。
+    rejected,
 };
 
 const FlowKey = struct {
@@ -175,6 +177,16 @@ pub const IpReassembler = struct {
         const decoded_ip = ipv6.Ipv6Packet.decode(ip_bytes) catch return .passthrough;
         const fragment_info = (try ipv6FragmentInfo(&decoded_ip.packet)) orelse
             return .passthrough;
+        if (fragment_info.offset_units == 0 and
+            !fragment_info.more_fragments)
+        {
+            return self.normalizeIpv6Atomic(
+                packet,
+                link_header_len,
+                &decoded_ip.packet,
+                fragment_info,
+            );
+        }
         const payload_start = link_header_len +
             ipv6.wire_len +
             fragment_info.prefix_len +
@@ -204,33 +216,153 @@ pub const IpReassembler = struct {
         return self.acceptFragment(key, fragment);
     }
 
+    fn normalizeIpv6Atomic(
+        self: *IpReassembler,
+        packet: []const u8,
+        link_header_len: usize,
+        original: *const ipv6.Ipv6Packet,
+        info: Ipv6FragmentInfo,
+    ) err.Error!FeedResult {
+        const prefix_end = info.prefix_len + ipv6_fragment_header_len;
+        if (prefix_end > original.payload.len) return .rejected;
+        const payload_len =
+            info.prefix_len + original.payload.len - prefix_end;
+        const normalized_payload = self.allocator.alloc(
+            u8,
+            payload_len,
+        ) catch return err.Error.OutOfMemory;
+        defer self.allocator.free(normalized_payload);
+        if (info.prefix_len != 0) {
+            @memcpy(
+                normalized_payload[0..info.prefix_len],
+                original.payload[0..info.prefix_len],
+            );
+        }
+        @memcpy(
+            normalized_payload[info.prefix_len..],
+            original.payload[prefix_end..],
+        );
+        var next_header = info.next_header;
+        if (info.prefix_len != 0) {
+            const restore_offset = lastUnfragmentableNextHeaderOffset(
+                original.next_header,
+                normalized_payload[0..info.prefix_len],
+            ) orelse return .rejected;
+            normalized_payload[restore_offset] = info.next_header;
+            next_header = original.next_header;
+        }
+        const normalized = ipv6.Ipv6Packet{
+            .traffic_class = original.traffic_class,
+            .flow_label = original.flow_label,
+            .next_header = next_header,
+            .hop_limit = original.hop_limit,
+            .source = original.source,
+            .destination = original.destination,
+            .payload = normalized_payload,
+        };
+        const ip_bytes = normalized.encode(self.allocator) catch |encode_error|
+            switch (encode_error) {
+                error.OutOfMemory => return err.Error.OutOfMemory,
+                else => return .rejected,
+            };
+        if (self.dlt.? == .ether) {
+            if (link_header_len != 14) {
+                self.allocator.free(ip_bytes);
+                return .rejected;
+            }
+            const first_frame = ethernet.EthernetFrame.decode(packet) catch {
+                self.allocator.free(ip_bytes);
+                return .rejected;
+            };
+            const frame = ethernet.EthernetFrame{
+                .destination = first_frame.frame.destination,
+                .source = first_frame.frame.source,
+                .ether_type = .ipv6,
+            };
+            const ethernet_bytes = frame.encodeWithPayload(
+                self.allocator,
+                ip_bytes,
+            ) catch |encode_error| {
+                self.allocator.free(ip_bytes);
+                if (encode_error == error.OutOfMemory) {
+                    return err.Error.OutOfMemory;
+                }
+                return .rejected;
+            };
+            self.allocator.free(ip_bytes);
+            return .{ .packet = ethernet_bytes };
+        }
+        if (self.dlt.? == .ppp) {
+            if (link_header_len != ppp_header_len) {
+                self.allocator.free(ip_bytes);
+                return .rejected;
+            }
+            const ppp_bytes = wrapPppHeader(
+                self.allocator,
+                packet[0..ppp_header_len],
+                ip_bytes,
+            ) catch |wrap_error| {
+                self.allocator.free(ip_bytes);
+                return wrap_error;
+            };
+            self.allocator.free(ip_bytes);
+            return .{ .packet = ppp_bytes };
+        }
+        return .{ .packet = ip_bytes };
+    }
+
     fn acceptFragment(
         self: *IpReassembler,
         key: FlowKey,
         fragment: Fragment,
     ) err.Error!FeedResult {
-        const group_index = self.appendFragment(key, fragment) catch |e| {
+        if (self.findGroupIndex(key)) |group_index| {
+            for (self.groups.items[group_index].fragments.items) |existing| {
+                if (fragmentsConflict(existing, fragment)) {
+                    self.allocator.free(fragment.packet);
+                    self.freeGroup(group_index);
+                    return .rejected;
+                }
+                if (fragmentsEqual(existing, fragment)) {
+                    self.allocator.free(fragment.packet);
+                    return .pending;
+                }
+            }
+            self.groups.items[group_index].fragments.append(
+                self.allocator,
+                fragment,
+            ) catch {
+                self.allocator.free(fragment.packet);
+                return err.Error.OutOfMemory;
+            };
+            if (try self.tryAssemble(group_index)) |assembled| {
+                return .{ .packet = assembled };
+            }
+            return .pending;
+        }
+        var group = Group{ .key = key };
+        group.fragments.append(self.allocator, fragment) catch {
             self.allocator.free(fragment.packet);
-            return e;
+            return err.Error.OutOfMemory;
         };
+        self.groups.append(self.allocator, group) catch {
+            group.fragments.deinit(self.allocator);
+            self.allocator.free(fragment.packet);
+            return err.Error.OutOfMemory;
+        };
+        const group_index = self.groups.items.len - 1;
         if (try self.tryAssemble(group_index)) |assembled| return .{ .packet = assembled };
         return .pending;
     }
 
-    fn appendFragment(self: *IpReassembler, key: FlowKey, fragment: Fragment) err.Error!usize {
+    fn findGroupIndex(
+        self: *IpReassembler,
+        key: FlowKey,
+    ) ?usize {
         for (self.groups.items, 0..) |*group, index| {
-            if (group.key.eql(key)) {
-                group.fragments.append(self.allocator, fragment) catch return err.Error.OutOfMemory;
-                return index;
-            }
+            if (group.key.eql(key)) return index;
         }
-        var group = Group{ .key = key };
-        group.fragments.append(self.allocator, fragment) catch return err.Error.OutOfMemory;
-        self.groups.append(self.allocator, group) catch {
-            group.fragments.deinit(self.allocator);
-            return err.Error.OutOfMemory;
-        };
-        return self.groups.items.len - 1;
+        return null;
     }
 
     fn tryAssemble(self: *IpReassembler, group_index: usize) err.Error!?[]u8 {
@@ -496,7 +628,6 @@ fn ipv6FragmentInfo(
     );
     const offset_units: u13 = @truncate(offset_and_flags >> 3);
     const more_fragments = (offset_and_flags & 1) != 0;
-    if (offset_units == 0 and !more_fragments) return null;
     return .{
         .prefix_len = offset,
         .next_header = fragment_header[0],
@@ -531,6 +662,57 @@ fn lastUnfragmentableNextHeaderOffset(
 
 fn fragmentLessThan(_: void, left: Fragment, right: Fragment) bool {
     return left.fragment_offset_bytes < right.fragment_offset_bytes;
+}
+
+fn fragmentPayload(fragment: Fragment) []const u8 {
+    return fragment.packet[fragment.payload_start..][0..fragment.payload_len];
+}
+
+fn fragmentsEqual(left: Fragment, right: Fragment) bool {
+    if (left.fragment_offset_bytes != right.fragment_offset_bytes or
+        left.payload_len != right.payload_len or
+        left.more_fragments != right.more_fragments or
+        left.ipv6_prefix_len != right.ipv6_prefix_len or
+        left.ipv6_fragment_next_header !=
+            right.ipv6_fragment_next_header)
+    {
+        return false;
+    }
+    return std.mem.eql(
+        u8,
+        fragmentPayload(left),
+        fragmentPayload(right),
+    );
+}
+
+fn fragmentsConflict(left: Fragment, right: Fragment) bool {
+    if (left.ipv6_prefix_len != right.ipv6_prefix_len or
+        left.ipv6_fragment_next_header !=
+            right.ipv6_fragment_next_header)
+    {
+        return true;
+    }
+    const left_end =
+        left.fragment_offset_bytes + left.payload_len;
+    const right_end =
+        right.fragment_offset_bytes + right.payload_len;
+    const overlap_start = @max(
+        left.fragment_offset_bytes,
+        right.fragment_offset_bytes,
+    );
+    const overlap_end = @min(left_end, right_end);
+    if (overlap_start < overlap_end) {
+        const left_payload = fragmentPayload(left);
+        const right_payload = fragmentPayload(right);
+        const left_slice = left_payload[overlap_start - left.fragment_offset_bytes ..][0 .. overlap_end - overlap_start];
+        const right_slice = right_payload[overlap_start - right.fragment_offset_bytes ..][0 .. overlap_end - overlap_start];
+        if (!std.mem.eql(u8, left_slice, right_slice)) {
+            return true;
+        }
+    }
+    return left.fragment_offset_bytes == right.fragment_offset_bytes and
+        left.payload_len == right.payload_len and
+        left.more_fragments != right.more_fragments;
 }
 
 /// TCP 重排输入槽；`data` 由调用方持有。
@@ -1118,6 +1300,100 @@ test "ipfrag_reassemble_typed_raw_and_ppp_dlts" {
     const ppp_info = tcpStreamInfo(.ppp, ppp_tcp) orelse
         return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(u32, 10), ppp_info.sequence);
+}
+
+test "ipfrag_reassemble_overlap_policy" {
+    const allocator = std.testing.allocator;
+    const packet = try (ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x4242,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 10 }),
+        .destination = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 20 }),
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(allocator, "abcdefghijkl");
+    defer allocator.free(packet);
+    const fragments = try ipfrag.split(allocator, packet, 8, 0);
+    defer ipfrag.freeFragments(allocator, fragments);
+
+    const conflict = try allocator.dupe(u8, fragments[0]);
+    defer allocator.free(conflict);
+    conflict[20] ^= 0xFF;
+
+    var reassembler = IpReassembler.init(allocator, .raw);
+    defer reassembler.deinit();
+    try std.testing.expect((try reassembler.push(fragments[0])) == .pending);
+    try std.testing.expect((try reassembler.push(fragments[0])) == .pending);
+    try std.testing.expectEqual(@as(usize, 1), reassembler.groups.items.len);
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        reassembler.groups.items[0].fragments.items.len,
+    );
+    try std.testing.expect((try reassembler.push(conflict)) == .rejected);
+    try std.testing.expectEqual(@as(usize, 0), reassembler.groups.items.len);
+    try std.testing.expect((try reassembler.push(fragments[1])) == .pending);
+}
+
+test "ipfrag_reassemble_normalizes_ipv6_atomic_fragments" {
+    const allocator = std.testing.allocator;
+    const atomic_payload = [_]u8{
+        17,  0,   0,   0,   0x11, 0x22, 0x33, 0x44,
+        'h', 'e', 'l', 'l', 'o',
+    };
+    const atomic = try testIpv6Packet(
+        allocator,
+        44,
+        &atomic_payload,
+    );
+    defer allocator.free(atomic);
+
+    var raw = IpReassembler.init(allocator, .raw6);
+    defer raw.deinit();
+    const raw_result = try raw.push(atomic);
+    try std.testing.expect(raw_result == .packet);
+    defer allocator.free(raw_result.packet);
+    const decoded = try ipv6.Ipv6Packet.decode(raw_result.packet);
+    try std.testing.expectEqual(@as(u8, 17), decoded.packet.next_header);
+    try std.testing.expectEqualStrings("hello", decoded.payload);
+
+    const prefixed_payload = [_]u8{
+        44,  1,   0,   0,   0,    0,    0,    0,
+        17,  0,   0,   0,   0x11, 0x22, 0x33, 0x44,
+        'w', 'o', 'r', 'l', 'd',
+    };
+    const prefixed = try testIpv6Packet(
+        allocator,
+        0,
+        &prefixed_payload,
+    );
+    defer allocator.free(prefixed);
+    var prefixed_reassembler = IpReassembler.init(allocator, .raw6);
+    defer prefixed_reassembler.deinit();
+    const prefixed_result = try prefixed_reassembler.push(prefixed);
+    try std.testing.expect(prefixed_result == .packet);
+    defer allocator.free(prefixed_result.packet);
+    const decoded_prefixed = try ipv6.Ipv6Packet.decode(
+        prefixed_result.packet,
+    );
+    try std.testing.expectEqual(@as(u8, 0), decoded_prefixed.packet.next_header);
+    try std.testing.expectEqual(@as(u8, 17), decoded_prefixed.payload[0]);
+    const upper = try ipv6.locateUpperLayer(
+        decoded_prefixed.packet.next_header,
+        decoded_prefixed.payload,
+    );
+    try std.testing.expectEqual(@as(u8, 17), upper.next_protocol);
+    try std.testing.expectEqual(@as(usize, 8), upper.payload_offset);
+    try std.testing.expectEqualStrings(
+        "world",
+        decoded_prefixed.payload[upper.payload_offset..],
+    );
 }
 
 test "ipfrag_reassemble_non_raw_dlt_passthrough" {

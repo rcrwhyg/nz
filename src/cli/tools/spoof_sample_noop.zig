@@ -181,7 +181,7 @@ test "t043_fragsize_8" {
                 try std.testing.expectEqual(@as(usize, 4), index);
                 reassembled = packet;
             },
-            .passthrough => unreachable,
+            .passthrough, .rejected => unreachable,
         }
     }
     defer t.ctx.allocator.free(reassembled.?);

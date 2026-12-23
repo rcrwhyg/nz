@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll 与 IPv4/IPv6/ARP/RARP/IPX 载荷转换 + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；重叠片冲突策略与 IPv6 原子分片规范化待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll 与 IPv4/IPv6/ARP/RARP/IPX 载荷转换 + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排已实现；剩余 layer/packet 统一封装与完整 ICMP 码点待续）
 
 ## 能力
 
@@ -26,7 +26,7 @@
 
 - **layer / packet**：按 DLT 从链路或 IP 起解。组包时自动填：以太网 type、IP protocol、IPv4 ihl/totlen/checksum、IPv6 payload length、UDP len/checksum、TCP doff/checksum、ICMP checksum。
 - **conv**：DLT 之间转换（工具 16）。支持 ether、raw/raw4/raw6、null、loop、ppp 与 linux-sll；PPP 使用上游 4 字节头（IP4=`0x0021`、IP6=`0x0057`、IPX=`0x002b`，fillblank 时 address/control 为零）。载荷协议覆盖 IPv4/IPv6/ARP/RARP/IPX；从无 MAC 的 ARP/RARP 载荷转 Ethernet/SLL 时，按 sender/target hardware 与 broadcast 规则补源/目的地址，无法推断时填零。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
-- **ipfrag**：IPv4/IPv6 **分片**均已实现（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；IPv4 首片可因 options 更大，IPv6 在 Hop-by-Hop / Destination / Routing 不可分片链后插入 Fragment 头；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；当前重组覆盖 IPv4，允许丢包。
+- **ipfrag**：IPv4/IPv6 **分片**均已实现（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；IPv4 首片可因 options 更大，IPv6 在 Hop-by-Hop / Destination / Routing 不可分片链后插入 Fragment 头；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；当前重组覆盖 IPv4/IPv6，缺片丢弃，冲突重叠拒绝整组，IPv6 原子分片规范化后交付。
 
 校验和策略见 `nz-packet-codec`：未指定高级字段则算；指定则字面写入（不必先组包再改字节）。`ip4-id`、TCP seq 未指定则随机（随机可注入 RNG 以便测）。
 
@@ -199,8 +199,8 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - `IpReassembler`（兼容别名 `Ipv4Reassembler`）同时重组 IPv4 与 IPv6：
   IPv6 按（源/目的/Fragment Next Header/32 位 id）分组，乱序拼接后恢复
   不可分片扩展链末端 Next Header、移除 Fragment 头并保留首片 IPv6 头字段。
-- `ipfrag.split` 与重组现均覆盖 IPv4/IPv6；重叠片冲突策略、IPv6 原子分片
-  规范化处理与完整 TCP 流重组仍是后续工作。
+- `ipfrag.split` 与重组现均覆盖 IPv4/IPv6；重叠冲突策略与 IPv6 原子分片
+  规范化见下一节。完整 TCP 字节流重组按非目标处理。
 
 ## 流式 TCP 重排器（2026-12-10）
 
@@ -233,6 +233,19 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
   `ipfrag_ipv6_unfragmentable_extensions_and_fragment_id` 与
   `ipfrag_ipv6_rejects_existing_fragment` 覆盖 IPv6 分片。
 
+## 重组冲突与 IPv6 原子分片（2026-12-10）
+
+- `IpReassembler.push` 的 `FeedResult` 增加 `rejected`：同一分片组中任意
+  重叠区域字节不一致、同范围 MF 不一致或 IPv6 不可分片前缀元数据不一致时，
+  释放整组缓存并丢弃当前片；完全相同的重复片幂等忽略，不重复占内存。
+- IPv6 Fragment 头 `offset=0, M=0` 视为原子分片：重组入口移除 8 字节
+  Fragment 头，恢复不可分片扩展链的 Next Header（无扩展链时恢复基础头
+  Next Header），并按输入 DLT 保留 Ethernet/PPP 链路头。
+- `sniff.ReadFilters` 与工具 18 将 `rejected` 当作丢弃继续处理后续记录，
+  不终止读取循环。
+- [x] `ipfrag_reassemble_overlap_policy`
+- [x] `ipfrag_reassemble_normalizes_ipv6_atomic_fragments`
+
 ## IPv4 options（2026-12-10）
 
 - 新增 `pkt/ip4opt.zig`（导出于 `nz_net.pkt.ip4opt`）：END、NOOP、
@@ -262,10 +275,10 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：ICMPv6 已覆盖 netwib 的 11 种报文及 5 种
-Neighbor Discovery options；IPv4/IPv6 重组首期均允许缺片丢弃且尚未定义
-重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
-IPv6 原子分片规范化、全部 ICMP 码点与稀有 DLT 后续列出。IPv6 扩展内
-option 与完整 TCP 流重组已明确列为非目标。
+Neighbor Discovery options；IPv4/IPv6 重组允许缺片丢弃、拒绝冲突重叠并
+规范化 IPv6 原子分片；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式
+拒绝）；layer/packet 统一封装、全部 ICMP 码点与稀有 DLT 后续列出。IPv6
+扩展内 option 与完整 TCP 流重组已明确列为非目标。
 
 ## 依赖
 

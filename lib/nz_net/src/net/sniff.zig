@@ -445,7 +445,7 @@ pub fn ReadFilters(comptime Source: type) type {
                 if (self.ip_reassembler) |*reassembler| {
                     switch (try reassembler.push(raw)) {
                         .passthrough => {},
-                        .pending => {
+                        .pending, .rejected => {
                             wait_ms = remainingWaitMs(
                                 deadline_ns,
                                 self.io,
@@ -855,11 +855,17 @@ test "sniff_ip_reassembly_filter" {
     const fragments = try ipfrag.split(allocator, original, 12, 0);
     defer ipfrag.freeFragments(allocator, fragments);
     try std.testing.expectEqual(@as(usize, 3), fragments.len);
+    const conflict = try allocator.dupe(u8, fragments[0]);
+    defer allocator.free(conflict);
+    conflict[20] ^= 0xFF;
 
     const frames = [_][]const u8{
         fragments[2],
         fragments[0],
         fragments[1],
+        conflict,
+        fragments[0],
+        original,
     };
     var filtered = ReadFilters(FakeSniff).init(
         allocator,
@@ -873,6 +879,11 @@ test "sniff_ip_reassembly_filter" {
     const result = (try filtered.read(&buffer, 0)).?;
     try std.testing.expectEqual(Dlt.raw, filtered.dlt());
     try std.testing.expectEqualSlices(u8, original, result);
+    try std.testing.expectEqualSlices(
+        u8,
+        original,
+        (try filtered.read(&buffer, 0)).?,
+    );
     try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
     try std.testing.expect(filtered.ended());
 }

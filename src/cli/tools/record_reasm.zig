@@ -173,7 +173,7 @@ fn reasmRecord(
                     ctx.allocator.free(owned);
                     return e;
                 },
-                .pending => {},
+                .pending, .rejected => {},
             }
         }
         nz_net.pkt.reasm.reorderTcpPackets(ctx.allocator, options.dlt.?, slots.items) catch |e| switch (e) {
@@ -208,7 +208,7 @@ fn reasmRecord(
                 defer ctx.allocator.free(owned);
                 try writePacket(&writer, owned, options.destination_path, failure);
             },
-            .pending => {},
+            .pending, .rejected => {},
         }
     }
 }
