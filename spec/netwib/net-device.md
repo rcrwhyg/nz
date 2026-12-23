@@ -32,11 +32,13 @@ DLT 枚举与 `device.h` 同模块，但**各卡 sniff/spoof 能否用及 DLT** 
 
 - [x] `device_hwtype_roundtrip`：各硬件类型可显示且解析
 - [x] `device_list_fake`：假后端返回至少一块 ether 与一块 loopback，字段齐全
-- [ ] `device_list_real_ignored_in_ci`：真列举路径存在则用 feature 或忽略；CI 不依赖 root
+- [x] `device_list_real_ignored_in_ci`：Linux/macOS 在 CI 无 root 实跑真列举路径；其它平台跳过
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真网卡列举在 feature `system-inventory` 下启用（`if-addrs`）；CI `--all-features` 覆盖，不依赖 root。MAC/MTU 在真路径上可能为占位（MTU 默认值、MAC 暂空）。
+库代码目标 ≥ 95%。Linux 走 netlink 裸 syscall，macOS 走 `getifaddrs`；
+`device_list_real_ignored_in_ci` 在两类 CI 平台均不依赖 root 实跑。其它平台
+跳过。MAC/MTU 在真路径上可能为占位（MTU 默认值、MAC 暂空）。
 
 ## 依赖
 

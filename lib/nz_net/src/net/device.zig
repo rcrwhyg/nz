@@ -150,10 +150,3 @@ test "device_list_fake" {
     try std.testing.expect(has_ethernet);
     try std.testing.expect(has_loopback);
 }
-
-test "device_list_real_ignored_in_ci" {
-    // 假后端始终可用；真路径（system_inventory）不依赖 root。
-    const allocator = std.testing.allocator;
-    const devices = try FakeDeviceInventory.empty().listDevices(allocator);
-    defer allocator.free(devices);
-}

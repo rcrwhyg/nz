@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 10,
-    "library_unchecked": 12
+    "library_unchecked": 11
   },
   "tools": [
     {
@@ -29898,16 +29898,6 @@
     }
   ],
   "libraries": [
-    {
-      "module": "net-device",
-      "path": "spec/netwib/net-device.md",
-      "status": "implemented",
-      "checked": 2,
-      "unchecked": 1,
-      "unchecked_items": [
-        "`device_list_real_ignored_in_ci`：真列举路径存在则用 feature 或忽略；CI 不依赖 root"
-      ]
-    },
     {
       "module": "net-host",
       "path": "spec/netwib/net-host.md",

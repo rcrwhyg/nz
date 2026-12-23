@@ -436,7 +436,11 @@ fn parseProcRoute(
     return routes.toOwnedSlice(allocator) catch err.Error.System;
 }
 
-test "system_configuration_lists_without_root" {
+// spec `device_list_real_ignored_in_ci`：支持的平台无 root 实跑；其它平台跳过。
+test "device_list_real_ignored_in_ci" {
+    if (comptime builtin.target.os.tag != .linux and builtin.target.os.tag != .macos) {
+        return error.SkipZigTest;
+    }
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
