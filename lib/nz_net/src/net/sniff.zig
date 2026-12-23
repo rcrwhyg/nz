@@ -47,10 +47,28 @@ pub const OpenOptions = struct {
     rawip: bool = false,
 };
 
-fn compileFilter(allocator: std.mem.Allocator, filter: ?[]const u8) err.Error!?bpf_filter.Program {
+fn compileFilter(
+    io: ?std.Io,
+    allocator: std.mem.Allocator,
+    filter: ?[]const u8,
+) err.Error!?bpf_filter.Program {
     const text = filter orelse return null;
     if (text.len == 0) return null;
-    return bpf_filter.compile(allocator, text) catch |e| switch (e) {
+    const program = if (io) |runtime_io| blk: {
+        const service_text = std.Io.Dir.cwd().readFileAlloc(
+            runtime_io,
+            "/etc/services",
+            allocator,
+            .limited(1 << 20),
+        ) catch break :blk bpf_filter.compile(allocator, text);
+        defer allocator.free(service_text);
+        break :blk bpf_filter.compileWithServiceText(
+            allocator,
+            text,
+            service_text,
+        );
+    } else bpf_filter.compile(allocator, text);
+    return program catch |e| switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.InvalidParameter,
     };
@@ -82,18 +100,22 @@ pub const Sniff = struct {
         device: []const u8,
         options: OpenOptions,
     ) err.Error!Sniff {
-        _ = io;
         if (comptime builtin.target.os.tag == .linux) {
-            return openLinux(allocator, device, options);
+            return openLinux(io, allocator, device, options);
         }
         if (comptime builtin.target.os.tag == .macos) {
-            return openMac(allocator, device, options);
+            return openMac(io, allocator, device, options);
         }
         return err.Error.NotImplemented;
     }
 
-    fn openLinux(allocator: std.mem.Allocator, device: []const u8, options: OpenOptions) err.Error!Sniff {
-        const program = try compileFilter(allocator, options.filter);
+    fn openLinux(
+        io: std.Io,
+        allocator: std.mem.Allocator,
+        device: []const u8,
+        options: OpenOptions,
+    ) err.Error!Sniff {
+        const program = try compileFilter(io, allocator, options.filter);
         var program_owned = program;
         defer if (program_owned) |*owned| owned.deinit();
         const fd = try af_packet.openSocket(af_packet.ETH_P_ALL_BE);
@@ -109,8 +131,13 @@ pub const Sniff = struct {
         };
     }
 
-    fn openMac(allocator: std.mem.Allocator, device: []const u8, options: OpenOptions) err.Error!Sniff {
-        const program = try compileFilter(allocator, options.filter);
+    fn openMac(
+        io: std.Io,
+        allocator: std.mem.Allocator,
+        device: []const u8,
+        options: OpenOptions,
+    ) err.Error!Sniff {
+        const program = try compileFilter(io, allocator, options.filter);
         var program_owned = program;
         defer if (program_owned) |*owned| owned.deinit();
         const opened = try bpf.openDevice(allocator, device);
@@ -456,7 +483,7 @@ pub const FakeSniff = struct {
         dlt_type: Dlt,
         filter: ?[]const u8,
     ) err.Error!FakeSniff {
-        const program = compileFilter(allocator, filter) catch |compile_error| switch (compile_error) {
+        const program = compileFilter(null, allocator, filter) catch |compile_error| switch (compile_error) {
             error.OutOfMemory => return err.Error.OutOfMemory,
             else => return err.Error.InvalidParameter,
         };
@@ -542,7 +569,7 @@ test "sniff_filter_compiles_and_attaches_on_real_path" {
     // 过滤器编译失败显式报参数错误（真通道打开前）。
     try std.testing.expectError(
         err.Error.InvalidParameter,
-        Sniff.open(undefined, std.testing.allocator, "lo", "bogus-filter"),
+        Sniff.open(std.testing.io, std.testing.allocator, "lo", "bogus-filter"),
     );
 }
 

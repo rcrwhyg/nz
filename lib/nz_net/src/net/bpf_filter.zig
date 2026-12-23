@@ -10,8 +10,9 @@
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
-//! 超出子集（IPv6 扩展头链端口、服务名、len/byte 表达式等）返回 `Unsupported`，
-//! 显式报错而非静默降级。`matches` 为解释器，供测试与假通道预过滤使用。
+//! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（IPv6 扩展头链端口、
+//! len/byte 表达式等）返回 `Unsupported`，显式报错而非静默降级。
+//! `matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -73,6 +74,46 @@ const ethertype_arp: u16 = 0x0806;
 const ethertype_ip6: u16 = 0x86dd;
 const ethertype_rarp: u16 = 0x8035;
 
+/// `/etc/services` 中 TCP/UDP 端口名条目。
+pub const ServiceEntry = struct {
+    /// 主名或别名。
+    name: []const u8,
+    /// 端口号。
+    port: u16,
+    /// 传输协议号（6=TCP，17=UDP）。
+    protocol: u8,
+};
+
+const default_services = [_]ServiceEntry{
+    .{ .name = "ftp-data", .port = 20, .protocol = 6 },
+    .{ .name = "ftp", .port = 21, .protocol = 6 },
+    .{ .name = "ssh", .port = 22, .protocol = 6 },
+    .{ .name = "telnet", .port = 23, .protocol = 6 },
+    .{ .name = "smtp", .port = 25, .protocol = 6 },
+    .{ .name = "domain", .port = 53, .protocol = 6 },
+    .{ .name = "domain", .port = 53, .protocol = 17 },
+    .{ .name = "bootps", .port = 67, .protocol = 17 },
+    .{ .name = "bootpc", .port = 68, .protocol = 17 },
+    .{ .name = "tftp", .port = 69, .protocol = 17 },
+    .{ .name = "http", .port = 80, .protocol = 6 },
+    .{ .name = "www", .port = 80, .protocol = 6 },
+    .{ .name = "pop3", .port = 110, .protocol = 6 },
+    .{ .name = "ntp", .port = 123, .protocol = 17 },
+    .{ .name = "imap", .port = 143, .protocol = 6 },
+    .{ .name = "snmp", .port = 161, .protocol = 17 },
+    .{ .name = "snmptrap", .port = 162, .protocol = 17 },
+    .{ .name = "bgp", .port = 179, .protocol = 6 },
+    .{ .name = "ldap", .port = 389, .protocol = 6 },
+    .{ .name = "ldap", .port = 389, .protocol = 17 },
+    .{ .name = "https", .port = 443, .protocol = 6 },
+    .{ .name = "syslog", .port = 514, .protocol = 17 },
+    .{ .name = "ldaps", .port = 636, .protocol = 6 },
+    .{ .name = "submission", .port = 587, .protocol = 6 },
+    .{ .name = "imaps", .port = 993, .protocol = 6 },
+    .{ .name = "pop3s", .port = 995, .protocol = 6 },
+    .{ .name = "openvpn", .port = 1194, .protocol = 17 },
+};
+
 const Dir = enum { any, src, dst };
 
 const MacValue = struct {
@@ -86,6 +127,11 @@ const Ipv6Match = struct {
     dir: Dir,
 };
 
+const PortBinding = struct {
+    port: u16,
+    protocol: ?u8 = null,
+};
+
 const Pred = struct {
     ether_type: ?u16 = null,
     ip_proto: ?u8 = null,
@@ -96,8 +142,13 @@ const Pred = struct {
     ipv6_host: ?Ipv6Match = null,
     ipv6_net: ?Ipv6Match = null,
     mac: ?struct { value: MacValue, dir: Dir } = null,
-    port: ?struct { value: u16, dir: Dir } = null,
-    port_range: ?struct { low: u16, high: u16, dir: Dir } = null,
+    port: ?struct { value: u16, protocol: ?u8 = null, dir: Dir } = null,
+    port_range: ?struct {
+        low: u16,
+        high: u16,
+        protocol: ?u8 = null,
+        dir: Dir,
+    } = null,
 };
 
 const Expr = union(enum) {
@@ -176,6 +227,7 @@ fn tokenize(allocator: std.mem.Allocator, text: []const u8) CompileError![]Token
 const Parser = struct {
     allocator: std.mem.Allocator,
     tokens: []const Token,
+    services: []const ServiceEntry,
     index: usize = 0,
 
     fn peek(self: *Parser) ?Token {
@@ -322,13 +374,22 @@ const Parser = struct {
             } else if (std.ascii.eqlIgnoreCase(current, "port")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
-                const port = try parsePort(value.text);
-                pred.port = .{ .value = port, .dir = direction };
+                const port = try parsePortValue(value.text, self.services);
+                pred.port = .{
+                    .value = port.port,
+                    .protocol = port.protocol,
+                    .dir = direction,
+                };
             } else if (std.ascii.eqlIgnoreCase(current, "portrange")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
-                const range = try parsePortRange(value.text);
-                pred.port_range = .{ .low = range.low, .high = range.high, .dir = direction };
+                const range = try parsePortRangeValue(value.text, self.services);
+                pred.port_range = .{
+                    .low = range.low,
+                    .high = range.high,
+                    .protocol = range.protocol,
+                    .dir = direction,
+                };
             } else if (std.mem.indexOfScalar(u8, current, ':') != null and ether_mode) {
                 const mac = ethernet.parseEthernetAddress(current) catch
                     return error.InvalidFilter;
@@ -348,6 +409,13 @@ const Parser = struct {
             if (pred.ip_proto) |protocol| {
                 if (protocol != 6 and protocol != 17) {
                     return error.Unsupported;
+                }
+                const port_protocol = if (pred.port) |port|
+                    port.protocol
+                else
+                    pred.port_range.?.protocol;
+                if (port_protocol) |required| {
+                    if (required != protocol) return error.InvalidFilter;
                 }
             }
             if (pred.ether_type) |ether_type| {
@@ -450,19 +518,129 @@ fn parseIpv6Net(text: []const u8) CompileError!struct {
     return .{ .address = address, .prefix_len = prefix };
 }
 
-fn parsePort(text: []const u8) CompileError!u16 {
+fn parsePortValue(
+    text: []const u8,
+    services: []const ServiceEntry,
+) CompileError!PortBinding {
+    if (text.len == 0) return error.InvalidFilter;
+    var numeric = true;
     for (text) |ch| {
-        if (!std.ascii.isDigit(ch)) return error.Unsupported; // 服务名超出子集
+        if (!std.ascii.isDigit(ch)) {
+            numeric = false;
+            break;
+        }
     }
-    return std.fmt.parseInt(u16, text, 10) catch error.InvalidFilter;
+    if (numeric) {
+        const port = std.fmt.parseInt(u16, text, 10) catch
+            return error.InvalidFilter;
+        return .{ .port = port };
+    }
+
+    var found = false;
+    var port: u16 = 0;
+    var protocol: u8 = 0;
+    var mixed_protocol = false;
+    for (services) |entry| {
+        if (!std.ascii.eqlIgnoreCase(entry.name, text)) continue;
+        if (!found) {
+            found = true;
+            port = entry.port;
+            protocol = entry.protocol;
+            continue;
+        }
+        if (entry.port != port) return error.Unsupported;
+        if (entry.protocol != protocol) mixed_protocol = true;
+    }
+    if (!found) return error.InvalidFilter;
+    return .{
+        .port = port,
+        .protocol = if (mixed_protocol) null else protocol,
+    };
 }
 
-fn parsePortRange(text: []const u8) CompileError!struct { low: u16, high: u16 } {
-    const dash = std.mem.indexOfScalar(u8, text, '-') orelse return error.InvalidFilter;
-    const low = try parsePort(text[0..dash]);
-    const high = try parsePort(text[dash + 1 ..]);
-    if (low > high) return error.InvalidFilter;
-    return .{ .low = low, .high = high };
+fn parsePortRangeValue(
+    text: []const u8,
+    services: []const ServiceEntry,
+) CompileError!struct {
+    low: u16,
+    high: u16,
+    protocol: ?u8,
+} {
+    var search_from: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, text, search_from, '-')) |dash| {
+        search_from = dash + 1;
+        if (dash == 0 or dash + 1 >= text.len) continue;
+        const low = parsePortValue(text[0..dash], services) catch |parse_error|
+            switch (parse_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => continue,
+            };
+        const high = parsePortValue(text[dash + 1 ..], services) catch |parse_error|
+            switch (parse_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => continue,
+            };
+        if (low.port > high.port) continue;
+        var protocol = low.protocol;
+        if (protocol) |low_protocol| {
+            if (high.protocol) |high_protocol| {
+                if (low_protocol != high_protocol) continue;
+            }
+        } else {
+            protocol = high.protocol;
+        }
+        return .{
+            .low = low.port,
+            .high = high.port,
+            .protocol = protocol,
+        };
+    }
+    return error.InvalidFilter;
+}
+
+fn parseServices(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+) CompileError![]ServiceEntry {
+    var entries: std.ArrayList(ServiceEntry) = .empty;
+    errdefer entries.deinit(allocator);
+
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw_line| {
+        const without_comment = if (std.mem.indexOfScalar(u8, raw_line, '#')) |comment|
+            raw_line[0..comment]
+        else
+            raw_line;
+        const line = std.mem.trim(u8, without_comment, " \t\r");
+        if (line.len == 0) continue;
+
+        var fields = std.mem.tokenizeAny(u8, line, " \t\r");
+        const name = fields.next() orelse continue;
+        const port_spec = fields.next() orelse continue;
+        const slash = std.mem.indexOfScalar(u8, port_spec, '/') orelse continue;
+        const port = std.fmt.parseInt(u16, port_spec[0..slash], 10) catch
+            continue;
+        const protocol: u8 = if (std.ascii.eqlIgnoreCase(port_spec[slash + 1 ..], "tcp"))
+            6
+        else if (std.ascii.eqlIgnoreCase(port_spec[slash + 1 ..], "udp"))
+            17
+        else
+            continue;
+
+        entries.append(allocator, .{
+            .name = name,
+            .port = port,
+            .protocol = protocol,
+        }) catch return error.OutOfMemory;
+        while (fields.next()) |alias| {
+            entries.append(allocator, .{
+                .name = alias,
+                .port = port,
+                .protocol = protocol,
+            }) catch return error.OutOfMemory;
+        }
+    }
+    return entries.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
 // ---------------------------------------------------------------- 发射
@@ -611,6 +789,7 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
             port.dir,
             pred.ip_proto == null,
             try portFamily(pred.ether_type),
+            port.protocol,
         );
     }
     if (pred.port_range) |range| {
@@ -623,6 +802,7 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
             range.dir,
             pred.ip_proto == null,
             try portFamily(pred.ether_type),
+            range.protocol,
         );
     }
     try e.jumpA(true_label);
@@ -955,6 +1135,7 @@ fn compilePorts(
     dir: Dir,
     need_proto_check: bool,
     family: PortFamily,
+    required_protocol: ?u8,
 ) CompileError!void {
     switch (family) {
         .ipv4 => try compilePortsOne(
@@ -968,6 +1149,7 @@ fn compilePorts(
             23,
             34,
             36,
+            required_protocol,
         ),
         .ipv6 => try compilePortsOne(
             e,
@@ -980,6 +1162,7 @@ fn compilePorts(
             20,
             54,
             56,
+            required_protocol,
         ),
         .any => try compileDualStackPorts(
             e,
@@ -989,6 +1172,7 @@ fn compilePorts(
             high,
             dir,
             need_proto_check,
+            required_protocol,
         ),
     }
 }
@@ -1004,19 +1188,35 @@ fn compilePortsOne(
     protocol_offset: u32,
     source_port_offset: u32,
     destination_port_offset: u32,
+    required_protocol: ?u8,
 ) CompileError!void {
     const port_label = try e.newLabel();
     if (need_proto_check) {
-        const udp_label = try e.newLabel();
-        _ = try e.emit(.{
-            .code = BPF_LD | BPF_B | BPF_ABS,
-            .jt = 0,
-            .jf = 0,
-            .k = protocol_offset,
-        });
-        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
-        e.place(udp_label);
-        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
+        if (required_protocol) |protocol| {
+            _ = try e.emit(.{
+                .code = BPF_LD | BPF_B | BPF_ABS,
+                .jt = 0,
+                .jf = 0,
+                .k = protocol_offset,
+            });
+            try e.jumpTo(
+                BPF_JMP | BPF_JEQ | BPF_K,
+                protocol,
+                port_label,
+                false_label,
+            );
+        } else {
+            const udp_label = try e.newLabel();
+            _ = try e.emit(.{
+                .code = BPF_LD | BPF_B | BPF_ABS,
+                .jt = 0,
+                .jf = 0,
+                .k = protocol_offset,
+            });
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
+            e.place(udp_label);
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
+        }
     }
     e.place(port_label);
     switch (dir) {
@@ -1067,6 +1267,7 @@ fn compileDualStackPorts(
     high: u16,
     dir: Dir,
     need_proto_check: bool,
+    required_protocol: ?u8,
 ) CompileError!void {
     const ipv4_label = try e.newLabel();
     const ipv6_label = try e.newLabel();
@@ -1097,6 +1298,7 @@ fn compileDualStackPorts(
         23,
         34,
         36,
+        required_protocol,
     );
 
     e.place(ipv6_label);
@@ -1118,6 +1320,7 @@ fn compileDualStackPorts(
         20,
         54,
         56,
+        required_protocol,
     );
 }
 
@@ -1125,11 +1328,24 @@ fn compileDualStackPorts(
 
 /// 编译过滤器文本。
 pub fn compile(allocator: std.mem.Allocator, text: []const u8) CompileError!Program {
+    return compileWithServices(allocator, text, &default_services);
+}
+
+/// 使用调用方提供的端口名表编译过滤器。
+pub fn compileWithServices(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    services: []const ServiceEntry,
+) CompileError!Program {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const tokens = try tokenize(allocator, text);
     defer allocator.free(tokens);
-    var parser = Parser{ .allocator = arena.allocator(), .tokens = tokens };
+    var parser = Parser{
+        .allocator = arena.allocator(),
+        .tokens = tokens,
+        .services = services,
+    };
     const root = try parser.parseOr();
     if (parser.next() != null) return error.InvalidFilter;
 
@@ -1148,6 +1364,17 @@ pub fn compile(allocator: std.mem.Allocator, text: []const u8) CompileError!Prog
     _ = try emitter.emit(.{ .code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = 0 });
     const insns = try emitter.finish();
     return .{ .allocator = allocator, .insns = insns };
+}
+
+/// 使用 `/etc/services` 文本编译过滤器；`services_text` 在调用期间有效即可。
+pub fn compileWithServiceText(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    services_text: []const u8,
+) CompileError!Program {
+    const services = try parseServices(allocator, services_text);
+    defer allocator.free(services);
+    return compileWithServices(allocator, text, services);
 }
 
 /// 在给定帧上执行程序（经典 BPF 子集解释器）；返回是否接受。
@@ -1452,6 +1679,107 @@ test "bpf_filter_ipv6_transport_ports" {
     ));
 }
 
+test "bpf_filter_service_names" {
+    const allocator = std.testing.allocator;
+    const ipv6_source = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 1,
+    });
+    const ipv6_destination = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 2,
+    });
+
+    var http = try compile(allocator, "port http");
+    defer http.deinit();
+    try std.testing.expect(matches(
+        &http,
+        &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 80, 0),
+    ));
+    try std.testing.expect(matches(
+        &http,
+        &ipv6TransportFrame(ipv6_source, ipv6_destination, 6, 50000, 80),
+    ));
+    try std.testing.expect(!matches(
+        &http,
+        &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 80, 0),
+    ));
+    try std.testing.expect(!matches(
+        &http,
+        &ipv6TransportFrame(ipv6_source, ipv6_destination, 17, 50000, 80),
+    ));
+
+    var domain = try compile(allocator, "port domain");
+    defer domain.deinit();
+    try std.testing.expect(matches(
+        &domain,
+        &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 53, 0),
+    ));
+    try std.testing.expect(matches(
+        &domain,
+        &ipv6TransportFrame(ipv6_source, ipv6_destination, 17, 5353, 53),
+    ));
+
+    var range = try compile(allocator, "portrange ftp-data-ftp");
+    defer range.deinit();
+    try std.testing.expect(matches(
+        &range,
+        &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 20, 21, 0),
+    ));
+    try std.testing.expect(!matches(
+        &range,
+        &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 20, 21, 0),
+    ));
+
+    try std.testing.expectError(
+        error.InvalidFilter,
+        compile(allocator, "udp port http"),
+    );
+    try std.testing.expectError(
+        error.InvalidFilter,
+        compile(allocator, "port no-such-service"),
+    );
+
+    const service_text =
+        "# service fixture\n" ++
+        "my-http 8080/tcp web-alt # alias\n" ++
+        "my-dns 5353/tcp\n" ++
+        "my-dns 5353/udp\n" ++
+        "ignored 4444/sctp\n";
+    var custom = try compileWithServiceText(
+        allocator,
+        "port my-http",
+        service_text,
+    );
+    defer custom.deinit();
+    try std.testing.expect(matches(
+        &custom,
+        &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 8080, 0),
+    ));
+    try std.testing.expect(!matches(
+        &custom,
+        &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 8080, 0),
+    ));
+
+    var alias = try compileWithServiceText(
+        allocator,
+        "tcp dst port web-alt",
+        service_text,
+    );
+    defer alias.deinit();
+    try std.testing.expect(matches(
+        &alias,
+        &ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 8080, 0),
+    ));
+
+    const ambiguous = [_]ServiceEntry{
+        .{ .name = "ambiguous", .port = 100, .protocol = 6 },
+        .{ .name = "ambiguous", .port = 200, .protocol = 17 },
+    };
+    try std.testing.expectError(
+        error.Unsupported,
+        compileWithServices(allocator, "port ambiguous", &ambiguous),
+    );
+}
+
 test "bpf_filter_official_ip_or_not_ip" {
     // 官方 netwibtest_net_sniff.c 使用的过滤器 "ip or not ip"（恒真）。
     const allocator = std.testing.allocator;
@@ -1467,7 +1795,6 @@ test "bpf_filter_official_ip_or_not_ip" {
 
 test "bpf_filter_rejects_unsupported_and_invalid" {
     const allocator = std.testing.allocator;
-    try std.testing.expectError(error.Unsupported, compile(allocator, "port http"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "icmp port 80"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 protochain 6"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "host"));

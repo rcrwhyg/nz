@@ -839,6 +839,14 @@
      显式拒绝。新增 `bpf_filter_ipv6_transport_ports` 覆盖 TCP/UDP、
      src/dst、端口范围、双栈组合与反例；剩余服务名、`len`/`byte` 表达式、
      扩展头链与降权。
+215. **BPF 过滤器服务名端口**：新增 `ServiceEntry`、
+     `compileWithServices` 与 `compileWithServiceText`；解析 `/etc/services`
+     的注释、别名与 TCP/UDP 条目，真实 `Sniff.open` 从系统文件加载并在失败时
+     回退内置常用表，假后端/纯编译器使用内置表。服务名同时约束端口与协议，
+     `port domain` 允许 TCP/UDP 53，`port http` 只匹配 TCP 80；未知服务、
+     协议冲突或同名多端口显式失败。新增 `bpf_filter_service_names` 覆盖双栈、
+     别名、自定义服务文本、冲突与未知服务；剩余 IPv6 扩展头链、`len`/`byte`
+     表达式与降权。
 
 ## 当前闸与状态
 
