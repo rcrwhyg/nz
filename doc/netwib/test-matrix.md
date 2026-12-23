@@ -56,9 +56,10 @@
 | `pkt_conv.c` | `pkt/conv.zig`：`conv_ether_to_null_loop_linuxsll_vectors`、`conv_linuxsll_broadcast_to_ether_addresses`、`conv_null_loop_host_order_and_ip_family`、`conv_known_dlt_matrix_roundtrip`、`conv_new_dlt_rejects_malformed` | ⚠️ | ether/raw/null/loop/linux-sll 已覆盖；PPP 与其余 DLT 待续 |
 | `pkt_ipfrag.c` | `pkt/ipfrag.zig`：`ipfrag_split_rounds_to_8`、`ipfrag_total_size_limit_and_no_fragment_passthrough`、`ipfrag_copies_only_fragmentable_options`、`ipfrag_rejects_impossible_limit_and_ipv6`、`ipfrag_ipv6_split_rounds_to_8`、`ipfrag_ipv6_unfragmentable_extensions_and_fragment_id`、`ipfrag_ipv6_rejects_existing_fragment`；`pkt/reasm.zig`：`ipfrag_reassemble_two_frags`、`ipfrag_reassemble_ipv6_fragments`、`ipfrag_reassemble_ipv6_unfragmentable_extensions`、`TcpReorderer` 流式重排（由 sniff 过滤测试覆盖） | ⚠️ | IPv4/IPv6 分片与重组首期已覆盖；重叠片策略、IPv6 原子分片规范化与完整 TCP 字节流重组待续 |
 | `pkt_ip4opt.c` / `ip4opts.c` | `pkt/ip4opt.zig`：`ip4opt_end_noop_and_defaults`、`ip4opt_record_route_vector_and_roundtrip`、`ip4opt_source_route_vectors_and_roundtrip`、`ip4opt_timestamp_all_flags_roundtrip`、`ip4opt_rejects_invalid_and_truncated_options` | ✅ | END/NOOP/RR/Timestamp（TS/IPTS/IPPTS）/LSRR/SSRR 类型化编解码；Security/Stream 按上游显式未实现 |
+| `pkt_tcpopt.c` / `tcpopts.c` | `pkt/tcpopt.zig`：`tcpopt_defaults_and_echo_request_random`、`tcpopt_fixed_vectors_and_roundtrip`、`tcpopt_sack_blocks_and_roundtrip`、`tcpopt_rejects_invalid_and_truncated_options` | ✅ | END/NOOP/MSS/Window Scale/SACK Permitted/SACK/Echo/Timestamp/CC/CCNEW/CCECHO；固定长度与 SACK 上限校验 |
 | `pkt_icmp6nd.c` | `pkt/icmp6nd.zig`：`icmp6nd_init_defaults`、`icmp6nd_all_five_options_roundtrip`、`icmp6nd_iterator_and_redirect_truncation`、`icmp6nd_rejects_malformed_options` | ✅ | 5 种 ND options、默认值、迭代器、redirect 8 字节裁剪及畸形拒绝 |
 | `pkt_ip6ext.c` / `ip6exts` | `pkt/ip6ext.zig`：`ipv6_ext_all_header_types_roundtrip`、`ipv6_ext_chain_iterator_and_array_display`、`ipv6_ext_iterator_stops_after_nonzero_fragment`、`ipv6_ext_rejects_malformed_headers` | ✅ | Hop-by-Hop/Destination/Routing/Fragment/AH 编解码、链迭代与 array 字段 |
-| `pkt_icmp4/icmp6/tcpopt/tcpopts/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
+| `pkt_icmp4/icmp6/layer/packet/debug/priv` | — | ⏳ | 按 `spec/netwib/pkt.md` 后续分期提取 |
 
 ## shw / sys
 
@@ -80,7 +81,7 @@
 
 ## 待提取队列（随实现进度）
 
-- `tcpopt(s)`：待 TCP options 语义实现；IPv4 options 与 `pkt_ip6ext` 已覆盖
+- `layer` / `packet` 与稀有 DLT：待对应能力实现；IPv4/TCP options 与 `pkt_ip6ext` 已覆盖
 - `conv` 其余 DLT / `layer` / `packet`：待对应能力实现
 - `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
 - `shw_*`：工具 13/14+ 后置

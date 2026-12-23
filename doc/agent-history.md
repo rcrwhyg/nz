@@ -932,6 +932,13 @@
      pointer、槽位、overflow 与畸形输入均有校验。新增 5 组向量/往返/拒绝
      验收并从 `pkt.zig` 导出；`pkt` 仍因 TCP options、IPv6 扩展内 option、
      重叠分片、稀有 DLT 与完整 TCP 流重组保持 partial（计数 4 不变）。
+229. **TCP options 类型化编解码**：新增 `pkt/tcpopt.zig`，覆盖 END、NOOP、
+     MSS、Window Scale、SACK Permitted、SACK（最多 4 block）、Echo
+     Request/Reply、Timestamp 与 CC/CCNEW/CCECHO 的编码、单步解码和
+     `initDefault`（Window Scale 缺省 1，Echo Request 使用可注入随机初值）。
+     新增 4 组默认值/向量/SACK/畸形拒绝验收并从 `pkt.zig` 导出；`pkt` 仍因
+     IPv6 扩展内 option、重叠分片、稀有 DLT 与完整 TCP 流重组保持 partial
+     （计数 4 不变）。
 
 ## 当前闸与状态
 

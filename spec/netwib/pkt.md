@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展内 option 语义解析、TCP options 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展内 option 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -16,7 +16,7 @@
 - IPv6：traffic class、flow label、next header、hop limit、src/dst、extensions；payload length 默认自动
 - ARP/RARP：op 与各方 Eth/IP
 - UDP：sport/dport/len/checksum（默认自动，含伪头）
-- TCP：端口、seq/ack、标志、window、urgent、options、doff/checksum 默认自动
+- TCP：端口、seq/ack、标志、window、urgent、options、doff/checksum 默认自动；options 支持 END、NOOP、MSS、Window Scale、SACK Permitted/SACK、Echo、Timestamp 与 CC 类型化编解码
 - ICMPv4 / ICMPv6（含 Neighbor Solicitation/Advertisement 等邻居报文）
 - Neighbor Discovery options：source/destination link-layer address、prefix
   information、redirected header、MTU；可整段迭代解析，畸形长度与未知类型
@@ -34,9 +34,9 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 
 ## Zig 形状
 
-每层一个结构 + `encode`/`decode`；IPv4 选项由 `pkt/ip4opt.zig` 提供
-`Option` 联合与单步解码；packet 是有序层或枚举树。输入输出 `[]const u8` /
-`ByteBuffer`。禁止 `netwib_*`。本闸不加入 pcap 依赖。
+每层一个结构 + `encode`/`decode`；IPv4/TCP 选项分别由 `pkt/ip4opt.zig`、
+`pkt/tcpopt.zig` 提供 `Option` 联合与单步解码；packet 是有序层或枚举树。
+输入输出 `[]const u8` / `ByteBuffer`。禁止 `netwib_*`。本闸不加入 pcap 依赖。
 ## 非目标
 
 - 不是 Wireshark 式协议树；DNS/DHCP 等「extended」解码可后置到 shw/应用 spec
@@ -222,14 +222,26 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - [x] `ip4opt_timestamp_all_flags_roundtrip`
 - [x] `ip4opt_rejects_invalid_and_truncated_options`
 
+## TCP options（2026-12-10）
+
+- 新增 `pkt/tcpopt.zig`（导出于 `nz_net.pkt.tcpopt`）：END、NOOP、MSS、
+  Window Scale、SACK Permitted、SACK（最多 4 block）、Echo Request/Reply、
+  Timestamp、CC/CCNEW/CCECHO 的类型化编码与单步解码。
+- `initDefault` 对齐上游默认值：Window Scale 为 1，Echo Request 通过可注入
+  `random.nextU16()` 生成 `1..65535`；解码严格校验固定长度、option 最大
+  40 字节、SACK 块对齐与上限。
+- [x] `tcpopt_defaults_and_echo_request_random`
+- [x] `tcpopt_fixed_vectors_and_roundtrip`
+- [x] `tcpopt_sack_blocks_and_roundtrip`
+- [x] `tcpopt_rejects_invalid_and_truncated_options`
+
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：IPv6 五类扩展头已具备类型化编解码、链迭代
 与 array 展示，但 Hop-by-Hop/Destination 内部 option 仍保持原始字节；ICMPv6
 已覆盖 netwib 的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6
 重组首期均允许缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态
-（其它 htype/ptype 显式拒绝）；TCP options 语义解析、稀有 DLT、全部 ICMP
-码点后续列出。
+（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 
