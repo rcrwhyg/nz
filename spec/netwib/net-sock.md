@@ -61,6 +61,9 @@
 - `serverLocalIp` 统一 Udp/Tcp 服务端未指定 `local_ip` 时的地址族选择；
   `sock_server_realeasy_ip4` 用默认 `.ip4` 真实绑定 `0.0.0.0:0`，与 IPv4
   客户端在回环完成 request/response 往返。
+- `effectiveClientInitMode` 同时检查 `init_mode` 与 `device` / 源/目的 MAC；
+  虚拟字段存在时，即使调用方保留默认 `.real`，UDP/TCP 客户端也按 VIRT
+  显式返回 `NotImplemented`，不静默走真实套接字。
 
 ## 非目标
 
@@ -87,7 +90,7 @@
 - [x] `sock_tcp_server_accepted_local_address_on_wildcard_bind`：通配监听接受后保留实际本端 IP
 - [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
 - [x] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 REALEASY，通配绑定并完成 IPv4 UDP 往返
-- [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
+- [x] `sock_virt_when_device_set`：客户给 `--device` 时或字段推导为 VIRT，UDP/TCP 真实客户端均显式拒绝
 - [ ] `sock_src_port_zero_system`：REAL 客户 `--src-port 0` 由假后端分配
 - [ ] `sock_real_ignored_in_ci`：真套接字路径 feature/忽略
 

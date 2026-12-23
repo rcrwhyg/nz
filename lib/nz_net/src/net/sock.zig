@@ -102,7 +102,7 @@ pub const UdpClient = struct {
     /// 打开 UDP 客户端；当前仅支持非虚拟 REAL/REALEASY 路径。
     pub fn open(io: std.Io, info: SockInfo) err.Error!UdpClient {
         if (info.socket_type != .udp_client) return err.Error.NotImplemented;
-        if (info.init_mode == .virt) return err.Error.NotImplemented;
+        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
         if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
             return err.Error.NotImplemented;
         }
@@ -484,7 +484,7 @@ pub const TcpClient = struct {
     /// IP 选项。
     pub fn open(io: std.Io, info: SockInfo) err.Error!TcpClient {
         if (info.socket_type != .tcp_client) return err.Error.InvalidParameter;
-        if (info.init_mode == .virt) return err.Error.NotImplemented;
+        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
         if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
             return err.Error.NotImplemented;
         }
@@ -668,6 +668,17 @@ pub fn clientInitMode(
         return .virt;
     }
     return .real;
+}
+
+fn effectiveClientInitMode(info: SockInfo) InitMode {
+    if (clientInitMode(
+        info.device != null,
+        info.source_ethernet != null,
+        info.destination_ethernet != null,
+    ) == .virt) {
+        return .virt;
+    }
+    return info.init_mode;
 }
 
 /// 按对照 `netwox_sockinfo_init_arg` 选择服务端初始化路径。
@@ -1270,6 +1281,43 @@ test "sock_udp_init_mode_routing" {
     try std.testing.expectEqual(
         InitMode.virt,
         serverInitMode(false, true, true, false),
+    );
+}
+
+// spec `sock_virt_when_device_set`
+test "sock_virt_when_device_set" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const destination = try IpAddress.parse("192.0.2.43");
+
+    try std.testing.expectEqual(
+        InitMode.virt,
+        clientInitMode(true, false, false),
+    );
+    const derived = SockInfo{
+        .socket_type = .udp_client,
+        .device = "lo0",
+        .remote_ip = destination,
+        .remote_port = 53,
+    };
+    try std.testing.expectEqual(InitMode.real, derived.init_mode);
+    try std.testing.expectEqual(
+        InitMode.virt,
+        effectiveClientInitMode(derived),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        UdpClient.open(io, derived),
+    );
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .device = "lo0",
+            .remote_ip = destination,
+            .remote_port = 53,
+        }),
     );
 }
 

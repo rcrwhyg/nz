@@ -739,6 +739,10 @@
     本地 IP 时的地址族绑定；`sock_server_realeasy_ip4` 用默认 `ip4` 真实绑定
     `0.0.0.0:0`，并在 IPv4 回环完成 UDP request/response 往返。库 spec
     未勾选数由 8 降为 7。
+197. **`net-sock` 客户端 VIRT 判定**：新增 `effectiveClientInitMode`，
+    UDP/TCP 客户端打开前同时检查显式 `init_mode` 与 `device`/源/目的 MAC；
+    虚拟字段存在时即使默认 `.real` 也显式 `NotImplemented`，避免静默打开
+    真实 socket。库 spec 未勾选数由 7 降为 6。
 
 ## 当前闸与状态
 
