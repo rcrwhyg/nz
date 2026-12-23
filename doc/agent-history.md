@@ -862,6 +862,12 @@
      `bpf_filter_length_expressions` 覆盖六种关系、别名、无空格语法、十六进制、
      布尔组合与非法/算术表达式拒绝；剩余 IPv6 扩展头链与 `byte`/算术载荷
      表达式。
+218. **BPF 过滤器 `byte` 表达式**：按系统 libpcap 实测语法实现
+     `byte <offset> (=|==|<|>) <value>`，使用单字节 `BPF_LD|BPF_B|BPF_ABS`
+     与 `JEQ/JGT/JGE`；支持十六进制/二进制/八进制常量、越界自然不匹配与
+     布尔组合。`!=`、`&` 与算术操作数按旧版语法拒绝；`ether[...]`/`ip[...]`
+     算术载荷访问显式 `Unsupported`。新增 `bpf_filter_byte_expressions`；
+     `net-sniff` 剩余 IPv6 扩展头链端口追踪与 packet accessor 算术表达式。
 
 ## 当前闸与状态
 
