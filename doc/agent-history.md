@@ -881,6 +881,12 @@
      头或更深链停止。新增 `bpf_filter_ipv6_extension_port_chain` 覆盖
      0/2/4 扩展头、AH 长度、TCP/UDP/裸端口、组合谓词、5 跳边界与 Fragment
      拒绝；剩余动态偏移与完整算术载荷表达式。
+221. **BPF 载荷算术表达式**：载荷访问方括号内支持常量算术表达式（括号、
+     `+ - * / % & | ^ << >>`），访问值后支持运算链并按 C 优先级经
+     shunting-yard 归约为 BPF ALU 指令；解释器补齐 SUB/MUL/DIV/MOD/OR/XOR/NEG
+     ALU 语义。新增 `bpf_filter_packet_arithmetic` 覆盖索引/宽度表达式、
+     位/移位/乘除/优先级、除零拒绝与动态索引拒绝；剩余动态索引与多访问器
+     嵌套表达式。
 
 ## 当前闸与状态
 
