@@ -213,10 +213,7 @@ pub const UdpServer = struct {
             return err.Error.NotImplemented;
         }
 
-        const local_ip: IpAddress = info.local_ip orelse switch (info.address_family) {
-            .ip4 => IpAddress{ .v4 = Ipv4Address.unspecified() },
-            .ip6 => IpAddress{ .v6 = Ipv6Address.zero() },
-        };
+        const local_ip = serverLocalIp(info);
         const bind_address = toStdAddress(local_ip, info.local_port);
         const socket = bind_address.bind(io, .{
             .mode = .dgram,
@@ -606,10 +603,7 @@ pub const TcpServer = struct {
             return err.Error.NotImplemented;
         }
 
-        const local_ip: IpAddress = info.local_ip orelse switch (info.address_family) {
-            .ip4 => IpAddress{ .v4 = Ipv4Address.unspecified() },
-            .ip6 => IpAddress{ .v6 = Ipv6Address.zero() },
-        };
+        const local_ip = serverLocalIp(info);
         const listen_address = toStdAddress(local_ip, info.local_port);
         const listener = listen_address.listen(io, .{
             .kernel_backlog = 16,
@@ -686,6 +680,14 @@ pub fn serverInitMode(
     if (device_set or source_ethernet_set) return .virt;
     if (source_ip_set or ip4_options_set) return .real;
     return .real_easy;
+}
+
+/// 服务端未显式给本地 IP 时，按地址族选择未指定绑定地址。
+fn serverLocalIp(info: SockInfo) IpAddress {
+    return info.local_ip orelse switch (info.address_family) {
+        .ip4 => .{ .v4 = Ipv4Address.unspecified() },
+        .ip6 => .{ .v6 = Ipv6Address.zero() },
+    };
 }
 
 /// 假 UDP 响应。
@@ -1384,6 +1386,48 @@ test "sock_udp_server_rejects_virt_options_and_wrong_type" {
             .ip6_extensions = &.{17},
         }),
     );
+}
+
+// spec `sock_server_realeasy_ip4`
+test "sock_server_realeasy_ip4" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const mode = serverInitMode(false, false, false, false);
+    try std.testing.expectEqual(InitMode.real_easy, mode);
+    const info = SockInfo{
+        .socket_type = .udp_server,
+        .init_mode = mode,
+        .local_port = 0,
+    };
+    try std.testing.expectEqual(AddressFamily.ip4, info.address_family);
+    try std.testing.expect(
+        serverLocalIp(info).eql(.{
+            .v4 = Ipv4Address.unspecified(),
+        }),
+    );
+
+    var server = try UdpServer.open(io, info);
+    defer server.close();
+    try std.testing.expect(server.localPort() != 0);
+    try std.testing.expect(fromStdAddress(server.socket.address) == .v4);
+
+    const loopback = try IpAddress.parse("127.0.0.1");
+    var client = try UdpClient.open(io, .{
+        .socket_type = .udp_client,
+        .remote_ip = loopback,
+        .remote_port = server.localPort(),
+    });
+    defer client.close();
+
+    try client.send("ping");
+    var buffer: [16]u8 = undefined;
+    const request = (try server.receive(&buffer, 2000)).?;
+    try std.testing.expectEqualStrings("ping", request.data);
+    try server.sendTo(request.source, request.source_port, "pong");
+    const reply = (try client.receive(&buffer, 2000)).?;
+    try std.testing.expectEqualStrings("pong", reply.data);
 }
 
 test "sock_fake_udp_server_records_reply_to_requester" {

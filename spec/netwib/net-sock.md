@@ -58,6 +58,9 @@
   顺序接受/处理连接，每连接线程化待后续切片。
 - 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
   仍只依赖假通道，不对公网、不依赖 root。
+- `serverLocalIp` 统一 Udp/Tcp 服务端未指定 `local_ip` 时的地址族选择；
+  `sock_server_realeasy_ip4` 用默认 `.ip4` 真实绑定 `0.0.0.0:0`，与 IPv4
+  客户端在回环完成 request/response 往返。
 
 ## 非目标
 
@@ -83,7 +86,7 @@
 - [x] `sock_tcp_server_loopback_accept_roundtrip`：真实回环监听、接受、对端/本地端口与双向收发
 - [x] `sock_tcp_server_accepted_local_address_on_wildcard_bind`：通配监听接受后保留实际本端 IP
 - [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
-- [ ] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 easy
+- [x] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 REALEASY，通配绑定并完成 IPv4 UDP 往返
 - [ ] `sock_virt_when_device_set`：客户给 `--device` 时 init 路径为 VIRT
 - [ ] `sock_src_port_zero_system`：REAL 客户 `--src-port 0` 由假后端分配
 - [ ] `sock_real_ignored_in_ci`：真套接字路径 feature/忽略

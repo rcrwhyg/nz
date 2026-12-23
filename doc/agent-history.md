@@ -735,6 +735,10 @@
     第一块 loopback/ethernet 设备尝试真实打开；权限、设备或平台能力不可用
     时显式跳过，有权限时断言 DLT/未结束状态并关闭。库 spec 未勾选数由
     9 降为 8；`net-sniff` 已无未勾选验收，但重组/重排与过滤器扩展仍列 partial。
+196. **`net-sock` REALEASY IPv4 服务端**：抽出 `serverLocalIp` 统一未指定
+    本地 IP 时的地址族绑定；`sock_server_realeasy_ip4` 用默认 `ip4` 真实绑定
+    `0.0.0.0:0`，并在 IPv4 回环完成 UDP request/response 往返。库 spec
+    未勾选数由 8 降为 7。
 
 ## 当前闸与状态
 
