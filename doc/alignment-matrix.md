@@ -277,7 +277,7 @@
 
 | 模块 | 状态 | 已勾选 | 未勾选 | 文件 |
 |---|---|---:|---:|---|
-| `net-host` | partial | 3 | 0 | `spec/netwib/net-host.md` |
+| `net-host` | partial | 5 | 0 | `spec/netwib/net-host.md` |
 | `net-sniff` | partial | 6 | 3 | `spec/netwib/net-sniff.md` |
 | `net-sock` | partial | 16 | 4 | `spec/netwib/net-sock.md` |
 | `net-spoof` | partial | 5 | 2 | `spec/netwib/net-spoof.md` |

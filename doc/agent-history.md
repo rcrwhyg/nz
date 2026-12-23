@@ -718,6 +718,10 @@
     同名测试，把 `device_list_real_ignored_in_ci` 落到 `system_inventory.zig`
     的真实 Linux/macOS 路径；CI 不依赖 root，不支持平台显式跳过。spec
     勾选后库 spec 未勾选数由 12 降为 11，10 个 partial 库 spec 仍待补齐。
+192. **`net-host` 全地址前向解析**：新增 `ResolvedHost` 与 `resolveAll`，
+    系统后端消费全部 lookup 结果并保留 IPv4/IPv6 地址与 canonical name，
+    假后端支持多地址与规范名回放；非法名称错误路径同时覆盖两套 API。
+    `net-host` 仍是 partial，显式 DNS server 与反向解析待后续补齐。
 
 ## 当前闸与状态
 
