@@ -801,6 +801,13 @@
     boots/time 缓存、认证响应校验与篡改拒绝。新增 USM 向量、默认开启认证、
     engine 探测往返与坏摘要四组库测试，并更新工具 159–164 的 v3 会话/发送
     测试与 spec；`snmp_v3_md5auth_default_on` 勾选后库 spec 未勾选验收降为 0。
+210. **`net-host` 补全**：`resolveFirstIp` 改为等待 IPv4 或队列结束，对齐
+     `netwib_ip_init_buf_best` 的 HN4→HN6 顺序；`SystemHostResolver` 增加
+     显式 DNS server 的 A/AAAA 前向查询、TCP 截断回退与反向 PTR 查询，
+     并解析 `/etc/hosts`/别名及 `/etc/resolv.conf` nameserver。新增
+     `DnsQuery` 注入点与 `ReverseResolution`、假后端反向回放，覆盖前向
+     顺序、PTR、hosts/resolv.conf 与假解析器四组测试；`net-host` 从
+     partial 转为 implemented，partial 库 spec 由 9 降为 8。
 
 ## 当前闸与状态
 

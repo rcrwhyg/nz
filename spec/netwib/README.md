@@ -9,7 +9,7 @@
 | [err.md](err.md) | 错误分区与 `Result` — **implemented** |
 | [dat.md](dat.md) | buf、编解码、Internet checksum — **implemented** |
 | [net-addr.md](net-addr.md) | IP/Eth/port 与集合语法 — **implemented** |
-| [net-host.md](net-host.md) | 主机名系统解析与假后端 — **partial** |
+| [net-host.md](net-host.md) | 主机名前后向解析、显式 DNS 与假后端 — **implemented** |
 | [net-device.md](net-device.md) | 网卡列举（测试用假后端）— **implemented** |
 | [net-conf.md](net-conf.md) | 本机 IP/ARP/路由与到达（假后端）— **implemented** |
 | [pkt.md](pkt.md) | 分层编解码、conv、分片 — **partial**（Eth+IPv4+UDP） |

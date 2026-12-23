@@ -26,7 +26,7 @@
 
 | 原版用例 | nz 模块 / 测试 | 状态 | 说明 |
 |----------|----------------|------|------|
-| `net_ip.c` | `net/ip.zig`：`ipv4_parse_and_format`、`ipv6_parse_compressed_and_embedded_v4`、`ip_address_union_parse_and_eql`、`ipv4_u32_and_ipv6_u128_roundtrip` | ✅ | `init_*/to_*` 映射为 parse/fromU32/fromU128 |
+| `net_ip.c` | `net/ip.zig`：`ipv4_parse_and_format`、`ipv6_parse_compressed_and_embedded_v4`、`ip_address_union_parse_and_eql`、`ipv4_u32_and_ipv6_u128_roundtrip`；`net/host.zig`：`host_*`（9 条，含显式 DNS A/AAAA/PTR、hosts/resolv.conf 与假反向） | ⚠️ | `init_*/to_*` 映射为 parse/fromU32/fromU128；远端/真实 DNS 53 不在 CI 访问 |
 | `net_ips.c` | `net/ip_set.zig`：`ip_*`（16 条）、`expandSortedUnique`、`canonicalRanges` | ⚠️ | nz 用文本语法 + 展开/规范区间；含点分掩码；官方 add/del API 不复制 |
 | `net_eth.c` / `net_eths.c` / `net_ethsi.c` | `net/ethernet.zig`：`eth_*`（8 条） | ✅ | 解析、% 去端点、集合 |
 | `net_port.c` / `net_ports.c` / `net_portsi.c` | `net/port_set.zig`：`port_*`（7 条） | ⚠️ | 文本语法 + 迭代；官方索引 API 不复制 |

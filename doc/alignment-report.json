@@ -23,7 +23,7 @@
     "not_implemented_returns": 255,
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
-    "library_partial": 9,
+    "library_partial": 8,
     "library_unchecked": 0
   },
   "tools": [
@@ -29898,14 +29898,6 @@
     }
   ],
   "libraries": [
-    {
-      "module": "net-host",
-      "path": "spec/netwib/net-host.md",
-      "status": "partial",
-      "checked": 5,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
     {
       "module": "net-sniff",
       "path": "spec/netwib/net-sniff.md",

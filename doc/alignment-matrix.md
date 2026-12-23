@@ -41,7 +41,7 @@
 | 含 `NotImplemented` 返回证据的工具 | 101 |
 | `NotImplemented` 去重源文件 | 101 |
 | `NotImplemented` 去重生产返回 | 255 |
-| `partial` 库 spec | 9 |
+| `partial` 库 spec | 8 |
 | 库 spec 未勾选验收 | 0 |
 
 ## 工具矩阵
@@ -277,7 +277,6 @@
 
 | 模块 | 状态 | 已勾选 | 未勾选 | 文件 |
 |---|---|---:|---:|---|
-| `net-host` | partial | 5 | 0 | `spec/netwib/net-host.md` |
 | `net-sniff` | partial | 9 | 0 | `spec/netwib/net-sniff.md` |
 | `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
 | `net-spoof` | partial | 7 | 0 | `spec/netwib/net-spoof.md` |
