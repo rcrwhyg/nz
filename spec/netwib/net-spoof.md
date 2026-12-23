@@ -27,6 +27,9 @@
 - `LinkSpoof.dlt()` / `FakeSpoof.dlt()`：报告通道 DLT；链路通道当前为 `ether`。
 - `send(frame)`：帧须含完整以太网头（≥ 14 字节）；目标 MAC 与 ethertype
   取自帧本身（`sockaddr_ll` 的 `sll_halen/address/protocol`）。
+- `sendLinkFrame(channel, frame)` 在发送前强制通道 `dlt() == .ether`；
+  非 Ethernet（如假 raw 通道）返回 `InvalidParameter` 且不写出；`IpSpoof`
+  的 link 路径及假后端验收复用该护栏。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。
 
@@ -47,7 +50,6 @@
 ### 待续
 
 - `IpSpoof` link 路径 IPv4 分片（依赖 `pkt/ipfrag`）
-- `spoof_link_rejects_non_ether`（DLT 校验在 conv/packet 层接入后）
 - macOS raw/BPF 后端与 Windows 后端
 
 ## 非目标
@@ -66,10 +68,10 @@
 - [x] `spoof_ip_packet_family_and_link_targets`：IPv4/IPv6 报文版本、
   link 目的地址与 EtherType
 - [x] `spoof_ip_link_frame_ipv6`：IPv6 Ethernet 封装逐字节正确
+- [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
 
 后续分期：
 
-- [ ] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败
 - [ ] `spoof_real_ignored_in_ci`：真发送路径 feature/忽略
 
 CI 全走假后端；Linux 真路径只做编译期检查，不发真帧。

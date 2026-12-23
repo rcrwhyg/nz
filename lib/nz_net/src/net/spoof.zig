@@ -77,6 +77,12 @@ pub const LinkSpoof = struct {
     }
 };
 
+/// 通过链路通道发送一帧；通道 DLT 必须为 Ethernet。
+pub fn sendLinkFrame(channel: anytype, frame: []const u8) err.Error!void {
+    if (channel.dlt() != .ether) return err.Error.InvalidParameter;
+    return channel.send(frame);
+}
+
 /// 假发送通道：记录发出的帧（测试注入）。
 pub const FakeSpoof = struct {
     allocator: std.mem.Allocator,
@@ -453,7 +459,7 @@ pub const IpSpoof = struct {
             packet,
         );
         defer self.allocator.free(frame);
-        try channel.send(frame);
+        try sendLinkFrame(&channel, frame);
     }
 
     /// 逻辑 IP 通道的 DLT 为 raw。
@@ -515,6 +521,26 @@ test "spoof_link_fake_records_frame" {
     defer fake.deinit();
     const frame: [42]u8 = @splat(0xab);
     try fake.send(&frame);
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    try std.testing.expectEqualSlices(u8, &frame, fake.sent.items[0]);
+}
+
+// spec `spoof_link_rejects_non_ether`
+test "spoof_link_rejects_non_ether" {
+    const allocator = std.testing.allocator;
+    var fake = FakeSpoof.init(allocator);
+    defer fake.deinit();
+    fake.dlt_type = .raw;
+    const frame: [42]u8 = @splat(0xcd);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        sendLinkFrame(&fake, &frame),
+    );
+    try std.testing.expectEqual(@as(usize, 0), fake.sent.items.len);
+
+    fake.dlt_type = .ether;
+    try sendLinkFrame(&fake, &frame);
     try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try std.testing.expectEqualSlices(u8, &frame, fake.sent.items[0]);
 }

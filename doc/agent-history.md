@@ -752,6 +752,9 @@
     仅配置本地回环端点，不发包、不依赖 root，平台不支持时跳过。库 spec
     未勾选数由 5 降为 4；`net-sock` 已无未勾选验收但仍保留 VIRT、本地绑定、
     IP 选项与 Windows TCP 读取缺口。
+200. **`net-spoof` 链路 DLT 护栏**：新增 `sendLinkFrame`，发送前强制
+    `dlt() == .ether`；假 raw 通道返回 `InvalidParameter` 且不记录帧，
+    `IpSpoof` link 路径复用该护栏。库 spec 未勾选数由 4 降为 3。
 
 ## 当前闸与状态
 
