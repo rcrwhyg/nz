@@ -8,6 +8,7 @@
 //!   TCP/UDP；不追踪 IPv6 扩展头链）
 //! - 长度：`len <op> N`、`less N`（`<=`）、`greater N`（`>=`），`N` 为常量
 //! - 字节：`byte offset (=|==|<|>) value`，按帧内字节偏移读取单字节
+//! - 载荷：`ether|ip|ip6[offset(:size)] [& mask] <op> value`（常量偏移）
 //! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
@@ -147,6 +148,23 @@ const ByteCheck = struct {
     value: u32,
 };
 
+const PacketAccessLayer = enum { ether, ip, ip6 };
+
+const PacketAccess = struct {
+    layer: PacketAccessLayer,
+    offset: u32,
+    width: u8,
+    mask: ?u32,
+    op: RelOp,
+    value: u32,
+};
+
+const PacketAccessStart = struct {
+    layer: PacketAccessLayer,
+    offset: u32,
+    width: u8,
+};
+
 const Pred = struct {
     ether_type: ?u16 = null,
     ip_proto: ?u8 = null,
@@ -166,6 +184,7 @@ const Pred = struct {
     } = null,
     length: ?LengthCheck = null,
     byte_check: ?ByteCheck = null,
+    packet_access: ?PacketAccess = null,
 };
 
 const Expr = union(enum) {
@@ -432,6 +451,41 @@ const Parser = struct {
                     .op = op,
                     .value = value,
                 };
+            } else if (try parsePacketAccessStart(current)) |start| {
+                var access = PacketAccess{
+                    .layer = start.layer,
+                    .offset = start.offset,
+                    .width = start.width,
+                    .mask = null,
+                    .op = .eq,
+                    .value = 0,
+                };
+                switch (start.layer) {
+                    .ether => {},
+                    .ip => try setEtherType(&pred, ethertype_ip4),
+                    .ip6 => try setEtherType(&pred, ethertype_ip6),
+                }
+                const lookahead = self.peek() orelse return error.InvalidFilter;
+                if (lookahead.kind == .word and std.mem.eql(u8, lookahead.text, "&")) {
+                    _ = self.next();
+                    const mask_token = self.next() orelse return error.InvalidFilter;
+                    if (mask_token.kind != .word) return error.InvalidFilter;
+                    access.mask = parseLengthConstant(mask_token.text) orelse
+                        return error.InvalidFilter;
+                }
+                const op_token = self.next() orelse return error.InvalidFilter;
+                if (op_token.kind != .word) return error.InvalidFilter;
+                access.op = parseRelOp(op_token.text) orelse {
+                    if (isArithmeticOperator(op_token.text)) {
+                        return error.Unsupported;
+                    }
+                    return error.InvalidFilter;
+                };
+                const value_token = self.next() orelse return error.InvalidFilter;
+                if (value_token.kind != .word) return error.InvalidFilter;
+                access.value = parseLengthConstant(value_token.text) orelse
+                    return error.InvalidFilter;
+                pred.packet_access = access;
             } else if (std.ascii.eqlIgnoreCase(current, "host")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
@@ -527,7 +581,7 @@ const Parser = struct {
             pred.ipv6_host == null and pred.ipv6_net == null and
             pred.port == null and pred.port_range == null and pred.ip_proto == null and
             pred.length == null and pred.byte_check == null and
-            !pred.icmp6 and pred.ether_type == null)
+            pred.packet_access == null and !pred.icmp6 and pred.ether_type == null)
         {
             return error.InvalidFilter;
         }
@@ -629,6 +683,47 @@ fn parseLengthConstant(text: []const u8) ?u32 {
     }
     if (digits.len == 0) return null;
     return std.fmt.parseInt(u32, digits, radix) catch null;
+}
+
+fn parsePacketAccessStart(text: []const u8) CompileError!?PacketAccessStart {
+    const open = std.mem.indexOfScalar(u8, text, '[') orelse return null;
+    if (open == 0 or text.len < open + 2 or text[text.len - 1] != ']') {
+        return error.InvalidFilter;
+    }
+    const layer: PacketAccessLayer = if (std.ascii.eqlIgnoreCase(text[0..open], "ether"))
+        .ether
+    else if (std.ascii.eqlIgnoreCase(text[0..open], "ip"))
+        .ip
+    else if (std.ascii.eqlIgnoreCase(text[0..open], "ip6"))
+        .ip6
+    else
+        return error.Unsupported;
+
+    const inner = text[open + 1 .. text.len - 1];
+    if (inner.len == 0) return error.InvalidFilter;
+    const colon = std.mem.indexOfScalar(u8, inner, ':');
+    const offset_text = if (colon) |position| inner[0..position] else inner;
+    var width: u8 = 1;
+    if (colon) |position| {
+        const width_text = inner[position + 1 ..];
+        if (width_text.len == 0 or std.mem.indexOfScalar(u8, width_text, ':') != null) {
+            return error.InvalidFilter;
+        }
+        const parsed_width = parseLengthConstant(width_text) orelse
+            return error.InvalidFilter;
+        if (parsed_width != 1 and parsed_width != 2 and parsed_width != 4) {
+            return error.InvalidFilter;
+        }
+        width = @intCast(parsed_width);
+    }
+    for (offset_text) |ch| {
+        switch (ch) {
+            '+', '-', '*', '/', '%', '&', '|', '^', '<', '>' => return error.Unsupported,
+            else => {},
+        }
+    }
+    const offset = parseLengthConstant(offset_text) orelse return error.InvalidFilter;
+    return .{ .layer = layer, .offset = offset, .width = width };
 }
 
 fn macValue(mac: ethernet.EthernetAddress) MacValue {
@@ -876,6 +971,9 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
     }
     if (pred.length) |check| try compileLengthCheck(e, false_label, check);
     if (pred.byte_check) |check| try compileByteCheck(e, false_label, check);
+    if (pred.packet_access) |access| {
+        try compilePacketAccess(e, false_label, access);
+    }
     // 传输协议校验；未限定地址族时同时检查 IPv4 与 IPv6 固定头。
     if (pred.ip_proto) |proto| {
         if (pred.ether_type) |ether_type| {
@@ -1041,6 +1139,79 @@ fn compileByteCheck(
             false_label,
         ),
         else => return error.InvalidFilter,
+    }
+    e.place(next);
+}
+
+fn compilePacketAccess(
+    e: *Emitter,
+    false_label: usize,
+    access: PacketAccess,
+) CompileError!void {
+    const base_offset: u32 = switch (access.layer) {
+        .ether => 0,
+        .ip, .ip6 => 14,
+    };
+    const absolute_offset = std.math.add(u32, base_offset, access.offset) catch
+        return error.InvalidFilter;
+    const width_code: u16 = switch (access.width) {
+        1 => BPF_B,
+        2 => BPF_H,
+        4 => BPF_W,
+        else => return error.InvalidFilter,
+    };
+    _ = try e.emit(.{
+        .code = BPF_LD | width_code | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = absolute_offset,
+    });
+    if (access.mask) |mask| {
+        _ = try e.emit(.{
+            .code = BPF_ALU | BPF_AND | BPF_K,
+            .jt = 0,
+            .jf = 0,
+            .k = mask,
+        });
+    }
+    const next = try e.newLabel();
+    switch (access.op) {
+        .lt => try e.jumpTo(
+            BPF_JMP | BPF_JGE | BPF_K,
+            access.value,
+            false_label,
+            next,
+        ),
+        .le => try e.jumpTo(
+            BPF_JMP | BPF_JGT | BPF_K,
+            access.value,
+            false_label,
+            next,
+        ),
+        .gt => try e.jumpTo(
+            BPF_JMP | BPF_JGT | BPF_K,
+            access.value,
+            next,
+            false_label,
+        ),
+        .ge => try e.jumpTo(
+            BPF_JMP | BPF_JGE | BPF_K,
+            access.value,
+            next,
+            false_label,
+        ),
+        .eq => try e.jumpTo(
+            BPF_JMP | BPF_JEQ | BPF_K,
+            access.value,
+            next,
+            false_label,
+        ),
+        .ne => try e.jumpTo(
+            BPF_JMP | BPF_JEQ | BPF_K,
+            access.value,
+            false_label,
+            next,
+        ),
     }
     e.place(next);
 }
@@ -1675,7 +1846,7 @@ pub fn matches(program: *const Program, packet: []const u8) bool {
 
 test "bpf_filter_tokenize_rejects_unsupported" {
     const allocator = std.testing.allocator;
-    try std.testing.expectError(error.Unsupported, compile(allocator, "ether[0] & 1 != 0"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "tcp[12] = 0"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "len >> 1"));
 }
 
@@ -2143,6 +2314,69 @@ test "bpf_filter_byte_expressions" {
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "byte 0 & 1 = 1"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "byte 1+2 = 3"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "byte 0"));
+}
+
+test "bpf_filter_packet_accessors" {
+    const allocator = std.testing.allocator;
+    const ethernet_hit = [_]u8{ 1, 2, 3, 4 };
+    const ethernet_miss = [_]u8{ 2, 2, 3, 4 };
+    const ipv4 = ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0);
+    var ipv4_options = ipv4;
+    ipv4_options[14] = 0x46;
+    var ipv4_fragment = ipv4;
+    ipv4_fragment[21] = 0x01;
+    const ipv6 = ipv6Frame(
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 }),
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 }),
+    );
+    const udp_ipv6 = ipv6TransportFrame(
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 }),
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 }),
+        17,
+        1,
+        2,
+    );
+
+    var ether_mask = try compile(allocator, "ether[0] & 1 != 0");
+    defer ether_mask.deinit();
+    try std.testing.expect(matches(&ether_mask, &ethernet_hit));
+    try std.testing.expect(!matches(&ether_mask, &ethernet_miss));
+
+    var ip_ihl = try compile(allocator, "ip[0] & 0xf != 5");
+    defer ip_ihl.deinit();
+    try std.testing.expect(matches(&ip_ihl, &ipv4_options));
+    try std.testing.expect(!matches(&ip_ihl, &ipv4));
+    try std.testing.expect(!matches(&ip_ihl, &ipv6));
+
+    var ip_fragment = try compile(allocator, "ip[6:2] & 0x1fff = 0");
+    defer ip_fragment.deinit();
+    try std.testing.expect(matches(&ip_fragment, &ipv4));
+    try std.testing.expect(!matches(&ip_fragment, &ipv4_fragment));
+
+    var ether_type = try compile(allocator, "ether[12:2] = 0x0800");
+    defer ether_type.deinit();
+    try std.testing.expect(matches(&ether_type, &ipv4));
+    try std.testing.expect(!matches(&ether_type, &ipv6));
+
+    var ip6_next = try compile(allocator, "ip6[6] = 6");
+    defer ip6_next.deinit();
+    try std.testing.expect(matches(&ip6_next, &ipv6));
+    try std.testing.expect(!matches(&ip6_next, &udp_ipv6));
+    try std.testing.expect(!matches(&ip6_next, &ipv4));
+
+    var wider = try compile(allocator, "ether[0:4] > 0x01020303");
+    defer wider.deinit();
+    try std.testing.expect(matches(&wider, &ethernet_hit));
+
+    var out_of_range = try compile(allocator, "ether[100:2] = 0");
+    defer out_of_range.deinit();
+    try std.testing.expect(!matches(&out_of_range, &ethernet_hit));
+
+    try std.testing.expectError(error.Unsupported, compile(allocator, "tcp[12] = 0"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip[0+1] = 0"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip[0] + 1 = 2"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "ip[0:3] = 0"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "ip[] = 0"));
 }
 
 test "bpf_filter_official_ip_or_not_ip" {

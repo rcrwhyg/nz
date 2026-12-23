@@ -868,6 +868,12 @@
      布尔组合。`!=`、`&` 与算术操作数按旧版语法拒绝；`ether[...]`/`ip[...]`
      算术载荷访问显式 `Unsupported`。新增 `bpf_filter_byte_expressions`；
      `net-sniff` 剩余 IPv6 扩展头链端口追踪与 packet accessor 算术表达式。
+219. **BPF 常量载荷访问**：新增 `PacketAccess`，支持
+     `ether[...]`/`ip[...]`/`ip6[...]` 默认 1 字节及 `:1`/`:2`/`:4` 常量偏移
+     加载、可选 `& mask` 与六种关系比较；`ip`/`ip6` 同步约束 EtherType，
+     `ether` 以帧起点为基址。新增 `bpf_filter_packet_accessors` 覆盖 IHL、
+     片偏移掩码、EtherType、IPv6 next-header、越界与不支持层/算术形式；
+     动态偏移与完整算术表达式仍待续。
 
 ## 当前闸与状态
 
