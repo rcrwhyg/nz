@@ -769,6 +769,10 @@
     8 字节 Fragment 头，并让全部分片使用同一确定性 identification；
     已含 Fragment 头的输入显式拒绝。补充普通报文、扩展链与既有分片拒绝
     三组验收；`pkt` 的剩余缺口收缩为 IPv6 重组、扩展头展示与 ND options 等。
+204. **`pkt` IPv6 重组落地**：新增 `IpReassembler`（保留 `Ipv4Reassembler`
+    兼容别名），按源/目的/Fragment Next Header/32 位 id 分组的 IPv6 乱序
+    分片可拼回；组装时恢复不可分片扩展链末端 Next Header、移除 Fragment 头
+    并保留首片固定头字段。补充普通分片与不可分片扩展链两组往返验收。
 
 ## 当前闸与状态
 
