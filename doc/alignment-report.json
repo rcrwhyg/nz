@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 10,
-    "library_unchecked": 9
+    "library_unchecked": 8
   },
   "tools": [
     {
@@ -29910,11 +29910,9 @@
       "module": "net-sniff",
       "path": "spec/netwib/net-sniff.md",
       "status": "partial",
-      "checked": 8,
-      "unchecked": 1,
-      "unchecked_items": [
-        "`sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略"
-      ]
+      "checked": 9,
+      "unchecked": 0,
+      "unchecked_items": []
     },
     {
       "module": "net-sock",

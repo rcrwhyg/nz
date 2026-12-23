@@ -12,6 +12,7 @@ const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
 const bpf = @import("bpf.zig");
 const bpf_filter = @import("bpf_filter.zig");
+const system_inventory = @import("system_inventory.zig");
 
 /// 通道链路层类型。
 pub const Dlt = enum {
@@ -346,6 +347,50 @@ test "sniff_filter_compiles_and_attaches_on_real_path" {
         err.Error.InvalidParameter,
         Sniff.open(undefined, std.testing.allocator, "lo", "bogus-filter"),
     );
+}
+
+// spec `sniff_real_ignored_in_ci`
+test "sniff_real_ignored_in_ci" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    const snapshot = system_inventory.SystemLocalConfiguration.query(
+        allocator,
+        threaded.io(),
+    ) catch return error.SkipZigTest;
+    defer {
+        snapshot.deinit();
+        allocator.destroy(snapshot);
+    }
+
+    var device_name: ?[]const u8 = null;
+    for (snapshot.devices) |device| {
+        if (device.hardware_type == .loopback or device.hardware_type == .ethernet) {
+            device_name = device.real_name;
+            break;
+        }
+    }
+    const device = device_name orelse return error.SkipZigTest;
+
+    var channel = Sniff.open(
+        threaded.io(),
+        allocator,
+        device,
+        null,
+    ) catch |open_error| switch (open_error) {
+        error.NotAvailable,
+        error.NotImplemented,
+        error.System,
+        error.UserDefined,
+        => return error.SkipZigTest,
+        else => return open_error,
+    };
+    defer channel.close();
+
+    const dlt = channel.dlt();
+    try std.testing.expect(dlt == .ether or dlt == .raw or dlt == .other);
+    try std.testing.expect(!channel.ended());
 }
 
 test "sniff_filter_host_predicate" {

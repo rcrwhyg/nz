@@ -73,7 +73,7 @@ CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF �
 后续分期：
 
 - [x] `sniff_fake_filter_host_predicate`：假后端使用编译后的 `host 1.2.3.4` 只交付匹配帧
-- [ ] `sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略
+- [x] `sniff_real_ignored_in_ci`：无权限/BPF 或设备不可用时跳过；有权限时打开本机回环/以太网通道验证 DLT 并关闭
 
 ## 覆盖率
 
@@ -89,6 +89,9 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
 - `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
   拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放
   host 匹配、host 不匹配与 ARP 三帧，只交付目标 IPv4 帧。
+- `sniff_real_ignored_in_ci` 通过系统设备表选第一块 loopback/ethernet；
+  真实打开失败于权限、设备或平台能力时跳过，成功时验证 DLT 与 `ended()`
+  并通过 `defer` 关闭。CI 仍不要求 root 或 BPF 设备。
 
 ## 依赖
 

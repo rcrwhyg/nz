@@ -731,6 +731,10 @@
     `bpf_filter` 编译器和解释器，读取时跳过非匹配帧并由 `close()` 释放
     程序；`sniff_fake_filter_host_predicate` 覆盖 host 匹配、非匹配与 ARP
     三帧。库 spec 未勾选数由 10 降为 9。
+195. **`net-sniff` 真路径 CI 验收**：`sniff_real_ignored_in_ci` 选取本机
+    第一块 loopback/ethernet 设备尝试真实打开；权限、设备或平台能力不可用
+    时显式跳过，有权限时断言 DLT/未结束状态并关闭。库 spec 未勾选数由
+    9 降为 8；`net-sniff` 已无未勾选验收，但重组/重排与过滤器扩展仍列 partial。
 
 ## 当前闸与状态
 
