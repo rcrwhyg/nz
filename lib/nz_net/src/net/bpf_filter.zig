@@ -4,8 +4,8 @@
 //! - 协议：`ip`、`ip6`、`arp`、`rarp`、`tcp`、`udp`、`icmp`、`icmp6`
 //! - 地址：`[src|dst] host A.B.C.D` / IPv6、`[src|dst] net A.B.C.D/n` /
 //!   IPv6 CIDR
-//! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4/IPv6 固定头
-//!   TCP/UDP；不追踪 IPv6 扩展头链）
+//! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4 或 IPv6
+//!   TCP/UDP；IPv6 最多追踪 4 个 Hop-by-Hop/Routing/Destination/AH 扩展头）
 //! - 长度：`len <op> N`、`less N`（`<=`）、`greater N`（`>=`），`N` 为常量
 //! - 字节：`byte offset (=|==|<|>) value`，按帧内字节偏移读取单字节
 //! - 载荷：`ether|ip|ip6[offset(:size)] [& mask] <op> value`（常量偏移）
@@ -13,8 +13,8 @@
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
-//! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（IPv6 扩展头链端口、
-//! `ether[...]`/`ip[...]` 算术载荷表达式等）返回 `Unsupported`，显式报错而非静默降级。
+//! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（动态偏移、
+//! 完整算术载荷表达式等）返回 `Unsupported`，显式报错而非静默降级。
 //! `matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
@@ -53,24 +53,32 @@ pub const CompileError = error{
 
 // 经典 BPF 编码（net/bpf.h）。
 const BPF_LD: u16 = 0x00;
+const BPF_LDX: u16 = 0x01;
+const BPF_ST: u16 = 0x02;
 const BPF_ALU: u16 = 0x04;
 const BPF_JMP: u16 = 0x05;
 const BPF_RET: u16 = 0x06;
+const BPF_MISC: u16 = 0x07;
 const BPF_W: u16 = 0x00;
 const BPF_H: u16 = 0x08;
 const BPF_B: u16 = 0x10;
 const BPF_IMM: u16 = 0x00;
 const BPF_ABS: u16 = 0x20;
+const BPF_IND: u16 = 0x40;
+const BPF_MEM: u16 = 0x60;
 const BPF_LEN: u16 = 0x80;
 const BPF_ADD: u16 = 0x00;
 const BPF_AND: u16 = 0x50;
 const BPF_LSH: u16 = 0x60;
 const BPF_RSH: u16 = 0x70;
+const BPF_X: u16 = 0x08;
 const BPF_JA: u16 = 0x00;
 const BPF_JEQ: u16 = 0x10;
 const BPF_JGT: u16 = 0x20;
 const BPF_JGE: u16 = 0x30;
 const BPF_K: u16 = 0x00;
+const BPF_TAX: u16 = 0x00;
+const BPF_TXA: u16 = 0x80;
 
 const ethertype_ip4: u16 = 0x0800;
 const ethertype_arp: u16 = 0x0806;
@@ -974,18 +982,21 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
     if (pred.packet_access) |access| {
         try compilePacketAccess(e, false_label, access);
     }
+    const has_port = pred.port != null or pred.port_range != null;
     // 传输协议校验；未限定地址族时同时检查 IPv4 与 IPv6 固定头。
     if (pred.ip_proto) |proto| {
-        if (pred.ether_type) |ether_type| {
-            const protocol_offset: u32 = if (ether_type == ethertype_ip6) 20 else 23;
-            try checkProtocol(
-                e,
-                false_label,
-                protocol_offset,
-                proto,
-            );
-        } else {
-            try checkDualStackProtocol(e, false_label, proto);
+        if (!has_port) {
+            if (pred.ether_type) |ether_type| {
+                const protocol_offset: u32 = if (ether_type == ethertype_ip6) 20 else 23;
+                try checkProtocol(
+                    e,
+                    false_label,
+                    protocol_offset,
+                    proto,
+                );
+            } else {
+                try checkDualStackProtocol(e, false_label, proto);
+            }
         }
     }
     // ICMPv6：IPv6 固定头 next header @14+6=20。
@@ -1033,9 +1044,8 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
             port.value,
             port.value,
             port.dir,
-            pred.ip_proto == null,
             try portFamily(pred.ether_type),
-            port.protocol,
+            pred.ip_proto orelse port.protocol,
         );
     }
     if (pred.port_range) |range| {
@@ -1046,9 +1056,8 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
             range.low,
             range.high,
             range.dir,
-            pred.ip_proto == null,
             try portFamily(pred.ether_type),
-            range.protocol,
+            pred.ip_proto orelse range.protocol,
         );
     }
     try e.jumpA(true_label);
@@ -1541,35 +1550,26 @@ fn compilePorts(
     low: u16,
     high: u16,
     dir: Dir,
-    need_proto_check: bool,
     family: PortFamily,
     required_protocol: ?u8,
 ) CompileError!void {
     switch (family) {
-        .ipv4 => try compilePortsOne(
+        .ipv4 => try compileIpv4Ports(
             e,
             true_label,
             false_label,
             low,
             high,
             dir,
-            need_proto_check,
-            23,
-            34,
-            36,
             required_protocol,
         ),
-        .ipv6 => try compilePortsOne(
+        .ipv6 => try compileIpv6Ports(
             e,
             true_label,
             false_label,
             low,
             high,
             dir,
-            need_proto_check,
-            20,
-            54,
-            56,
             required_protocol,
         ),
         .any => try compileDualStackPorts(
@@ -1579,52 +1579,45 @@ fn compilePorts(
             low,
             high,
             dir,
-            need_proto_check,
             required_protocol,
         ),
     }
 }
 
-fn compilePortsOne(
+fn compileIpv4Ports(
     e: *Emitter,
     true_label: usize,
     false_label: usize,
     low: u16,
     high: u16,
     dir: Dir,
-    need_proto_check: bool,
-    protocol_offset: u32,
-    source_port_offset: u32,
-    destination_port_offset: u32,
     required_protocol: ?u8,
 ) CompileError!void {
     const port_label = try e.newLabel();
-    if (need_proto_check) {
-        if (required_protocol) |protocol| {
-            _ = try e.emit(.{
-                .code = BPF_LD | BPF_B | BPF_ABS,
-                .jt = 0,
-                .jf = 0,
-                .k = protocol_offset,
-            });
-            try e.jumpTo(
-                BPF_JMP | BPF_JEQ | BPF_K,
-                protocol,
-                port_label,
-                false_label,
-            );
-        } else {
-            const udp_label = try e.newLabel();
-            _ = try e.emit(.{
-                .code = BPF_LD | BPF_B | BPF_ABS,
-                .jt = 0,
-                .jf = 0,
-                .k = protocol_offset,
-            });
-            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
-            e.place(udp_label);
-            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
-        }
+    if (required_protocol) |protocol| {
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_ABS,
+            .jt = 0,
+            .jf = 0,
+            .k = 23,
+        });
+        try e.jumpTo(
+            BPF_JMP | BPF_JEQ | BPF_K,
+            protocol,
+            port_label,
+            false_label,
+        );
+    } else {
+        const udp_label = try e.newLabel();
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_ABS,
+            .jt = 0,
+            .jf = 0,
+            .k = 23,
+        });
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
+        e.place(udp_label);
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
     }
     e.place(port_label);
     switch (dir) {
@@ -1632,7 +1625,7 @@ fn compilePortsOne(
             e,
             true_label,
             false_label,
-            source_port_offset,
+            34,
             low,
             high,
         ),
@@ -1640,7 +1633,7 @@ fn compilePortsOne(
             e,
             true_label,
             false_label,
-            destination_port_offset,
+            36,
             low,
             high,
         ),
@@ -1650,7 +1643,7 @@ fn compilePortsOne(
                 e,
                 true_label,
                 middle,
-                source_port_offset,
+                34,
                 low,
                 high,
             );
@@ -1659,12 +1652,221 @@ fn compilePortsOne(
                 e,
                 true_label,
                 false_label,
-                destination_port_offset,
+                36,
                 low,
                 high,
             );
         },
     }
+}
+
+fn compileIpv6Ports(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    low: u16,
+    high: u16,
+    dir: Dir,
+    required_protocol: ?u8,
+) CompileError!void {
+    const max_extension_headers: usize = 4;
+    const ports_label = try e.newLabel();
+    _ = try e.emit(.{
+        .code = BPF_LDX | BPF_W | BPF_IMM,
+        .jt = 0,
+        .jf = 0,
+        .k = 54,
+    });
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_B | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 20,
+    });
+
+    var stage: usize = 0;
+    while (stage <= max_extension_headers) : (stage += 1) {
+        if (required_protocol) |protocol| {
+            const next = try e.newLabel();
+            try e.jumpTo(
+                BPF_JMP | BPF_JEQ | BPF_K,
+                protocol,
+                ports_label,
+                next,
+            );
+            e.place(next);
+        } else {
+            const not_tcp = try e.newLabel();
+            try e.jumpTo(
+                BPF_JMP | BPF_JEQ | BPF_K,
+                6,
+                ports_label,
+                not_tcp,
+            );
+            e.place(not_tcp);
+            const not_udp = try e.newLabel();
+            try e.jumpTo(
+                BPF_JMP | BPF_JEQ | BPF_K,
+                17,
+                ports_label,
+                not_udp,
+            );
+            e.place(not_udp);
+        }
+        if (stage == max_extension_headers) {
+            try e.jumpA(false_label);
+            break;
+        }
+
+        const generic_label = try e.newLabel();
+        const ah_label = try e.newLabel();
+        const finish_length_label = try e.newLabel();
+        const next_stage_label = try e.newLabel();
+
+        for ([_]u8{ 0, 43, 60 }) |header_type| {
+            const next = try e.newLabel();
+            try e.jumpTo(
+                BPF_JMP | BPF_JEQ | BPF_K,
+                header_type,
+                generic_label,
+                next,
+            );
+            e.place(next);
+        }
+        {
+            const next = try e.newLabel();
+            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 51, ah_label, next);
+            e.place(next);
+        }
+        try e.jumpA(false_label);
+
+        e.place(generic_label);
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_IND,
+            .jt = 0,
+            .jf = 0,
+            .k = 1,
+        });
+        _ = try e.emit(.{ .code = BPF_ALU | BPF_ADD | BPF_K, .jt = 0, .jf = 0, .k = 1 });
+        _ = try e.emit(.{ .code = BPF_ALU | BPF_LSH | BPF_K, .jt = 0, .jf = 0, .k = 3 });
+        try e.jumpA(finish_length_label);
+
+        e.place(ah_label);
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_IND,
+            .jt = 0,
+            .jf = 0,
+            .k = 1,
+        });
+        _ = try e.emit(.{ .code = BPF_ALU | BPF_ADD | BPF_K, .jt = 0, .jf = 0, .k = 2 });
+        _ = try e.emit(.{ .code = BPF_ALU | BPF_LSH | BPF_K, .jt = 0, .jf = 0, .k = 2 });
+
+        e.place(finish_length_label);
+        _ = try e.emit(.{
+            .code = BPF_ST | BPF_W | BPF_MEM,
+            .jt = 0,
+            .jf = 0,
+            .k = 0,
+        });
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_IND,
+            .jt = 0,
+            .jf = 0,
+            .k = 0,
+        });
+        _ = try e.emit(.{
+            .code = BPF_ST | BPF_W | BPF_MEM,
+            .jt = 0,
+            .jf = 0,
+            .k = 1,
+        });
+        _ = try e.emit(.{ .code = BPF_MISC | BPF_TXA, .jt = 0, .jf = 0, .k = 0 });
+        _ = try e.emit(.{
+            .code = BPF_LDX | BPF_W | BPF_MEM,
+            .jt = 0,
+            .jf = 0,
+            .k = 0,
+        });
+        _ = try e.emit(.{
+            .code = BPF_ALU | BPF_ADD | BPF_X,
+            .jt = 0,
+            .jf = 0,
+            .k = 0,
+        });
+        _ = try e.emit(.{ .code = BPF_MISC | BPF_TAX, .jt = 0, .jf = 0, .k = 0 });
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_W | BPF_MEM,
+            .jt = 0,
+            .jf = 0,
+            .k = 1,
+        });
+        try e.jumpA(next_stage_label);
+        e.place(next_stage_label);
+    }
+
+    e.place(ports_label);
+    switch (dir) {
+        .src => try checkIndirectPortWord(
+            e,
+            true_label,
+            false_label,
+            0,
+            low,
+            high,
+        ),
+        .dst => try checkIndirectPortWord(
+            e,
+            true_label,
+            false_label,
+            2,
+            low,
+            high,
+        ),
+        .any => {
+            const middle = try e.newLabel();
+            try checkIndirectPortWord(
+                e,
+                true_label,
+                middle,
+                0,
+                low,
+                high,
+            );
+            e.place(middle);
+            try checkIndirectPortWord(
+                e,
+                true_label,
+                false_label,
+                2,
+                low,
+                high,
+            );
+        },
+    }
+}
+
+fn checkIndirectPortWord(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    offset: u32,
+    low: u16,
+    high: u16,
+) CompileError!void {
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_H | BPF_IND,
+        .jt = 0,
+        .jf = 0,
+        .k = offset,
+    });
+    if (low == high) {
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, low, true_label, false_label);
+        return;
+    }
+    const next = try e.newLabel();
+    try e.jumpTo(BPF_JMP | BPF_JGE | BPF_K, low, next, false_label);
+    e.place(next);
+    try e.jumpTo(BPF_JMP | BPF_JGT | BPF_K, high, false_label, true_label);
 }
 
 fn compileDualStackPorts(
@@ -1674,7 +1876,6 @@ fn compileDualStackPorts(
     low: u16,
     high: u16,
     dir: Dir,
-    need_proto_check: bool,
     required_protocol: ?u8,
 ) CompileError!void {
     const ipv4_label = try e.newLabel();
@@ -1695,17 +1896,13 @@ fn compileDualStackPorts(
     );
 
     e.place(ipv4_label);
-    try compilePortsOne(
+    try compileIpv4Ports(
         e,
         true_label,
         false_label,
         low,
         high,
         dir,
-        need_proto_check,
-        23,
-        34,
-        36,
         required_protocol,
     );
 
@@ -1717,17 +1914,13 @@ fn compileDualStackPorts(
         false_label,
     );
     e.place(ipv6_ok_label);
-    try compilePortsOne(
+    try compileIpv6Ports(
         e,
         true_label,
         false_label,
         low,
         high,
         dir,
-        need_proto_check,
-        20,
-        54,
-        56,
         required_protocol,
     );
 }
@@ -1788,6 +1981,8 @@ pub fn compileWithServiceText(
 /// 在给定帧上执行程序（经典 BPF 子集解释器）；返回是否接受。
 pub fn matches(program: *const Program, packet: []const u8) bool {
     var accumulator: u32 = 0;
+    var index_register: u32 = 0;
+    var scratch: [16]u32 = @splat(0);
     var pc: usize = 0;
     while (pc < program.insns.len) {
         const insn = program.insns[pc];
@@ -1795,19 +1990,24 @@ pub fn matches(program: *const Program, packet: []const u8) bool {
         if (cls == BPF_LD) {
             const mode = insn.code & 0xE0;
             const size = insn.code & 0x18;
-            if (mode == BPF_ABS) {
+            if (mode == BPF_ABS or mode == BPF_IND) {
                 const width: usize = switch (size) {
                     BPF_W => 4,
                     BPF_H => 2,
                     else => 1,
                 };
-                if (insn.k + width > packet.len) return false;
-                const offset: usize = insn.k;
+                const base: u64 = if (mode == BPF_IND) index_register else 0;
+                const absolute = base + insn.k;
+                const offset = std.math.cast(usize, absolute) orelse return false;
+                if (offset > packet.len or width > packet.len - offset) return false;
                 accumulator = switch (size) {
                     BPF_W => std.mem.readInt(u32, packet[offset..][0..4], .big),
                     BPF_H => std.mem.readInt(u16, packet[offset..][0..2], .big),
                     else => packet[offset],
                 };
+            } else if (mode == BPF_MEM) {
+                if (insn.k >= scratch.len) return false;
+                accumulator = scratch[insn.k];
             } else if (mode == BPF_IMM) {
                 accumulator = insn.k;
             } else if (mode == BPF_LEN) {
@@ -1816,13 +2016,42 @@ pub fn matches(program: *const Program, packet: []const u8) bool {
                 return false;
             }
             pc += 1;
+        } else if (cls == BPF_LDX) {
+            const mode = insn.code & 0xE0;
+            if (mode == BPF_IMM) {
+                index_register = insn.k;
+            } else if (mode == BPF_MEM) {
+                if (insn.k >= scratch.len) return false;
+                index_register = scratch[insn.k];
+            } else if (mode == BPF_LEN) {
+                index_register = @intCast(packet.len);
+            } else {
+                return false;
+            }
+            pc += 1;
+        } else if (cls == BPF_ST) {
+            const mode = insn.code & 0xE0;
+            if (mode != BPF_MEM or insn.k >= scratch.len) return false;
+            scratch[insn.k] = accumulator;
+            pc += 1;
         } else if (cls == BPF_ALU) {
             const op = insn.code & 0xF0;
+            const operand: u32 = if (insn.code & BPF_X != 0)
+                index_register
+            else
+                insn.k;
             switch (op) {
-                BPF_AND => accumulator &= insn.k,
-                BPF_ADD => accumulator +%= insn.k,
-                BPF_LSH => accumulator = accumulator << @intCast(insn.k & 31),
-                BPF_RSH => accumulator = accumulator >> @intCast(insn.k & 31),
+                BPF_AND => accumulator &= operand,
+                BPF_ADD => accumulator +%= operand,
+                BPF_LSH => accumulator = accumulator << @intCast(operand & 31),
+                BPF_RSH => accumulator = accumulator >> @intCast(operand & 31),
+                else => return false,
+            }
+            pc += 1;
+        } else if (cls == BPF_MISC) {
+            switch (insn.code & 0xF8) {
+                BPF_TAX => index_register = accumulator,
+                BPF_TXA => accumulator = index_register,
                 else => return false,
             }
             pc += 1;
@@ -1891,6 +2120,54 @@ fn ipv6TransportFrame(
     frame[20] = protocol;
     std.mem.writeInt(u16, frame[54..56], source_port, .big);
     std.mem.writeInt(u16, frame[56..58], destination_port, .big);
+    return frame;
+}
+
+const TestIpv6Extension = struct {
+    kind: u8,
+    length_byte: u8,
+};
+
+const TestIpv6ExtensionFrame = struct {
+    bytes: [128]u8,
+    len: usize,
+};
+
+fn testIpv6ExtensionFrame(
+    extensions: []const TestIpv6Extension,
+    transport_protocol: u8,
+    source_port: u16,
+    destination_port: u16,
+) !TestIpv6ExtensionFrame {
+    var frame = TestIpv6ExtensionFrame{
+        .bytes = @splat(0),
+        .len = 0,
+    };
+    frame.bytes[12] = 0x86;
+    frame.bytes[13] = 0xdd;
+    frame.bytes[14] = 0x60;
+    var previous_next_header: usize = 20;
+    var cursor: usize = 54;
+    for (extensions, 0..) |extension, extension_index| {
+        frame.bytes[previous_next_header] = extension.kind;
+        const next_header = if (extension_index + 1 < extensions.len)
+            extensions[extension_index + 1].kind
+        else
+            transport_protocol;
+        frame.bytes[cursor] = next_header;
+        frame.bytes[cursor + 1] = extension.length_byte;
+        const extension_len: usize = if (extension.kind == 51)
+            4 * (@as(usize, extension.length_byte) + 2)
+        else
+            8 * (@as(usize, extension.length_byte) + 1);
+        previous_next_header = cursor;
+        cursor += extension_len;
+    }
+    if (extensions.len == 0) frame.bytes[20] = transport_protocol;
+    if (cursor + 8 > frame.bytes.len) return error.TestUnexpectedResult;
+    std.mem.writeInt(u16, frame.bytes[cursor..][0..2], source_port, .big);
+    std.mem.writeInt(u16, frame.bytes[cursor + 2 ..][0..2], destination_port, .big);
+    frame.len = cursor + 8;
     return frame;
 }
 
@@ -2086,6 +2363,67 @@ test "bpf_filter_ipv6_transport_ports" {
         &port_range,
         &ipv6TransportFrame(source, destination, 6, 7999, 9000),
     ));
+}
+
+test "bpf_filter_ipv6_extension_port_chain" {
+    const allocator = std.testing.allocator;
+    const extensions_two = [_]TestIpv6Extension{
+        .{ .kind = 0, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+    };
+    const extensions_four = [_]TestIpv6Extension{
+        .{ .kind = 0, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+        .{ .kind = 43, .length_byte = 0 },
+        .{ .kind = 51, .length_byte = 1 },
+    };
+    const extensions_five = [_]TestIpv6Extension{
+        .{ .kind = 60, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+        .{ .kind = 60, .length_byte = 0 },
+    };
+    const extensions_fragment = [_]TestIpv6Extension{
+        .{ .kind = 44, .length_byte = 0 },
+    };
+
+    const direct = try testIpv6ExtensionFrame(&.{}, 6, 40000, 443);
+    const tcp_two = try testIpv6ExtensionFrame(&extensions_two, 6, 40000, 443);
+    const tcp_four = try testIpv6ExtensionFrame(&extensions_four, 6, 40000, 443);
+    const tcp_five = try testIpv6ExtensionFrame(&extensions_five, 6, 40000, 443);
+    const tcp_fragment = try testIpv6ExtensionFrame(
+        &extensions_fragment,
+        6,
+        40000,
+        443,
+    );
+    const udp_two = try testIpv6ExtensionFrame(&extensions_two, 17, 40000, 53);
+    const http_two = try testIpv6ExtensionFrame(&extensions_two, 6, 40000, 80);
+
+    var tcp_port = try compile(allocator, "ip6 tcp dst port 443");
+    defer tcp_port.deinit();
+    try std.testing.expect(matches(&tcp_port, direct.bytes[0..direct.len]));
+    try std.testing.expect(matches(&tcp_port, tcp_two.bytes[0..tcp_two.len]));
+    try std.testing.expect(matches(&tcp_port, tcp_four.bytes[0..tcp_four.len]));
+    try std.testing.expect(!matches(&tcp_port, tcp_five.bytes[0..tcp_five.len]));
+    try std.testing.expect(!matches(&tcp_port, tcp_fragment.bytes[0..tcp_fragment.len]));
+    try std.testing.expect(!matches(&tcp_port, udp_two.bytes[0..udp_two.len]));
+
+    var udp_port = try compile(allocator, "ip6 udp dst port 53");
+    defer udp_port.deinit();
+    try std.testing.expect(matches(&udp_port, udp_two.bytes[0..udp_two.len]));
+    try std.testing.expect(!matches(&udp_port, tcp_two.bytes[0..tcp_two.len]));
+
+    var composed = try compile(allocator, "ip6 and tcp dst port 443");
+    defer composed.deinit();
+    try std.testing.expect(matches(&composed, tcp_two.bytes[0..tcp_two.len]));
+    try std.testing.expect(!matches(&composed, udp_two.bytes[0..udp_two.len]));
+
+    var bare_port = try compile(allocator, "port 80");
+    defer bare_port.deinit();
+    try std.testing.expect(matches(&bare_port, http_two.bytes[0..http_two.len]));
+    try std.testing.expect(!matches(&bare_port, tcp_two.bytes[0..tcp_two.len]));
 }
 
 test "bpf_filter_service_names" {

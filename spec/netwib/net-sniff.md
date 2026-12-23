@@ -3,9 +3,9 @@
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
 - 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
-  IPv4/IPv6 地址与固定头端口/服务名过滤 + rawip 链路剥离 + 可叠加 IP 重组/
+  IPv4/IPv6 地址、IPv6 扩展头链端口与服务名过滤 + rawip 链路剥离 + 可叠加 IP 重组/
   TCP 重排读过滤器 + Linux 打开后降权 + `len`/`byte` 与常量载荷访问；
-  IPv6 扩展头链与动态偏移/完整算术表达式待续）
+  动态偏移与完整算术载荷表达式待续）
 
 ## 能力
 
@@ -16,16 +16,16 @@
 `lib/nz_net` 测试并传 `-Drequire-privileged-tests=true`；真实 AF_PACKET /
 BPF 探测权限不足会失败而不会跳过，仍不对公网。
 
-过滤语义对齐 libpcap BPF 的常用子集（IPv4/IPv6 `host`/`net`、固定头
-TCP/UDP `port`/`portrange` 数值或服务名、`tcp`/`udp`/`icmp`/`icmp6`/`arp`/`rarp`、
+过滤语义对齐 libpcap BPF 的常用子集（IPv4/IPv6 `host`/`net`、
+TCP/UDP `port`/`portrange` 数值或服务名、IPv6 最多 4 个扩展头链端口追踪、
+`tcp`/`udp`/`icmp`/`icmp6`/`arp`/`rarp`、
 `ip`/`ip6`、`len` 常量关系与 `less`/`greater`、`byte offset (=|==|<|>) value`、
 `ether|ip|ip6[offset(:size)] [& mask] <op> value`、`ether host`、`and/or/not`、
 括号）。服务名在真实通道打开时读取
 `/etc/services`，假后端/纯编译器使用内置常用表或调用方注入表；协议限定名
 会同时检查端口与 TCP/UDP。**决策（2026-12-09，方案 A）**：
 自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF`
-共用字节码），不链 libpcap；IPv6 扩展头链、动态偏移与完整算术表达式等
-超出子集显式报错。
+共用字节码），不链 libpcap；动态偏移与完整算术表达式等超出子集显式报错。
 假后端可用预过滤夹具代替。
 
 `--rawip` 时通道 DLT 为 `raw`（从 IP 头起）；否则为该网卡 sniff DLT（工具 13）。
@@ -51,8 +51,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   （`BIOCSBLEN/BIOCSETIF/BIOCIMMEDIATE/BIOCGDLT`，libc 触点已登记
   `doc/syscall-surface.md`），一读多帧由 `bpf.FrameIterator` 切分，DLT 按
   `BIOCGDLT` 映射 ether/raw/other。`filter` 经 `bpf_filter.compile` 编为经典
-  BPF（方案 A 子集：IPv4/IPv6 host/net 与固定头 TCP/UDP port/portrange
-  数值或服务名、tcp/udp/icmp/icmp6/arp/rarp/ip/ip6、ether host +
+  BPF（方案 A 子集：IPv4/IPv6 host/net 与 TCP/UDP port/portrange 数值或服务名、
+  IPv6 扩展头链最多 4 跳端口追踪、tcp/udp/icmp/icmp6/arp/rarp/ip/ip6、ether host +
   `len <op> N`/`less N`/`greater N`、`byte offset op value`、
   `ether|ip|ip6[offset(:size)] [& mask] op value`、and/or/not/括号），IPv6 地址
   支持 128 位 host 与 0–128 位任意前缀 CIDR；
@@ -83,7 +83,7 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 待续
 
-- 过滤器扩展（IPv6 扩展头链端口追踪、动态偏移与完整算术载荷表达式）
+- 过滤器扩展（动态偏移与完整算术载荷表达式）
 
 ## 非目标
 
@@ -104,6 +104,9 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   `::/0` 全 IPv6 匹配与 IPv4 帧隔离
 - [x] `bpf_filter_ipv6_transport_ports`：IPv6 固定头 TCP/UDP `port`/`portrange`、
   `src`/`dst`、双栈 `tcp`/`udp`/`port` 及 `ip6 and tcp port` 组合
+- [x] `bpf_filter_ipv6_extension_port_chain`：最多 4 个
+  Hop-by-Hop/Destination/Routing/AH 扩展头、AH 长度、`tcp`/`udp`/裸端口、
+  五扩展头边界与 Fragment 停止
 - [x] `bpf_filter_service_names`：默认服务名、协议限定、别名、自定义
   `/etc/services` 文本、同名多端口显式拒绝与未知服务名报错
 - [x] `bpf_filter_length_expressions`：`len` 六种关系、`less`/`greater`、
@@ -152,10 +155,12 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
   前缀，在 Ethernet 帧偏移 22/38 对源/目的地址做分字掩码比较；IPv4 地址
   谓词同步补 EtherType 约束。IPv6 端口、IPv4/IPv6 协议组合冲突显式报
   `Unsupported`，避免按 IPv4 偏移误判。
-- BPF 端口编译器支持 IPv6 固定头与双栈语义：`tcp`/`udp`/裸 `port` 在未限定
-  地址族时分别检查 IPv4 协议偏移 23 与 IPv6 next-header 偏移 20，端口读取
-  IPv4 偏移 34/36 或 IPv6 偏移 54/56；IPv6 扩展头链仍不追踪，`icmp port`
-  与 `protochain` 等未支持组合显式返回 `Unsupported`。
+- BPF 端口编译器支持双栈语义：无扩展头时读取 IPv6 固定头端口偏移 54/56；
+  `icmp port` 与 `protochain` 等未支持组合显式返回 `Unsupported`。
+- IPv6 扩展头链端口追踪：BPF 解释器扩展 X 寄存器、16 字 M 暂存、`LD|IND`、
+  `ST`/`LDX MEM`、`TAX`/`TXA` 与 ALU X；编译器从固定头 next-header 起
+  有界展开最多 4 个 Hop-by-Hop/Routing/Destination（8×(len+1)）与
+  AH（4×(len+2)）扩展头，定位 TCP/UDP 端口；Fragment 头或更深链停止。
 - 服务名解析：`bpf_filter.compileWithServices` 接受注入条目，
   `compileWithServiceText` 解析 `/etc/services`（忽略注释、支持别名、忽略非
   TCP/UDP 行），`Sniff.open` 读取系统 `/etc/services` 并在读取失败时回退

@@ -874,6 +874,13 @@
      `ether` 以帧起点为基址。新增 `bpf_filter_packet_accessors` 覆盖 IHL、
      片偏移掩码、EtherType、IPv6 next-header、越界与不支持层/算术形式；
      动态偏移与完整算术表达式仍待续。
+220. **BPF IPv6 扩展头链端口追踪**：解释器新增 X 寄存器、16 字 M 暂存、
+     `LD|IND`、`ST`/`LDX MEM`、`TAX`/`TXA` 与 ALU X；端口编译器从 IPv6
+     固定头 next-header 起有界展开最多 4 个 Hop-by-Hop/Routing/Destination
+     （8×(len+1)）和 AH（4×(len+2)）扩展头，定位 TCP/UDP 端口，Fragment
+     头或更深链停止。新增 `bpf_filter_ipv6_extension_port_chain` 覆盖
+     0/2/4 扩展头、AH 长度、TCP/UDP/裸端口、组合谓词、5 跳边界与 Fragment
+     拒绝；剩余动态偏移与完整算术载荷表达式。
 
 ## 当前闸与状态
 
