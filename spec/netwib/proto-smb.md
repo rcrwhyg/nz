@@ -91,6 +91,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   裸长度前缀；Negotiate `NT LM 0.12`、Lanman/NTLMv1/NTLMv2 会话认证、
   TreeConnect/TreeDisconnect、Logoff、Echo、IPC$ NetShareEnum；
   `OPEN_ANDX` / `READ_ANDX` / `WRITE_ANDX` / `CLOSE` / `FLUSH`；
+  `LOCKING_ANDX`；
   QueryInformation/SetInformation、文件与目录创建/删除/重命名；
   Transaction2 FIND_FIRST2/FIND_NEXT2、QueryPathInformation、
   QueryFsInformation。假 FS 元数据保持 `smbser.h` 固定值；路径拒绝
@@ -102,6 +103,11 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   和搜索状态记录 `treeid`，TreeDisconnect 仅关闭匹配树及其句柄/搜索，
   Logoff 清理全部树。`smb_server_multiple_trees_per_session` 覆盖三个并发
   树、IPC 限制、无效树拒绝与单树断开隔离。
+- `LOCKING_ANDX`：按上游服务端语义校验活动树、regular-file FID、unlock/lock
+  范围数量（各最多 16）、10/20 字节范围数据总长度与 AndX 头部后返回空成功
+  应答；上游本身未实现锁区间语义，因此不维护锁表或阻塞冲突请求。
+  `smb_server_locking_andx_matches_upstream_stub` 覆盖普通大范围、小范围、
+  非法数据长度/数量和无效 FID。
 - 客户端与服务端端到端回环（`smb_file_get_put_roundtrip`）：测试用单线程
   内存通道把真实 `smb.Client` 的帧送入真实 `smb_server.Server` 分发，
   `openFileForWrite` → 两块各 1024/476 字节 `writeFile` → `closeFile` 后，
@@ -112,7 +118,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 ## 已知缺口
 
 - 服务端 217 首期覆盖 SMBv1 核心命令；Windows/Samba 完整客户端互操作、
-  锁定、安全描述符、命名管道与非核心 SMBv1 命令尚未覆盖。
+  实际锁语义（上游本身也未实现）、安全描述符、命名管道与非核心 SMBv1
+  命令尚未覆盖。
 - 服务端现在支持每连接多个活动共享树，但仍按接受顺序处理并发连接。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
@@ -145,6 +152,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_server_allow_put_default_on`
 - [x] `smb_server_allowed_clients_reject`
 - [x] `smb_server_multiple_trees_per_session`
+- [x] `smb_server_locking_andx_matches_upstream_stub`
 
 ## 覆盖率
 

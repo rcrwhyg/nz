@@ -38,6 +38,7 @@ const command_delete_file: u8 = 0x06;
 const command_rename: u8 = 0x07;
 const command_query_information: u8 = 0x08;
 const command_set_information: u8 = 0x09;
+const command_locking_andx: u8 = 0x24;
 const command_transaction: u8 = 0x25;
 const command_echo: u8 = 0x2b;
 const command_open_andx: u8 = 0x2d;
@@ -78,6 +79,8 @@ const transaction2_query_path_information: u16 = 5;
 const find_info_both_directory: u16 = 260;
 const find2_flag_close: u16 = 0x0001;
 const find2_flag_close_on_eos: u16 = 0x0002;
+const locking_andx_large_files: u8 = 0x10;
+const locking_andx_max_ranges: u16 = 16;
 
 /// 服务端失败集合。
 pub const Error = error{
@@ -469,6 +472,10 @@ const SessionState = struct {
             command_write_andx => try self.handleWriteAndX(io, transport, request),
             command_close => try self.handleClose(io, transport, request),
             command_flush => try self.handleFlush(io, transport, request),
+            command_locking_andx => try self.handleLockingAndX(
+                transport,
+                request,
+            ),
             command_transaction2 => try self.handleTransaction2(
                 io,
                 transport,
@@ -1441,6 +1448,44 @@ const SessionState = struct {
         if (handle.file) |file| {
             file.sync(io) catch return error.AccessDenied;
         }
+        try self.sendReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            .{},
+        );
+    }
+
+    fn handleLockingAndX(
+        self: *SessionState,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len != 16) return error.InvalidParameter;
+        const unlock_count = readU16Le(request.words, 12);
+        const lock_count = readU16Le(request.words, 14);
+        if (unlock_count > locking_andx_max_ranges or
+            lock_count > locking_andx_max_ranges)
+        {
+            return error.InvalidParameter;
+        }
+        const range_size: usize = if ((request.words[6] &
+            locking_andx_large_files) != 0)
+            20
+        else
+            10;
+        const expected_data =
+            (@as(usize, unlock_count) + lock_count) * range_size;
+        if (request.data.len != expected_data) {
+            return error.InvalidParameter;
+        }
+        const handle = try self.findHandle(
+            request.tree_id,
+            readU16Le(request.words, 4),
+        );
+        if (handle.kind != .file) return error.BadFileId;
+        // 对照上游：验证请求形状与 FID 后返回成功，不维护锁区间。
         try self.sendReply(
             self.arena.allocator(),
             transport,
@@ -2755,6 +2800,7 @@ fn commandTraceName(command: u8) []const u8 {
         command_flush => "netwox_smbsercmd_flush",
         command_delete_file => "netwox_smbsercmd_delete",
         command_rename => "netwox_smbsercmd_rename",
+        command_locking_andx => "netwox_smbsercmd_lockingandx",
         command_query_information => "netwox_smbsercmd_queryinformation",
         command_set_information => "netwox_smbsercmd_setinformation",
         command_transaction => "netwox_smbsercmd_transaction",
@@ -3957,6 +4003,107 @@ test "smb_server_multiple_trees_per_session" {
         testSmbStatus(client.sent.items[10]),
     );
     try std.testing.expectEqual(@as(u32, 0), testSmbStatus(client.sent.items[11]));
+}
+
+test "smb_server_locking_andx_matches_upstream_stub" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var server = Server.init(allocator, .{});
+    var state = SessionState.init(&server, io);
+    defer state.deinit(io);
+    state.session_set = true;
+    state.user_id = 1;
+    try state.trees.append(allocator, .{
+        .id = 2,
+        .is_ipc = false,
+    });
+    const handle_path = try allocator.dupe(u8, "locked.bin");
+    try state.handles.append(allocator, .{
+        .id = 7,
+        .tree_id = 2,
+        .path = handle_path,
+        .kind = .file,
+        .access = .none,
+    });
+
+    var large_words: [16]u8 = @splat(0);
+    large_words[0] = 0xFF;
+    std.mem.writeInt(u16, large_words[4..6], 7, .little);
+    large_words[6] = locking_andx_large_files;
+    std.mem.writeInt(u16, large_words[12..14], 1, .little);
+    std.mem.writeInt(u16, large_words[14..16], 1, .little);
+    const large_data: [40]u8 = @splat(0);
+    const large_request = Request{
+        .frame = &.{},
+        .command = command_locking_andx,
+        .flags = 0,
+        .flags2 = 0,
+        .tree_id = 2,
+        .process_id = 1,
+        .user_id = 1,
+        .multiplex_id = 1,
+        .words = &large_words,
+        .data = &large_data,
+        .data_abs = 0,
+    };
+    const no_events = [_]sock.FakeTcpEvent{};
+    var transport = sock.FakeTcpClient.init(allocator, &no_events);
+    defer transport.deinit();
+    try state.handleLockingAndX(&transport, &large_request);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+    try std.testing.expectEqual(@as(u32, 0), testSmbStatus(transport.sent.items[0]));
+
+    var small_words: [16]u8 = @splat(0);
+    small_words[0] = 0xFF;
+    std.mem.writeInt(u16, small_words[4..6], 7, .little);
+    std.mem.writeInt(u16, small_words[12..14], 1, .little);
+    const small_data: [10]u8 = @splat(0);
+    const small_request = Request{
+        .frame = &.{},
+        .command = command_locking_andx,
+        .flags = 0,
+        .flags2 = 0,
+        .tree_id = 2,
+        .process_id = 1,
+        .user_id = 1,
+        .multiplex_id = 1,
+        .words = &small_words,
+        .data = &small_data,
+        .data_abs = 0,
+    };
+    try state.handleLockingAndX(&transport, &small_request);
+    try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
+
+    var bad_data_request = small_request;
+    bad_data_request.data = &large_data;
+    try std.testing.expectError(
+        error.InvalidParameter,
+        state.handleLockingAndX(&transport, &bad_data_request),
+    );
+
+    var bad_count_words = small_words;
+    std.mem.writeInt(u16, bad_count_words[12..14], 17, .little);
+    var bad_count_request = small_request;
+    bad_count_request.words = &bad_count_words;
+    try std.testing.expectError(
+        error.InvalidParameter,
+        state.handleLockingAndX(&transport, &bad_count_request),
+    );
+
+    var missing_words = small_words;
+    std.mem.writeInt(u16, missing_words[4..6], 99, .little);
+    var missing_request = small_request;
+    missing_request.words = &missing_words;
+    try std.testing.expectError(
+        error.BadFileId,
+        state.handleLockingAndX(&transport, &missing_request),
+    );
+
+    state.handles.items[0].kind = .directory;
+    try std.testing.expectError(
+        error.BadFileId,
+        state.handleLockingAndX(&transport, &small_request),
+    );
 }
 
 fn appendServerTestTransaction2(

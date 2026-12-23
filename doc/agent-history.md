@@ -959,6 +959,12 @@
      Next Header，保留 Ethernet/PPP 链路头；新增冲突与原子分片验收。
      `pkt_ipfrag.c` 对齐项转为完整，`proto pkt` 仍因 layer/packet 与完整
      ICMP 码点保持 partial（计数 4 不变）。
+233. **SMB `LOCKING_ANDX` 上游兼容路径**：`net/smb_server.zig` 新增 command
+     `0x24` 分发，按上游要求校验活动树、regular-file FID、AndX 后 16 字节
+     参数、unlock/lock 各最多 16 项及 10/20 字节范围数据长度，随后返回空
+     成功；不维护实际锁状态，忠实保持上游“locking is not implemented”的
+     行为。新增 `smb_server_locking_andx_matches_upstream_stub` 覆盖有效与
+     非法请求；`proto-smb` 仍为 partial（计数 4 不变）。
 
 ## 当前闸与状态
 
