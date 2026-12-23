@@ -919,6 +919,13 @@
      坚持上限回退与工具 170 Ctrl-D 验收；核实上游 `telnet.c` 明确不实现
      RFC 855 SB/SE、LINEMODE 回退字符模式，修正为非目标后 `proto-telnet`
      从 partial 转为 implemented，partial 库 spec 由 5 降为 4。
+227. **SMB 服务端每会话多共享树**：`net/smb_server.zig` 将单一树状态替换为
+     活动 `TreeState` 列表，按请求 `treeid` 分派并执行 IPC 树权限约束；
+     文件句柄与搜索状态绑定所属树，TreeDisconnect 只释放目标树资源，
+     Logoff 清理全部树。新增 `smb_server_multiple_trees_per_session` 覆盖
+     三个并发树、IPC 限制、无效树拒绝与单树断开隔离；`proto-smb` 仍有
+     并发连接、锁定/安全描述符/命名管道与非核心命令缺口，保持 partial
+     （库 spec 计数 4 不变）。
 
 ## 当前闸与状态
 

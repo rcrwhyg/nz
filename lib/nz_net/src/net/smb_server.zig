@@ -151,6 +151,7 @@ const OpenAccess = enum {
 
 const OpenHandle = struct {
     id: u16,
+    tree_id: u16,
     path: []u8,
     kind: OpenKind,
     access: OpenAccess,
@@ -166,8 +167,14 @@ const SearchEntry = struct {
 
 const SearchState = struct {
     id: u16,
+    tree_id: u16,
     entries: []SearchEntry,
     index: usize = 0,
+};
+
+const TreeState = struct {
+    id: u16,
+    is_ipc: bool,
 };
 
 const Request = struct {
@@ -267,13 +274,11 @@ const SessionState = struct {
     negotiated: bool = false,
     session_set: bool = false,
     user_id: u16 = 0,
-    tree_set: bool = false,
-    tree_id: u16 = 0,
-    tree_is_ipc: bool = false,
     next_user_id: u16 = 1,
     next_tree_id: u16 = 2,
     next_file_id: u16 = 1,
     next_search_id: u16 = 1,
+    trees: std.ArrayList(TreeState) = .empty,
     handles: std.ArrayList(OpenHandle) = .empty,
     searches: std.ArrayList(SearchState) = .empty,
 
@@ -293,6 +298,7 @@ const SessionState = struct {
         self.handles.deinit(self.allocator);
         self.clearSearches();
         self.searches.deinit(self.allocator);
+        self.trees.deinit(self.allocator);
         self.arena.deinit();
     }
 
@@ -389,10 +395,10 @@ const SessionState = struct {
         if (!self.server.config.allow_put and isWriteCommand(request.command)) {
             return error.WriteProtected;
         }
-        if (self.tree_set and self.tree_is_ipc and
-            !isIpcCommand(request.command))
-        {
-            return error.NotSupported;
+        if (self.findTree(request.tree_id)) |tree| {
+            if (tree.is_ipc and !isIpcCommand(request.command)) {
+                return error.NotSupported;
+            }
         }
 
         switch (request.command) {
@@ -790,9 +796,11 @@ const SessionState = struct {
             return error.BadShareName;
         }
 
-        self.tree_id = self.allocateTreeId();
-        self.tree_is_ipc = is_ipc;
-        self.tree_set = true;
+        const tree_id = self.allocateTreeId();
+        self.trees.append(self.allocator, .{
+            .id = tree_id,
+            .is_ipc = is_ipc,
+        }) catch return error.OutOfMemory;
 
         var words: std.ArrayList(u8) = .empty;
         defer words.deinit(allocator);
@@ -820,7 +828,7 @@ const SessionState = struct {
         try self.sendReply(allocator, transport, request, .{
             .words = words.items,
             .data = data.items,
-            .tree_id = self.tree_id,
+            .tree_id = tree_id,
         });
     }
 
@@ -830,12 +838,11 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
-        self.closeAllHandles(io);
-        self.clearSearches();
-        self.tree_set = false;
-        self.tree_id = 0;
-        self.tree_is_ipc = false;
+        const tree_index = self.findTreeIndex(request.tree_id) orelse
+            return error.InvalidParameter;
+        self.closeHandlesForTree(io, request.tree_id);
+        self.clearSearchesForTree(request.tree_id);
+        _ = self.trees.orderedRemove(tree_index);
         try self.sendReply(
             self.arena.allocator(),
             transport,
@@ -853,9 +860,7 @@ const SessionState = struct {
         if (!self.session_set) return error.InvalidParameter;
         self.closeAllHandles(io);
         self.clearSearches();
-        self.tree_set = false;
-        self.tree_id = 0;
-        self.tree_is_ipc = false;
+        self.trees.clearRetainingCapacity();
         self.session_set = false;
         self.user_id = 0;
 
@@ -873,7 +878,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         const allocator = self.arena.allocator();
 
         var para: std.ArrayList(u8) = .empty;
@@ -931,7 +936,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         const allocator = self.arena.allocator();
         var words: std.ArrayList(u8) = .empty;
         defer words.deinit(allocator);
@@ -950,7 +955,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         const allocator = self.arena.allocator();
         const smb_path = try self.decodeRequestPath(
             allocator,
@@ -991,7 +996,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         const allocator = self.arena.allocator();
         const smb_path = try self.decodeRequestPath(allocator, request, 0);
         const real_path = try resolveSmbPath(
@@ -1010,7 +1015,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         if (!self.server.config.allow_put) return error.WriteProtected;
         const allocator = self.arena.allocator();
         const smb_path = try self.decodeRequestPath(allocator, request, 0);
@@ -1034,7 +1039,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         if (!self.server.config.allow_put) return error.WriteProtected;
         const allocator = self.arena.allocator();
         const smb_path = try self.decodeRequestPath(allocator, request, 0);
@@ -1056,7 +1061,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         if (!self.server.config.allow_put) return error.WriteProtected;
         const allocator = self.arena.allocator();
         const smb_path = try self.decodeRequestPath(allocator, request, 0);
@@ -1077,7 +1082,7 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set) return error.InvalidParameter;
+        _ = try self.requireTree(request);
         if (!self.server.config.allow_put) return error.WriteProtected;
         if (request.words.len < 2) return error.BadData;
         const allocator = self.arena.allocator();
@@ -1118,7 +1123,8 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 30) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 30) {
             return error.InvalidParameter;
         }
         const allocator = self.arena.allocator();
@@ -1228,6 +1234,7 @@ const SessionState = struct {
         const file_id = self.nextFileId();
         self.handles.append(self.allocator, .{
             .id = file_id,
+            .tree_id = request.tree_id,
             .path = stored_path,
             .kind = kind,
             .access = access,
@@ -1271,7 +1278,8 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 20) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 20) {
             return error.InvalidParameter;
         }
         const allocator = self.arena.allocator();
@@ -1286,7 +1294,10 @@ const SessionState = struct {
         const offset = @as(u64, offset_low) |
             (@as(u64, offset_high) << 32);
 
-        const handle = try self.findHandle(file_id);
+        const handle = try self.findHandle(
+            request.tree_id,
+            file_id,
+        );
         if (handle.kind != .file or
             handle.access == .none or handle.access == .write)
         {
@@ -1340,7 +1351,8 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 24) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 24) {
             return error.InvalidParameter;
         }
         if (!self.server.config.allow_put) return error.WriteProtected;
@@ -1357,7 +1369,10 @@ const SessionState = struct {
         const offset = @as(u64, offset_low) |
             (@as(u64, offset_high) << 32);
 
-        const handle = try self.findHandle(file_id);
+        const handle = try self.findHandle(
+            request.tree_id,
+            file_id,
+        );
         if (handle.kind != .file or
             handle.access == .none or handle.access == .read)
         {
@@ -1392,10 +1407,15 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 6) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 6) {
             return error.InvalidParameter;
         }
-        try self.closeHandle(io, readU16Le(request.words, 0));
+        try self.closeHandle(
+            io,
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
         try self.sendReply(
             self.arena.allocator(),
             transport,
@@ -1410,10 +1430,14 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 2) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 2) {
             return error.InvalidParameter;
         }
-        const handle = try self.findHandle(readU16Le(request.words, 0));
+        const handle = try self.findHandle(
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
         if (handle.file) |file| {
             file.sync(io) catch return error.AccessDenied;
         }
@@ -1431,7 +1455,8 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 30) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 30) {
             return error.InvalidParameter;
         }
         const setup_count = request.words[26];
@@ -1494,10 +1519,14 @@ const SessionState = struct {
         transport: anytype,
         request: *const Request,
     ) Failure!void {
-        if (!self.tree_set or request.words.len < 2) {
+        _ = try self.requireTree(request);
+        if (request.words.len < 2) {
             return error.InvalidParameter;
         }
-        self.removeSearch(readU16Le(request.words, 0));
+        self.removeSearch(
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
         try self.sendReply(
             self.arena.allocator(),
             transport,
@@ -1524,6 +1553,28 @@ const SessionState = struct {
         return id;
     }
 
+    fn findTree(self: *SessionState, tree_id: u16) ?*TreeState {
+        for (self.trees.items) |*tree| {
+            if (tree.id == tree_id) return tree;
+        }
+        return null;
+    }
+
+    fn findTreeIndex(self: *SessionState, tree_id: u16) ?usize {
+        for (self.trees.items, 0..) |tree, index| {
+            if (tree.id == tree_id) return index;
+        }
+        return null;
+    }
+
+    fn requireTree(
+        self: *SessionState,
+        request: *const Request,
+    ) Failure!*TreeState {
+        return self.findTree(request.tree_id) orelse
+            error.InvalidParameter;
+    }
+
     fn closeAllHandles(self: *SessionState, io: std.Io) void {
         for (self.handles.items) |*handle| {
             if (handle.file) |file| file.close(io);
@@ -1532,12 +1583,45 @@ const SessionState = struct {
         self.handles.clearRetainingCapacity();
     }
 
+    fn closeHandlesForTree(
+        self: *SessionState,
+        io: std.Io,
+        tree_id: u16,
+    ) void {
+        var index: usize = 0;
+        while (index < self.handles.items.len) {
+            if (self.handles.items[index].tree_id != tree_id) {
+                index += 1;
+                continue;
+            }
+            const removed = self.handles.orderedRemove(index);
+            if (removed.file) |file| file.close(io);
+            self.allocator.free(removed.path);
+        }
+    }
+
     fn clearSearches(self: *SessionState) void {
         for (self.searches.items) |*search| {
             for (search.entries) |entry| self.allocator.free(entry.name);
             self.allocator.free(search.entries);
         }
         self.searches.clearRetainingCapacity();
+    }
+
+    fn clearSearchesForTree(
+        self: *SessionState,
+        tree_id: u16,
+    ) void {
+        var index: usize = 0;
+        while (index < self.searches.items.len) {
+            if (self.searches.items[index].tree_id != tree_id) {
+                index += 1;
+                continue;
+            }
+            const removed = self.searches.orderedRemove(index);
+            for (removed.entries) |entry| self.allocator.free(entry.name);
+            self.allocator.free(removed.entries);
+        }
     }
 
     fn decodeRequestPath(
@@ -1593,9 +1677,15 @@ const SessionState = struct {
         }
     }
 
-    fn findHandle(self: *SessionState, id: u16) Failure!*OpenHandle {
+    fn findHandle(
+        self: *SessionState,
+        tree_id: u16,
+        id: u16,
+    ) Failure!*OpenHandle {
         for (self.handles.items) |*handle| {
-            if (handle.id == id) return handle;
+            if (handle.tree_id == tree_id and handle.id == id) {
+                return handle;
+            }
         }
         return error.BadFileId;
     }
@@ -1603,10 +1693,11 @@ const SessionState = struct {
     fn closeHandle(
         self: *SessionState,
         io: std.Io,
+        tree_id: u16,
         id: u16,
     ) Failure!void {
         for (self.handles.items, 0..) |handle, index| {
-            if (handle.id != id) continue;
+            if (handle.tree_id != tree_id or handle.id != id) continue;
             const removed = self.handles.orderedRemove(index);
             if (removed.file) |file| file.close(io);
             self.allocator.free(removed.path);
@@ -1615,9 +1706,13 @@ const SessionState = struct {
         return error.BadFileId;
     }
 
-    fn removeSearch(self: *SessionState, id: u16) void {
+    fn removeSearch(
+        self: *SessionState,
+        tree_id: u16,
+        id: u16,
+    ) void {
         for (self.searches.items, 0..) |search, index| {
-            if (search.id != id) continue;
+            if (search.tree_id != tree_id or search.id != id) continue;
             const removed = self.searches.orderedRemove(index);
             for (removed.entries) |entry| self.allocator.free(entry.name);
             self.allocator.free(removed.entries);
@@ -1780,6 +1875,7 @@ const SessionState = struct {
         const search_id = self.allocateSearchId();
         self.searches.append(self.allocator, .{
             .id = search_id,
+            .tree_id = request.tree_id,
             .entries = entries,
         }) catch {
             for (entries) |entry| self.allocator.free(entry.name);
@@ -1800,7 +1896,7 @@ const SessionState = struct {
         if ((flags & find2_flag_close) != 0 or
             (end and (flags & find2_flag_close_on_eos) != 0))
         {
-            self.removeSearch(search_id);
+            self.removeSearch(request.tree_id, search_id);
         }
     }
 
@@ -1823,7 +1919,9 @@ const SessionState = struct {
 
         var state: ?*SearchState = null;
         for (self.searches.items) |*search| {
-            if (search.id == search_id) {
+            if (search.tree_id == request.tree_id and
+                search.id == search_id)
+            {
                 state = search;
                 break;
             }
@@ -1841,7 +1939,7 @@ const SessionState = struct {
         if ((flags & find2_flag_close) != 0 or
             (end and (flags & find2_flag_close_on_eos) != 0))
         {
-            self.removeSearch(search_id);
+            self.removeSearch(request.tree_id, search_id);
         }
     }
 
@@ -3742,6 +3840,125 @@ test "smb_file_get_put_roundtrip" {
     try std.testing.expectEqualSlices(u8, &payload, stored);
 }
 
+test "smb_server_multiple_trees_per_session" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path },
+    );
+    defer allocator.free(root);
+
+    var exchange: std.ArrayList(u8) = .empty;
+    defer exchange.deinit(allocator);
+    try appendServerTestSession(&exchange, allocator, "PUBLIC");
+    try appendServerTestTreeConnect(&exchange, allocator, 0, "PUBLIC");
+    try appendServerTestTreeConnect(&exchange, allocator, 0, "IPC$");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information_disk,
+        0x8041,
+        2,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information_disk,
+        0x8041,
+        4,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information_disk,
+        0x8041,
+        99,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_tree_disconnect,
+        0x8041,
+        4,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information_disk,
+        0x8041,
+        2,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information_disk,
+        0x8041,
+        4,
+        1,
+        &.{},
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_tree_disconnect,
+        0x8041,
+        2,
+        1,
+        &.{},
+        &.{},
+    );
+
+    const events = [_]sock.FakeTcpEvent{.{ .data = exchange.items }};
+    var client = sock.FakeTcpClient.init(allocator, &events);
+    defer client.deinit();
+    var server = Server.init(allocator, .{
+        .share = "PUBLIC",
+        .rootdir = root,
+        .is_naked = true,
+    });
+    try server.serveConnection(io, &client);
+
+    try std.testing.expectEqual(@as(usize, 12), client.sent.items.len);
+    try std.testing.expectEqual(@as(u16, 2), testSmbTreeId(client.sent.items[2]));
+    try std.testing.expectEqual(@as(u16, 3), testSmbTreeId(client.sent.items[3]));
+    try std.testing.expectEqual(@as(u16, 4), testSmbTreeId(client.sent.items[4]));
+    try std.testing.expectEqual(@as(u32, 0), testSmbStatus(client.sent.items[5]));
+    try std.testing.expectEqual(
+        @as(u32, 0xc000_00bb),
+        testSmbStatus(client.sent.items[6]),
+    );
+    try std.testing.expectEqual(
+        @as(u32, 0xc000_000d),
+        testSmbStatus(client.sent.items[7]),
+    );
+    try std.testing.expectEqual(@as(u32, 0), testSmbStatus(client.sent.items[8]));
+    try std.testing.expectEqual(@as(u32, 0), testSmbStatus(client.sent.items[9]));
+    try std.testing.expectEqual(
+        @as(u32, 0xc000_000d),
+        testSmbStatus(client.sent.items[10]),
+    );
+    try std.testing.expectEqual(@as(u32, 0), testSmbStatus(client.sent.items[11]));
+}
+
 fn appendServerTestTransaction2(
     output: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
@@ -3825,6 +4042,15 @@ fn appendServerTestSession(
         &.{},
     );
 
+    try appendServerTestTreeConnect(output, allocator, 0, share);
+}
+
+fn appendServerTestTreeConnect(
+    output: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    tree_id: u16,
+    share: []const u8,
+) Failure!void {
     var tree_words: std.ArrayList(u8) = .empty;
     defer tree_words.deinit(allocator);
     try tree_words.appendSlice(allocator, &.{ 0xff, 0, 0, 0 });
@@ -3844,7 +4070,7 @@ fn appendServerTestSession(
         allocator,
         0x75,
         0x8041,
-        0,
+        tree_id,
         1,
         tree_words.items,
         tree_data.items,
@@ -3918,4 +4144,8 @@ fn testSmbData(wire_frame: []const u8) []const u8 {
 
 fn testSmbStatus(wire_frame: []const u8) u32 {
     return std.mem.readInt(u32, wire_frame[9..13], .big);
+}
+
+fn testSmbTreeId(wire_frame: []const u8) u16 {
+    return readU16Le(wire_frame, 28);
 }

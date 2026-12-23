@@ -12,6 +12,9 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 2. **IPC**（198）：无 `--share`，连 IPC$ 列 share/comment/sharetype。
 3. **文件/目录**：mkdir/rmdir/rename、ls、get/put、rm/mv、递归 get/put/rm-dir。
 4. **服务端**（217）：TCP mulser 139；`--share` 缺省 `share`；`--rootdir` 可选；可选 user/password；`--allow-put` **C 默认开**；`--allowed-clients` 缺省 all；`--timeout` **600000 ms**；假 FS 统计（见 `smbser.h`）。
+   每连接可同时建立多个共享树，按 SMB 头 `treeid` 分派；IPC$ 树限制非
+   IPC 命令，文件和搜索句柄绑定所属树，TreeDisconnect 只关闭目标树及
+   其资源，Logoff 关闭全部树。
 5. **调试**：`--verbose` SMB 跟踪、`--debug` 报文；均缺省 **关**。
 
 默认测试用**假 SMB 通道**，不对公网。
@@ -93,6 +96,12 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   QueryFsInformation。假 FS 元数据保持 `smbser.h` 固定值；路径拒绝
   `..` 与符号链接组件，`--allow-put` 缺省开，关闭时写命令返回
   `DEVICEWRITEPROTECTED`。
+- 服务端多树：`SessionState` 保存活动 `TreeState` 列表，TreeConnect 每次
+  分配唯一 `treeid` 且可同时保留普通共享树与 IPC$ 树；请求按 `treeid`
+  查找树并执行 IPC 权限约束，无效或已断开的 `treeid` 返回失败。文件句柄
+  和搜索状态记录 `treeid`，TreeDisconnect 仅关闭匹配树及其句柄/搜索，
+  Logoff 清理全部树。`smb_server_multiple_trees_per_session` 覆盖三个并发
+  树、IPC 限制、无效树拒绝与单树断开隔离。
 - 客户端与服务端端到端回环（`smb_file_get_put_roundtrip`）：测试用单线程
   内存通道把真实 `smb.Client` 的帧送入真实 `smb_server.Server` 分发，
   `openFileForWrite` → 两块各 1024/476 字节 `writeFile` → `closeFile` 后，
@@ -104,7 +113,7 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 
 - 服务端 217 首期覆盖 SMBv1 核心命令；Windows/Samba 完整客户端互操作、
   锁定、安全描述符、命名管道与非核心 SMBv1 命令尚未覆盖。
-- 服务端每会话跟踪一个活动共享树，并按顺序处理连接；多树与并发连接待扩展。
+- 服务端现在支持每连接多个活动共享树，但仍按接受顺序处理并发连接。
 - 不支持 Extended Security、SMB2/SMB3、签名或加密；服务器强制这些
   能力时返回 `Protocol`。
 - 文件名/共享名按 ASCII 单字节处理，不做 Unicode 全字符集转码。
@@ -135,10 +144,12 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_dirrec_delete_fake_tree`
 - [x] `smb_server_allow_put_default_on`
 - [x] `smb_server_allowed_clients_reject`
+- [x] `smb_server_multiple_trees_per_session`
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 TCP 139 与 Windows/Samba 客户端互操作在 CI 不测。
+库代码目标 ≥ 95%。缺口：真 TCP 139 与 Windows/Samba 客户端互操作在 CI
+不测；多树已覆盖，并发连接仍按接受顺序处理。
 
 ## 依赖
 
