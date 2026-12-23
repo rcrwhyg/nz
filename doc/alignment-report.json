@@ -4,11 +4,11 @@
   "summary": {
     "upstream_tools": 224,
     "registered_entries": 205,
-    "cli_dispatched": 204,
-    "registered_only": 1,
+    "cli_dispatched": 205,
+    "registered_only": 0,
     "scheduled": 19,
     "cli_review": 160,
-    "cli_candidate": 44,
+    "cli_candidate": 45,
     "verified": 0,
     "schema_mismatch_tools": 125,
     "schema_key_mismatch_tools": 0,
@@ -29354,18 +29354,28 @@
     {
       "id": 218,
       "title": "Netwox internal validation suite",
-      "entry_state": "registered_only",
-      "audit_state": "n/a",
+      "entry_state": "cli",
+      "audit_state": "candidate",
       "upstream_arg_count": 0,
-      "schema": null,
+      "schema": {
+        "present": true,
+        "missing_keys": [],
+        "extra_keys": [],
+        "metadata_changes": [],
+        "matches": true,
+        "current_args": []
+      },
       "spec": {
         "path": "spec/netwox/info/218.md",
         "status": "implemented",
-        "checked": 2,
+        "checked": 4,
         "unchecked": 0,
         "unchecked_items": []
       },
-      "code": null,
+      "code": {
+        "file": "src/cli/tool218.zig",
+        "not_implemented_returns": 0
+      },
       "tree": {
         "upstream": [
           "info-netw"

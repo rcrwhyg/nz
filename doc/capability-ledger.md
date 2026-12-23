@@ -17,10 +17,10 @@
 |---|---:|
 | 原版全集（含工具 0） | 224 |
 | 已登记（不含 deferred） | 205 |
-| 已接 CLI | 204 |
-| 仅登记、尚无 CLI | 1 |
+| 已接 CLI | 205 |
+| 仅登记、尚无 CLI | 0 |
 | 已排期（deferred，未登记） | 19 |
-| **入口覆盖（已接 CLI / 已登记）** | **204 / 205（99.5%）** |
+| **入口覆盖（已接 CLI / 已登记）** | **205 / 205（100.0%）** |
 
 ## 按族
 
@@ -49,7 +49,7 @@
 | client-tcp-irc | 4 | 4 | 0 | 0 |
 | bruteforce | 4 | 0 | 0 | 4 |
 | netaudit-tcp | 4 | 0 | 0 | 4 |
-| info-netw | 3 | 2 | 1 | 0 |
+| info-netw | 3 | 3 | 0 | 0 |
 | client-tcp-smtp | 3 | 3 | 0 | 0 |
 | client-udp-tftp | 3 | 3 | 0 | 0 |
 | info-local | 2 | 2 | 0 | 0 |
@@ -280,6 +280,7 @@
 | 215 | `trace-map-eth` | Traceroute discovery (EthIp spoof) |
 | 216 | `beep` | Beep |
 | 217 | `smb-server` | SMB/CIFS server |
+| 218 | `internal-validation` | Netwox internal validation suite |
 | 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
 | 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |

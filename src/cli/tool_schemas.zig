@@ -3414,6 +3414,13 @@ pub fn tool216Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool216_specs, null) catch unreachable;
 }
 
+/// 工具 218 参数表（信息型入口，无业务参数）。
+const tool218_specs = [_]ArgSpec{};
+
+pub fn tool218Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool218_specs, null) catch unreachable;
+}
+
 /// 工具 219 参数表（对照 `000219.c` / `spec/netwox/files/219.md`）。
 const tool219_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "src-file", "source filename"),
@@ -3638,6 +3645,7 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         208 => tool208Schema(),
         209 => tool209Schema(),
         217 => tool217Schema(),
+        218 => tool218Schema(),
         140 => tool140Schema(),
         141 => tool141Schema(),
         142 => tool142Schema(),
@@ -4724,6 +4732,11 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Serve SMB/CIFS v1 shares from a local root directory.",
             .example = "nz 217 --rootdir /tmp/smbroot --share lab",
             .usage = "nz 217|-|smb-server [-P 139] [-s share] [-r rootdir] [-u user] [-w pass] [-T uint32] [-c ips] [-U|+U] [-V|+V] [-D|+D]",
+        },
+        218 => .{
+            .help = "Information-only entry for the legacy netwox internal validation suite. nz does not port or run the C test runner; this command prints the validation commands and 24-group coverage map without executing tests.",
+            .example = "nz 218",
+            .usage = "nz 218|-|internal-validation [--help]",
         },
         213 => .{
             .help = "Display a list of IP addresses.",

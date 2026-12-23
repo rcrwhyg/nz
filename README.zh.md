@@ -16,7 +16,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 | CLI | netwox | `nz` | 数字工具号 + 具名子命令（双模式） |
 | GUI | netwag | `nz-gui` | native GUI 工作台，不用 webview（选型闸 6 前拍板） |
 
-当前处于第 5 闸对齐审计：204 个可执行 CLI 入口已接入；19 个 deferred 原版工具已排期，工具 218 仅登记、待补信息型入口。入口覆盖不等于功能对齐，224 个工具的当前审计状态见 `doc/alignment-matrix.md`。
+当前处于第 5 闸对齐审计：205 个 CLI 入口已接入，其中工具 218 是只输出验证说明与映射的信息型入口；19 个 deferred 原版工具已排期。入口覆盖不等于功能对齐，224 个工具的当前审计状态见 `doc/alignment-matrix.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 

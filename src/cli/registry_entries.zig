@@ -1605,7 +1605,7 @@ pub const TOOL_ENTRIES: []const ToolEntry = &.{
         .id = 218,
         .title = "Netwox internal validation suite",
         .suggested_name = "internal-validation",
-        .publish = .hidden,
+        .publish = .release,
         .needs_stdin = false,
         .needs_backspace = false,
     },

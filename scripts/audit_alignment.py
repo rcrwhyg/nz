@@ -860,7 +860,12 @@ def parse_tool_sources() -> dict[int, str]:
     ):
         filename = function_files.get(match.group(2))
         if filename:
-            result[int(match.group(1))] = filename
+            result[int(match.group(1))] = f"tools/{filename}"
+    for match in re.finditer(
+        r'(\d+)\s*=>\s*@import\("(?!tools/tools\.zig")([^"]+)"\)\.(run\w+)',
+        registry_text,
+    ):
+        result[int(match.group(1))] = match.group(2)
     fallback = re.search(
         r'else\s*=>\s*@import\("tools/tools\.zig"\)\.(run\w+)',
         registry_text,
@@ -869,7 +874,7 @@ def parse_tool_sources() -> dict[int, str]:
         filename = function_files.get(fallback.group(1))
         if filename:
             for tool_id in parse_id_list(registry_text, "IMPLEMENTED_TOOL_IDS"):
-                result.setdefault(tool_id, filename)
+                result.setdefault(tool_id, f"tools/{filename}")
     result[0] = "tool0.zig"
     return result
 
@@ -1102,11 +1107,7 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
                     "not_implemented_returns": None,
                 }
             else:
-                source_path = (
-                    ROOT / "src" / "cli" / filename
-                    if filename == "tool0.zig"
-                    else ROOT / "src" / "cli" / "tools" / filename
-                )
+                source_path = ROOT / "src" / "cli" / filename
                 code_report = {
                     "file": str(source_path.relative_to(ROOT)),
                     "not_implemented_returns": count_production_not_implemented(

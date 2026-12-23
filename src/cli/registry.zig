@@ -21,7 +21,7 @@ pub const PublishKind = enum {
     release,
     /// 后置审计；默认不编进表。
     deferred,
-    /// 可调用但不进 Search / `--tools`（工具 0）；或根本不提供 CLI（218）。
+    /// 可调用但不进 Search / `--tools`（工具 0）。
     hidden,
 };
 
@@ -224,8 +224,6 @@ pub fn dispatch(argv: []const []const u8, failure: ?*cli_mod.Fail) DispatchError
         lookupById(parsed) orelse return failUnknown(failure, selector)
     else
         lookupByName(selector) orelse return failUnknown(failure, selector);
-    // 工具 218：hidden 且不提供 CLI 入口
-    if (entry.id == 218) return failUnknown(failure, selector);
     return .{ .run = .{ .entry = entry, .tool_arguments = rest[1..] } };
 }
 
@@ -249,7 +247,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 219, 220, 221, 222, 223 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -260,7 +258,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 219, 220, 221, 222, 223 => {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 => {
             var tool_failure: cli_mod.Fail = .none;
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -460,6 +458,7 @@ pub fn invokeTool(
                 215 => @import("tools/tools.zig").runTraceMapEth(ctx, tool_arguments, &tool_failure),
                 216 => @import("tools/tools.zig").runBeep(ctx, tool_arguments, &tool_failure),
                 217 => @import("tools/tools.zig").runSmbServer(ctx, tool_arguments, &tool_failure),
+                218 => @import("tool218.zig").runTool218(ctx, tool_arguments, &tool_failure),
                 219 => @import("tools/tools.zig").runFileHash(ctx, tool_arguments, &tool_failure),
                 220 => @import("tools/tools.zig").runFileB64Enc(ctx, tool_arguments, &tool_failure),
                 221 => @import("tools/tools.zig").runFileB64Dec(ctx, tool_arguments, &tool_failure),
@@ -521,7 +520,6 @@ test "dispatch_unknown_id_fails" {
     defer std.testing.allocator.free(id_text);
     try std.testing.expectEqualStrings("unknown tool: 224", id_text);
     try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"no-such-tool"}), &failure));
-    try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"218"}), &failure));
 }
 
 // spec `registry_stdin_backspace_lists`
@@ -530,43 +528,91 @@ test "registry_stdin_backspace_lists" {
     try std.testing.expectEqualSlices(u32, &.{ 138, 139, 210 }, backspaceToolIds());
 }
 
-// spec `registry_hides_zero_and_218`
-test "registry_hides_zero_and_218" {
+// spec `registry_visibility_zero_and_218`
+test "registry_visibility_zero_and_218" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const catalog = try formatCatalog(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, catalog, "gui-info") == null);
+    try std.testing.expect(std.mem.indexOf(u8, catalog, "internal-validation") != null);
     for (TOOL_ENTRIES) |entry| {
-        if (entry.id == 0 or entry.id == 218) {
-            try std.testing.expect(entry.publish != .release);
+        if (entry.id == 0) {
             try std.testing.expectEqual(PublishKind.hidden, entry.publish);
+        }
+        if (entry.id == 218) {
+            try std.testing.expectEqual(PublishKind.release, entry.publish);
         }
     }
 }
 
-// spec `t218_not_dispatched`：`nz 218` 与未知号同路失败（不提供 CLI 入口）
-test "t218_not_dispatched" {
+// spec `t218_informational_entry`
+test "t218_informational_entry" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const by_id = try dispatch(argvOf(&.{"218"}), null);
+    const by_name = try dispatch(argvOf(&.{"internal-validation"}), null);
+    try std.testing.expect(by_id == .run);
+    try std.testing.expect(by_name == .run);
+    try std.testing.expectEqual(@as(u32, 218), by_id.run.entry.id);
+    try std.testing.expectEqual(by_id.run.entry.id, by_name.run.entry.id);
+
     var failure: cli_mod.Fail = .none;
-    try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"218"}), &failure));
-    const first_text = try failure.renderAlloc(std.testing.allocator);
-    defer std.testing.allocator.free(first_text);
-    try std.testing.expectEqualStrings("unknown tool: 218", first_text);
-    try std.testing.expectError(DispatchError.UnknownTool, dispatch(argvOf(&.{"internal-validation"}), &failure));
-    const second_text = try failure.renderAlloc(std.testing.allocator);
-    defer std.testing.allocator.free(second_text);
-    try std.testing.expectEqualStrings("unknown tool: internal-validation", second_text);
+    const code = try invokeTool(&t.ctx, by_id.run.entry, &.{}, &failure);
+    try std.testing.expectEqual(@as(i32, 0), code);
+    const output = t.stdoutText();
+    try std.testing.expect(std.mem.indexOf(u8, output, "No tests were executed.") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "24-group coverage map (11 direct, 8 related, 5 gaps)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "smb/winauthntlmv2 [direct]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "mimetypes/mimetypes [gap]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "spec/netwox/info/218.md") != null);
 }
 
-// spec `t218_absent_from_tools_list`：工具 0 `--tools` 不含 218
-test "t218_absent_from_tools_list" {
+// spec `t218_help_parses`
+test "t218_help_parses" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const entry = lookupById(218).?;
+    var failure: cli_mod.Fail = .none;
+    const code = try invokeTool(&t.ctx, entry, &.{"--help"}, &failure);
+    try std.testing.expectEqual(@as(i32, 0), code);
+    const output = t.stdoutText();
+    try std.testing.expect(std.mem.startsWith(u8, output, "nz 218|-|internal-validation [--help]"));
+    try std.testing.expect(std.mem.indexOf(u8, output, "No tests were executed.") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "url/urllocal [related]") != null);
+
+    const t_help2 = try harness.TestHarness.init();
+    defer t_help2.deinit();
+    const help2_code = try invokeTool(&t_help2.ctx, entry, &.{"--help2"}, &failure);
+    try std.testing.expectEqual(@as(i32, 0), help2_code);
+    try std.testing.expect(std.mem.startsWith(u8, t_help2.stdoutText(), "nz 218|-|internal-validation [--help]"));
+}
+
+// spec `t218_listed_in_tools`
+test "t218_listed_in_tools" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const catalog = try formatCatalog(t.ctx.allocator);
-    // 行格式 `  <id>  `；带边界空格匹配，避免误中 2180 一类。
-    try std.testing.expect(std.mem.indexOf(u8, catalog, "\n  218  ") == null);
-    try std.testing.expect(std.mem.indexOf(u8, catalog, "internal-validation") == null);
-    // 对照：已发布工具确实在目录里。
-    try std.testing.expect(std.mem.indexOf(u8, catalog, "\n  213  ") != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        catalog,
+        "\n  218  Netwox internal validation suite  (internal-validation)",
+    ) != null);
+
+    const tree = try buildSearchTree(t.ctx.allocator);
+    var found = false;
+    for (tree) |node| {
+        if (std.mem.eql(u8, node.id, "info-netw")) {
+            found = containsTool(node.child_tools, 218);
+        }
+    }
+    try std.testing.expect(found);
+}
+
+// spec `t218_schema_present`
+test "t218_schema_present" {
+    const tool_schemas = @import("tool_schemas.zig");
+    const schema = tool_schemas.schemaForTool(218) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 0), schema.specs.len);
 }
 
 // Search 树含分类与交叉挂载（非 main 平铺）
@@ -671,11 +717,10 @@ test "implemented_tool_ids_do_not_hit_stub" {
     }
 }
 
-// 每个已实现工具（218 无 CLI 入口）必须已挂载参数 schema。
+// 每个已实现工具必须已挂载参数 schema。
 test "implemented_tools_have_schemas" {
     const tool_schemas = @import("tool_schemas.zig");
     for (IMPLEMENTED_TOOL_IDS) |id| {
-        if (id == 218) continue;
         try std.testing.expect(tool_schemas.schemaForTool(id) != null);
     }
 }

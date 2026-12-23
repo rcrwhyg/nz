@@ -617,7 +617,7 @@ test "tool0_tools_lists_and_marks" {
     const tools_surface = session.output.tools.?;
     try std.testing.expect(containsId(tools_surface.tools, 1));
     try std.testing.expect(!containsId(tools_surface.tools, 0));
-    try std.testing.expect(!containsId(tools_surface.tools, 218));
+    try std.testing.expect(containsId(tools_surface.tools, 218));
     for (registry.DEFERRED_TOOL_IDS) |id| {
         try std.testing.expect(!containsId(tools_surface.tools, id));
     }

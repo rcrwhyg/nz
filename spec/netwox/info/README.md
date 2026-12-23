@@ -15,8 +15,8 @@
 | [169.md](169.md) | 169 | `net-conf-simple` | draft |
 | [187.md](187.md) | 187 | `datetime` | draft |
 | [213.md](213.md) | 213 | `ip-list` | draft |
-| [218.md](218.md) | 218 | （不暴露为 `nz 218`） | draft |
+| [218.md](218.md) | 218 | `internal-validation` | **implemented**（信息型入口） |
 
 库依赖：[net-conf.md](../../netwib/net-conf.md)、[net-addr.md](../../netwib/net-addr.md)、[net-device.md](../../netwib/net-device.md)、[dat.md](../../netwib/dat.md)。
 
-状态：工具 1–4 **implemented**；其余均为 `draft`。
+状态：工具 1–4 与 218 **implemented**；其余均为 `draft`。

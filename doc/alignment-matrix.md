@@ -23,10 +23,10 @@
 |---|---:|
 | 原版工具 | 224 |
 | 已登记入口 | 205 |
-| 已接 CLI dispatch | 204 |
-| 仅登记/无 CLI | 1 |
+| 已接 CLI dispatch | 205 |
+| 仅登记/无 CLI | 0 |
 | 已排期（未登记） | 19 |
-| CLI 自动候选 `candidate` | 44 |
+| CLI 自动候选 `candidate` | 45 |
 | CLI 需复核 `review` | 160 |
 | 人工已验证 `verified` | 0 |
 | Schema 有差异的工具 | 125 |
@@ -266,7 +266,7 @@
 | 215 | cli | review | 13/13 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute discovery (EthIp spoof) |
 | 216 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Beep |
 | 217 | cli | review | 16/16 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | SMB/CIFS server |
-| 218 | registered_only | n/a | 0/- | - | implemented | 0 | - | 匹配 | Netwox internal validation suite |
+| 218 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Netwox internal validation suite |
 | 219 | cli | candidate | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | Compute cryptographic hash of a file (md5, sha, etc.) |
 | 220 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a binary file to a base64 encoded file |
 | 221 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a base64 encoded file to a binary file |

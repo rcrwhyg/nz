@@ -26,7 +26,8 @@
 
 - **release**：默认编进二进制，出现在 `nz 0 --tools`
 - **deferred**：后置审计/暴力破解（见 [netaudit/_deferred.md](../netaudit/_deferred.md)），默认不编进发布二进制，也不出现在默认 `--tools`
-- **hidden**：不作为用户工具列出。工具 0 可 `nz 0` 调用但不进 Search；工具 218 用 `zig build test` 替代，**不**提供 `nz 218`
+- **hidden**：不作为用户工具列出。工具 0 可 `nz 0` 调用但不进 Search
+- **信息型 release**：工具 218 可 `nz 218` / `nz internal-validation` 调用，进入 Search 与 `--tools`，只输出原版自测映射和 Zig 验证方式，不执行测试
 
 ### 双模式
 
@@ -76,7 +77,7 @@
 - [x] `bool_triple_parses`：`-t`、`+t`、`--no-tools` 可区分开关（经 `nz-arg` + 工具 0 schema）
 - [x] `help_and_help2_flags_exist`：`--help` / `--help2` 被识别为帮助，不进业务 argv
 - [x] `registry_stdin_backspace_lists`：stdin 为 7、14、87–90、99、152、171；backspace 为 138、139、210
-- [x] `registry_hides_zero_and_218`：`--tools` 不含 0 与 218
+- [x] `registry_visibility_zero_and_218`：`--tools` 不含 0，包含 release 的 218
 - [x] `registry_omits_deferred_by_default`：默认表不含 73–86、98、101、130–132
 
 ## 覆盖率

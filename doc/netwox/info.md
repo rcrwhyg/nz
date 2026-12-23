@@ -101,8 +101,8 @@ Usage：`nz 213 -i ips [-s data]`
 
 ## 218 — Netwox internal validation suite
 
-建议名：不作为用户工具暴露。
-原工具跑 netwox 内部自测。nz 用 `zig build test` / 库单测替代，**不复刻为 `nz 218`**，除非实现闸另拍板。清单保留以免「漏工具」误报。
+建议名：`internal-validation`
+原工具跑 netwox 内部自测。nz 保留 `nz 218` / `nz internal-validation` 作为信息型入口，只输出 Zig 验证命令、24 组原版自测映射与当前缺口，不移植 C 测试执行器，也不从该命令启动测试。
 
 ## 共同非目标
 
