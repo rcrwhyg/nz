@@ -893,6 +893,12 @@
      spec 明确忽略）。新增 `record_text_writes_netwib_header` 与
      `record_read_sniffs_pcap_nano_magic`；`record` 从 partial 转为
      implemented，partial 库 spec 由 8 降为 7。
+223. **`net-spoof` link 路径最小 MTU 分片**：按上游 `iospoof_ip.c` 常量，
+     IPv4 以 576、IPv6 以 1280（含 IP 头）为阈值，超限时调用
+     `pkt.ipfrag.split` 生成分片并逐片封装 Ethernet 后发送；小包仍单帧，
+     不复用设备 MTU。新增 `spoof_link_fragments_at_minimum_mtu` 覆盖假链路
+     帧限长、EtherType、IPv4/IPv6 重组还原和小包直发；`net-spoof` 仍有
+     macOS raw IPv6 与 Windows 后端待续。
 
 ## 当前闸与状态
 

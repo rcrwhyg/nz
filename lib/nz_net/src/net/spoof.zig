@@ -2,8 +2,8 @@
 //!
 //! 已实现：链路路径 `LinkSpoof` + `send(frame)`（Linux AF_PACKET 裸 syscall、
 //! macOS BPF write），IPv4/IPv6 `IpSpoof` 策略与 Linux raw/link、macOS raw
-//! IPv4 发送；假后端（记录发出的帧）供测试。待续（见 spec）：Windows、
-//! macOS raw IPv6。
+//! IPv4 发送及 link 路径按最小 MTU 分片；假后端（记录发出的帧）供测试。
+//! 待续（见 spec）：Windows、macOS raw IPv6。
 //!
 //! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
 //! `require-privileged-tests` 禁止跳过。仅本机/实验室/书面授权目标。
@@ -16,6 +16,10 @@ const af_packet = @import("af_packet.zig");
 const bpf = @import("bpf.zig");
 const ethernet = @import("ethernet.zig");
 const ip = @import("ip.zig");
+const ipfrag = @import("../pkt/ipfrag.zig");
+const pkt_ipv4 = @import("../pkt/ipv4.zig");
+const pkt_ipv6 = @import("../pkt/ipv6.zig");
+const pkt_reasm = @import("../pkt/reasm.zig");
 const sniff = @import("sniff.zig");
 const system_inventory = @import("system_inventory.zig");
 
@@ -27,6 +31,9 @@ const IpFamily = enum {
     ipv4,
     ipv6,
 };
+
+const ipv4_min_mtu: u32 = 576;
+const ipv6_min_mtu: u32 = 1280;
 
 fn familyForPacket(packet: []const u8) ?IpFamily {
     if (packet.len == 0) return null;
@@ -567,15 +574,16 @@ pub const IpSpoof = struct {
         var channel = try LinkSpoof.open(self.io, name);
         defer channel.close();
 
-        const frame = try encodeEthernetFrame(
+        const mtu = minimumLinkMtu(packet) orelse return err.Error.InvalidParameter;
+        _ = try sendLinkPacket(
             self.allocator,
+            &channel,
             destination_mac,
             source_mac,
             target.ether_type,
             packet,
+            mtu,
         );
-        defer self.allocator.free(frame);
-        try sendLinkFrame(&channel, frame);
     }
 
     /// 逻辑 IP 通道的 DLT 为 raw。
@@ -611,6 +619,61 @@ fn linkTarget(packet: []const u8) ?LinkTarget {
             .ether_type = 0x86DD,
         },
     };
+}
+
+fn minimumLinkMtu(packet: []const u8) ?u32 {
+    const family = familyForPacket(packet) orelse return null;
+    if (packet.len < minimumPacketLength(family)) return null;
+    return switch (family) {
+        .ipv4 => ipv4_min_mtu,
+        .ipv6 => ipv6_min_mtu,
+    };
+}
+
+fn sendLinkPacket(
+    allocator: std.mem.Allocator,
+    channel: anytype,
+    destination: EthernetAddress,
+    source: EthernetAddress,
+    ether_type: u16,
+    packet: []const u8,
+    max_packet_bytes: u32,
+) err.Error!usize {
+    if (packet.len <= max_packet_bytes) {
+        const frame = try encodeEthernetFrame(
+            allocator,
+            destination,
+            source,
+            ether_type,
+            packet,
+        );
+        defer allocator.free(frame);
+        try sendLinkFrame(channel, frame);
+        return 1;
+    }
+
+    const fragments = try ipfrag.split(
+        allocator,
+        packet,
+        0,
+        max_packet_bytes,
+    );
+    defer ipfrag.freeFragments(allocator, fragments);
+    for (fragments) |fragment| {
+        const frame = try encodeEthernetFrame(
+            allocator,
+            destination,
+            source,
+            ether_type,
+            fragment,
+        );
+        sendLinkFrame(channel, frame) catch |send_error| {
+            allocator.free(frame);
+            return send_error;
+        };
+        allocator.free(frame);
+    }
+    return fragments.len;
 }
 
 fn encodeEthernetFrame(
@@ -813,4 +876,131 @@ test "spoof_ip_link_frame_ipv6" {
     try std.testing.expectEqualSlices(u8, &source.octets, frame[6..12]);
     try std.testing.expectEqual(@as(u16, 0x86DD), std.mem.readInt(u16, frame[12..14], .big));
     try std.testing.expectEqualSlices(u8, &packet, frame[14..]);
+}
+
+test "spoof_link_fragments_at_minimum_mtu" {
+    const allocator = std.testing.allocator;
+    const destination =
+        EthernetAddress.fromBytes(.{ 0x00, 0x08, 0x09, 0x0a, 0x0b, 0x0c });
+    const source =
+        EthernetAddress.fromBytes(.{ 0x00, 0x02, 0x03, 0x04, 0x05, 0x06 });
+
+    const small: [40]u8 = @splat(0x60);
+    var small_fake = FakeSpoof.init(allocator);
+    defer small_fake.deinit();
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        try sendLinkPacket(
+            allocator,
+            &small_fake,
+            destination,
+            source,
+            0x86DD,
+            &small,
+            ipv6_min_mtu,
+        ),
+    );
+    try std.testing.expectEqual(@as(usize, 1), small_fake.sent.items.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &small,
+        small_fake.sent.items[0][14..],
+    );
+
+    const ipv4_payload = try allocator.alloc(u8, 600);
+    defer allocator.free(ipv4_payload);
+    for (ipv4_payload, 0..) |*byte, index| byte.* = @intCast(index % 251);
+    var ipv4_header = pkt_ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x1234,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = pkt_ipv4.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        .destination = pkt_ipv4.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 }),
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    };
+    const ipv4_packet = try ipv4_header.encodeWithPayload(
+        allocator,
+        ipv4_payload,
+    );
+    defer allocator.free(ipv4_packet);
+
+    var ipv4_fake = FakeSpoof.init(allocator);
+    defer ipv4_fake.deinit();
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        try sendLinkPacket(
+            allocator,
+            &ipv4_fake,
+            destination,
+            source,
+            0x0800,
+            ipv4_packet,
+            ipv4_min_mtu,
+        ),
+    );
+    try std.testing.expectEqual(@as(usize, 2), ipv4_fake.sent.items.len);
+    for (ipv4_fake.sent.items) |frame| {
+        try std.testing.expectEqual(@as(u16, 0x0800), std.mem.readInt(u16, frame[12..14], .big));
+        try std.testing.expect(frame.len <= 14 + ipv4_min_mtu);
+    }
+    {
+        var reassembler = pkt_reasm.IpReassembler.init(allocator, .raw);
+        defer reassembler.deinit();
+        try std.testing.expect((try reassembler.push(ipv4_fake.sent.items[0][14..])) == .pending);
+        const result = try reassembler.push(ipv4_fake.sent.items[1][14..]);
+        try std.testing.expect(result == .packet);
+        defer allocator.free(result.packet);
+        try std.testing.expectEqualSlices(u8, ipv4_packet, result.packet);
+    }
+
+    const ipv6_payload = try allocator.alloc(u8, 1300);
+    defer allocator.free(ipv6_payload);
+    for (ipv6_payload, 0..) |*byte, index| byte.* = @intCast((index * 3) % 251);
+    var ipv6_header = pkt_ipv6.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = pkt_ipv6.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 }),
+        .destination = pkt_ipv6.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 }),
+        .payload = ipv6_payload,
+    };
+    const ipv6_packet = try ipv6_header.encode(allocator);
+    defer allocator.free(ipv6_packet);
+
+    var ipv6_fake = FakeSpoof.init(allocator);
+    defer ipv6_fake.deinit();
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        try sendLinkPacket(
+            allocator,
+            &ipv6_fake,
+            destination,
+            source,
+            0x86DD,
+            ipv6_packet,
+            ipv6_min_mtu,
+        ),
+    );
+    try std.testing.expectEqual(@as(usize, 2), ipv6_fake.sent.items.len);
+    for (ipv6_fake.sent.items) |frame| {
+        try std.testing.expectEqual(@as(u16, 0x86DD), std.mem.readInt(u16, frame[12..14], .big));
+        try std.testing.expect(frame.len <= 14 + ipv6_min_mtu);
+    }
+    {
+        var reassembler = pkt_reasm.IpReassembler.init(allocator, .raw);
+        defer reassembler.deinit();
+        try std.testing.expect((try reassembler.push(ipv6_fake.sent.items[0][14..])) == .pending);
+        const result = try reassembler.push(ipv6_fake.sent.items[1][14..]);
+        try std.testing.expect(result == .packet);
+        defer allocator.free(result.packet);
+        try std.testing.expectEqualSlices(u8, ipv6_packet, result.packet);
+    }
 }

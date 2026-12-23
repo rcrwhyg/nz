@@ -279,7 +279,7 @@
 |---|---|---:|---:|---|
 | `net-sniff` | partial | 22 | 0 | `spec/netwib/net-sniff.md` |
 | `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
-| `net-spoof` | partial | 7 | 0 | `spec/netwib/net-spoof.md` |
+| `net-spoof` | partial | 8 | 0 | `spec/netwib/net-spoof.md` |
 | `pkt` | partial | 61 | 0 | `spec/netwib/pkt.md` |
 | `proto-smb` | partial | 16 | 0 | `spec/netwib/proto-smb.md` |
 | `proto-snmp` | partial | 9 | 0 | `spec/netwib/proto-snmp.md` |

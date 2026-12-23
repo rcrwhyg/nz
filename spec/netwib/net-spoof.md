@@ -4,7 +4,7 @@
 - 对照：`netwib-doc_html/` sniff/spoof 段 + `net/spoof*.h`
 - 状态：partial（假后端 + Linux AF_PACKET 链路发送 + macOS BPF 链路写 +
   macOS raw IPv4 + IPv4/IPv6 IP 策略与 Linux raw IP/link 回退；Windows、
-  macOS raw IPv6 与 link 路径分片待续）
+  macOS raw IPv6 待续）
 
 ## 能力
 
@@ -56,12 +56,13 @@
 - link 路径按目的 IPv4/IPv6 查询本机路由与 ARP/邻居，按版本写
   EtherType `0x0800` / `0x86DD` 并构造 Ethernet 头后复用 `LinkSpoof`；
   主路径失败按策略回退。
-- 已知缺口：link 路径尚未按 IPv4/IPv6 最小 MTU 分片；macOS raw IPv6、
-  Windows 后端仍待交付。
+- link 路径按上游最小 MTU 分片：IPv4 `576`、IPv6 `1280`（含 IP 头）；
+  超限报文经 `pkt.ipfrag.split` 切成 IP 分片后逐片补 Ethernet 头并发送，
+  未超限仍单帧直发；不读取设备 MTU（对齐 C 注释）。
+- 已知缺口：macOS raw IPv6、Windows 后端仍待交付。
 
 ### 待续
 
-- `IpSpoof` link 路径 IPv4 分片（依赖 `pkt/ipfrag`）
 - macOS raw IPv6 与 Windows 后端
 
 ## 非目标
@@ -80,6 +81,8 @@
 - [x] `spoof_ip_packet_family_and_link_targets`：IPv4/IPv6 报文版本、
   link 目的地址与 EtherType
 - [x] `spoof_ip_link_frame_ipv6`：IPv6 Ethernet 封装逐字节正确
+- [x] `spoof_link_fragments_at_minimum_mtu`：IPv4 超 576、IPv6 超 1280 自动
+  分片并逐片封 Ethernet；假链路帧限长、EtherType、重组还原与小包单帧
 - [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
 - [x] `spoof_real_privileged_probe`：优先 Ethernet 的真实链路/raw IPv4 后端
   打开并关闭，不发帧；CI 用 `-Drequire-privileged-tests=true` 禁止跳过
@@ -90,8 +93,7 @@
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：真实发送内容不在 CI 执行；平台后端仅验证
-打开/关闭探针，link 路径分片、macOS raw IPv6 与 Windows 后端仍按已知缺口
-记录。
+打开/关闭探针，macOS raw IPv6 与 Windows 后端仍按已知缺口记录。
 
 ## 依赖
 
