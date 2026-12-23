@@ -755,6 +755,10 @@
 200. **`net-spoof` 链路 DLT 护栏**：新增 `sendLinkFrame`，发送前强制
     `dlt() == .ether`；假 raw 通道返回 `InvalidParameter` 且不记录帧，
     `IpSpoof` link 路径复用该护栏。库 spec 未勾选数由 4 降为 3。
+201. **`net-spoof` 真后端 CI 验收**：`spoof_real_ignored_in_ci` 仅尝试
+    打开 Linux 链路与 raw IPv4 后端，不发送真实帧；权限、设备或平台不可用
+    时跳过，任一成功即立即关闭。库 spec 未勾选数由 3 降为 2；`net-spoof`
+    已无未勾选验收，分片与 macOS/Windows 后端仍列 partial。
 
 ## 当前闸与状态
 

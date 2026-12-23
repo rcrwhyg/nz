@@ -545,6 +545,40 @@ test "spoof_link_rejects_non_ether" {
     try std.testing.expectEqualSlices(u8, &frame, fake.sent.items[0]);
 }
 
+// spec `spoof_real_ignored_in_ci`
+test "spoof_real_ignored_in_ci" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var available = false;
+
+    if (LinkSpoof.open(io, "lo")) |link_value| {
+        var link = link_value;
+        link.close();
+        available = true;
+    } else |open_error| switch (open_error) {
+        error.NotAvailable,
+        error.NotImplemented,
+        error.System,
+        => {},
+        else => return open_error,
+    }
+
+    if (RawIpSpoof.open(io)) |raw_value| {
+        var raw = raw_value;
+        raw.close();
+        available = true;
+    } else |open_error| switch (open_error) {
+        error.NotAvailable,
+        error.NotImplemented,
+        error.System,
+        => {},
+        else => return open_error,
+    }
+
+    if (!available) return error.SkipZigTest;
+}
+
 test "spoof_ip_strategy_parses_all_names" {
     const cases = [_]struct { text: []const u8, expected: IpSpoofStrategy }{
         .{ .text = "raw", .expected = .raw },

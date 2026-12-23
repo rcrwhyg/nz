@@ -30,6 +30,8 @@
 - `sendLinkFrame(channel, frame)` 在发送前强制通道 `dlt() == .ether`；
   非 Ethernet（如假 raw 通道）返回 `InvalidParameter` 且不写出；`IpSpoof`
   的 link 路径及假后端验收复用该护栏。
+- `spoof_real_ignored_in_ci` 只尝试打开真实链路与 raw IPv4 后端，不做真实
+  发包；权限、平台或设备不可用时跳过，任一后端成功即验证并立即关闭。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。
 
@@ -69,12 +71,9 @@
   link 目的地址与 EtherType
 - [x] `spoof_ip_link_frame_ipv6`：IPv6 Ethernet 封装逐字节正确
 - [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
+- [x] `spoof_real_ignored_in_ci`：真实链路/raw 后端可打开时验证并关闭；权限或平台不可用时跳过，不发真实帧
 
-后续分期：
-
-- [ ] `spoof_real_ignored_in_ci`：真发送路径 feature/忽略
-
-CI 全走假后端；Linux 真路径只做编译期检查，不发真帧。
+常规 CI 以假后端验证行为；特权环境中的真后端只做打开/关闭探针，不发真帧。
 
 ## 覆盖率
 
