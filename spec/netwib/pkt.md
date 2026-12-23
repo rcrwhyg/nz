@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型 + IPv6 固定头/扩展链扫描/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6 邻居发现选项细分、conv 其它 DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、conv 其它 DLT 与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -17,6 +17,9 @@
 - UDP：sport/dport/len/checksum（默认自动，含伪头）
 - TCP：端口、seq/ack、标志、window、urgent、options、doff/checksum 默认自动
 - ICMPv4 / ICMPv6（含 Neighbor Solicitation/Advertisement 等邻居报文）
+- Neighbor Discovery options：source/destination link-layer address、prefix
+  information、redirected header、MTU；可整段迭代解析，畸形长度与未知类型
+  显式失败
 
 另：
 
@@ -102,6 +105,13 @@ ICMPv6（工具 143/147 用）已覆盖：
   Redirect 的全部消息体字段与原始 options 往返
 - [x] `icmp6_rejects_unsupported_and_truncated`：未支持类型与截断拒绝
 
+ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖：
+
+- [x] `icmp6nd_init_defaults`：5 种选项默认值、类型/长度字节与全零载荷
+- [x] `icmp6nd_all_five_options_roundtrip`：link、prefix、redirect、MTU 全字段往返
+- [x] `icmp6nd_iterator_and_redirect_truncation`：连续迭代三条选项，redirect 坏包按 8 字节单元裁剪
+- [x] `icmp6nd_rejects_malformed_options`：截断、零长度、错误固定长度与未知类型拒绝
+
 后续分期：
 
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
@@ -162,10 +172,9 @@ ICMPv6（工具 143/147 用）已覆盖：
 
 库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位、协议改写与
 分片插入，尚未提供逐扩展结构化展示或完整选项解析；ICMPv6 已覆盖 netwib
-的 11 种报文，但邻居发现 options 仍按原始字节保留，未做 option 级细分
-校验；IPv4/IPv6 重组首期均允许缺片丢弃且尚未定义重叠片冲突策略；ARP 仅
-Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP
-码点后续列出。
+的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6 重组首期均允许
+缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态（其它
+htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 

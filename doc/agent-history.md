@@ -773,6 +773,11 @@
     兼容别名），按源/目的/Fragment Next Header/32 位 id 分组的 IPv6 乱序
     分片可拼回；组装时恢复不可分片扩展链末端 Next Header、移除 Fragment 头
     并保留首片固定头字段。补充普通分片与不可分片扩展链两组往返验收。
+205. **`pkt` ICMPv6 ND options 落地**：新增 `pkt/icmp6nd.zig`，覆盖
+    source/destination link-layer、prefix information、redirected header
+    与 MTU 五类的默认值、编码、严格解码及连续迭代器；redirect 坏 IP 包按
+    上游语义向下对齐到 8 字节单元。补充默认值、五类往返、迭代/裁剪与畸形
+    拒绝四组测试，并从 `pkt` 缺口移除 ND options。
 
 ## 当前闸与状态
 
