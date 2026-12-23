@@ -8,14 +8,14 @@
 //!   TCP/UDP；IPv6 最多追踪 4 个 Hop-by-Hop/Routing/Destination/AH 扩展头）
 //! - 长度：`len <op> N`、`less N`（`<=`）、`greater N`（`>=`），`N` 为常量
 //! - 字节：`byte offset (=|==|<|>) value`，按帧内字节偏移读取单字节
-//! - 载荷：`ether|ip|ip6[offset(:size)] <op> value`；索引/宽度支持常量算术，
-//!   值后支持 `+ - * / % & | ^ << >>` 常量运算链并按 C 优先级求值
+//! - 载荷：`ether|ip|ip6[expr(:size)] relop expr`；索引/宽度与比较两侧
+//!   都支持常量、`len`、嵌套访问器、括号及 `+ - * / % & | ^ << >>` 算术
 //! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
-//! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（动态索引、
-//! 多访问器嵌套表达式等）返回 `Unsupported`，显式报错而非静默降级。
+//! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（`tcp[...]`/
+//! `udp[...]`、`protochain` 等）返回 `Unsupported`，显式报错而非静默降级。
 //! `matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
@@ -179,27 +179,28 @@ const AccessArithOp = enum {
     rsh,
 };
 
-const AccessOp = struct {
-    op: AccessArithOp,
-    value: u32,
+const ArithProgram = struct {
+    nodes: []const ArithNode,
 };
 
-const max_packet_access_ops: usize = 8;
-
-const PacketAccess = struct {
+const ArithAccess = struct {
     layer: PacketAccessLayer,
-    offset: u32,
     width: u8,
-    ops: [max_packet_access_ops]AccessOp = undefined,
-    op_count: u8 = 0,
+    offset: *const ArithProgram,
+};
+
+const ArithNode = union(enum) {
+    constant: u32,
+    length,
+    access: ArithAccess,
+    negate,
+    binary: AccessArithOp,
+};
+
+const ArithComparison = struct {
+    left: *const ArithProgram,
     op: RelOp,
-    value: u32,
-};
-
-const PacketAccessStart = struct {
-    layer: PacketAccessLayer,
-    offset: u32,
-    width: u8,
+    right: *const ArithProgram,
 };
 
 const Pred = struct {
@@ -221,7 +222,7 @@ const Pred = struct {
     } = null,
     length: ?LengthCheck = null,
     byte_check: ?ByteCheck = null,
-    packet_access: ?PacketAccess = null,
+    arithmetic: ?ArithComparison = null,
 };
 
 const Expr = union(enum) {
@@ -411,14 +412,31 @@ const Parser = struct {
     }
 
     fn parsePrimary(self: *Parser) CompileError!*Expr {
+        const start = self.index;
         const token = self.next() orelse return error.InvalidFilter;
         if (token.kind == .lparen) {
+            self.index = start;
+            if (try self.tryParseArithmeticComparison()) |comparison| {
+                const node = self.allocator.create(Expr) catch
+                    return error.OutOfMemory;
+                node.* = .{ .pred = .{ .arithmetic = comparison } };
+                return node;
+            }
+            self.index = start + 1;
             const inner = try self.parseOr();
             const close = self.next() orelse return error.InvalidFilter;
             if (close.kind != .rparen) return error.InvalidFilter;
             return inner;
         }
         if (token.kind != .word) return error.InvalidFilter;
+        if (std.mem.indexOfScalar(u8, token.text, '[') != null) {
+            self.index = start;
+            const comparison = try self.parseArithmeticComparison();
+            const node = self.allocator.create(Expr) catch
+                return error.OutOfMemory;
+            node.* = .{ .pred = .{ .arithmetic = comparison } };
+            return node;
+        }
         const pred = try self.parsePredicate(token.text);
         const node = self.allocator.create(Expr) catch return error.OutOfMemory;
         node.* = .{ .pred = pred };
@@ -501,50 +519,6 @@ const Parser = struct {
                     .op = op,
                     .value = value,
                 };
-            } else if (try parsePacketAccessStart(current)) |start| {
-                var access = PacketAccess{
-                    .layer = start.layer,
-                    .offset = start.offset,
-                    .width = start.width,
-                    .op = .eq,
-                    .value = 0,
-                };
-                switch (start.layer) {
-                    .ether => {},
-                    .ip => try setEtherType(&pred, ethertype_ip4),
-                    .ip6 => try setEtherType(&pred, ethertype_ip6),
-                }
-                var raw_ops: [max_packet_access_ops]AccessOp = undefined;
-                var raw_op_count: usize = 0;
-                while (self.peek()) |lookahead| {
-                    if (lookahead.kind != .word) break;
-                    const arith_op = accessOpFromText(lookahead.text) orelse break;
-                    _ = self.next();
-                    const operand_token = self.next() orelse return error.InvalidFilter;
-                    if (operand_token.kind != .word) return error.InvalidFilter;
-                    if (raw_op_count >= raw_ops.len) return error.Unsupported;
-                    raw_ops[raw_op_count] = .{
-                        .op = arith_op,
-                        .value = try evalConstantExpr(operand_token.text),
-                    };
-                    raw_op_count += 1;
-                }
-                access.op_count = try buildPacketArithOps(
-                    raw_ops[0..raw_op_count],
-                    &access.ops,
-                );
-                const op_token = self.next() orelse return error.InvalidFilter;
-                if (op_token.kind != .word) return error.InvalidFilter;
-                access.op = parseRelOp(op_token.text) orelse {
-                    if (isArithmeticOperator(op_token.text)) {
-                        return error.Unsupported;
-                    }
-                    return error.InvalidFilter;
-                };
-                const value_token = self.next() orelse return error.InvalidFilter;
-                if (value_token.kind != .word) return error.InvalidFilter;
-                access.value = try evalConstantExpr(value_token.text);
-                pred.packet_access = access;
             } else if (std.ascii.eqlIgnoreCase(current, "host")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
@@ -640,11 +614,234 @@ const Parser = struct {
             pred.ipv6_host == null and pred.ipv6_net == null and
             pred.port == null and pred.port_range == null and pred.ip_proto == null and
             pred.length == null and pred.byte_check == null and
-            pred.packet_access == null and !pred.icmp6 and pred.ether_type == null)
+            pred.arithmetic == null and !pred.icmp6 and pred.ether_type == null)
         {
             return error.InvalidFilter;
         }
         return pred;
+    }
+
+    fn tryParseArithmeticComparison(
+        self: *Parser,
+    ) CompileError!?ArithComparison {
+        const start = self.index;
+        const comparison = self.parseArithmeticComparison() catch |parse_error|
+            switch (parse_error) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    self.index = start;
+                    return null;
+                },
+            };
+        if (self.peek()) |token| {
+            if (token.kind != .and_ and token.kind != .or_ and
+                token.kind != .rparen)
+            {
+                self.index = start;
+                return null;
+            }
+        }
+        return comparison;
+    }
+
+    fn parseArithmeticComparison(
+        self: *Parser,
+    ) CompileError!ArithComparison {
+        var left: std.ArrayList(ArithNode) = .empty;
+        try self.parseArithOr(&left);
+        const op_token = self.next() orelse return error.InvalidFilter;
+        if (op_token.kind != .word) return error.InvalidFilter;
+        const op = parseRelOp(op_token.text) orelse return error.InvalidFilter;
+        var right: std.ArrayList(ArithNode) = .empty;
+        try self.parseArithOr(&right);
+        return .{
+            .left = try self.finishArithProgram(&left),
+            .op = op,
+            .right = try self.finishArithProgram(&right),
+        };
+    }
+
+    fn parseArithProgram(
+        self: *Parser,
+    ) CompileError!*const ArithProgram {
+        var nodes: std.ArrayList(ArithNode) = .empty;
+        try self.parseArithOr(&nodes);
+        if (self.next() != null) return error.InvalidFilter;
+        return self.finishArithProgram(&nodes);
+    }
+
+    fn finishArithProgram(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!*const ArithProgram {
+        if (nodes.items.len == 0) return error.InvalidFilter;
+        const owned = nodes.toOwnedSlice(self.allocator) catch
+            return error.OutOfMemory;
+        const program = self.allocator.create(ArithProgram) catch
+            return error.OutOfMemory;
+        program.* = .{ .nodes = owned };
+        return program;
+    }
+
+    fn appendArithNode(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+        node: ArithNode,
+    ) CompileError!void {
+        nodes.append(self.allocator, node) catch return error.OutOfMemory;
+    }
+
+    fn consumeArithOp(self: *Parser, wanted: AccessArithOp) bool {
+        const token = self.peek() orelse return false;
+        if (token.kind != .word) return false;
+        const op = accessOpFromText(token.text) orelse return false;
+        if (op != wanted) return false;
+        _ = self.next();
+        return true;
+    }
+
+    fn consumeArithShift(self: *Parser) ?AccessArithOp {
+        if (self.consumeArithOp(.lsh)) return .lsh;
+        if (self.consumeArithOp(.rsh)) return .rsh;
+        return null;
+    }
+
+    fn parseArithOr(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithXor(nodes);
+        while (self.consumeArithOp(.or_)) {
+            try self.parseArithXor(nodes);
+            try self.appendArithNode(nodes, .{ .binary = .or_ });
+        }
+    }
+
+    fn parseArithXor(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithAnd(nodes);
+        while (self.consumeArithOp(.xor)) {
+            try self.parseArithAnd(nodes);
+            try self.appendArithNode(nodes, .{ .binary = .xor });
+        }
+    }
+
+    fn parseArithAnd(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithShift(nodes);
+        while (self.consumeArithOp(.and_)) {
+            try self.parseArithShift(nodes);
+            try self.appendArithNode(nodes, .{ .binary = .and_ });
+        }
+    }
+
+    fn parseArithShift(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithAdd(nodes);
+        while (self.consumeArithShift()) |op| {
+            try self.parseArithAdd(nodes);
+            try self.appendArithNode(nodes, .{ .binary = op });
+        }
+    }
+
+    fn parseArithAdd(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithMul(nodes);
+        while (true) {
+            const op: AccessArithOp = if (self.consumeArithOp(.add))
+                .add
+            else if (self.consumeArithOp(.sub))
+                .sub
+            else
+                break;
+            try self.parseArithMul(nodes);
+            try self.appendArithNode(nodes, .{ .binary = op });
+        }
+    }
+
+    fn parseArithMul(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        try self.parseArithUnary(nodes);
+        while (true) {
+            const op: AccessArithOp = if (self.consumeArithOp(.mul))
+                .mul
+            else if (self.consumeArithOp(.div))
+                .div
+            else if (self.consumeArithOp(.mod))
+                .mod
+            else
+                break;
+            try self.parseArithUnary(nodes);
+            try self.appendArithNode(nodes, .{ .binary = op });
+        }
+    }
+
+    fn parseArithUnary(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        if (self.peek()) |token| {
+            if (token.kind == .word and std.mem.eql(u8, token.text, "+")) {
+                _ = self.next();
+                return self.parseArithUnary(nodes);
+            }
+            if (token.kind == .word and std.mem.eql(u8, token.text, "-")) {
+                _ = self.next();
+                try self.parseArithUnary(nodes);
+                return self.appendArithNode(nodes, .negate);
+            }
+        }
+        return self.parseArithPrimary(nodes);
+    }
+
+    fn parseArithPrimary(
+        self: *Parser,
+        nodes: *std.ArrayList(ArithNode),
+    ) CompileError!void {
+        const token = self.next() orelse return error.InvalidFilter;
+        if (token.kind == .lparen) {
+            try self.parseArithOr(nodes);
+            const close = self.next() orelse return error.InvalidFilter;
+            if (close.kind != .rparen) return error.InvalidFilter;
+            return;
+        }
+        if (token.kind != .word) return error.InvalidFilter;
+        if (std.mem.eql(u8, token.text, "len")) {
+            return self.appendArithNode(nodes, .length);
+        }
+        if (std.mem.indexOfScalar(u8, token.text, '[') != null) {
+            const access = try parseAccessorLeaf(self.allocator, token.text);
+            return self.appendArithNode(nodes, .{ .access = access });
+        }
+        if (evalConstantExpr(token.text)) |constant| {
+            return self.appendArithNode(nodes, .{ .constant = constant });
+        } else |eval_error| switch (eval_error) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {},
+        }
+        if (containsArithmeticSyntax(token.text)) {
+            const subtokens = try tokenizeArith(self.allocator, token.text);
+            var sub = Parser{
+                .allocator = self.allocator,
+                .tokens = subtokens,
+                .services = self.services,
+            };
+            const program = try sub.parseArithProgram();
+            nodes.appendSlice(self.allocator, program.nodes) catch
+                return error.OutOfMemory;
+            return;
+        }
+        return error.InvalidFilter;
     }
 };
 
@@ -914,85 +1111,101 @@ fn applyAccessOp(op: AccessArithOp, left: u32, right: u32) CompileError!u32 {
     };
 }
 
-const ArithOperand = struct {
-    has_variable: bool,
-    value: u32 = 0,
-};
-
-fn buildPacketArithOps(
-    raw_ops: []const AccessOp,
-    output: *[max_packet_access_ops]AccessOp,
-) CompileError!u8 {
-    if (raw_ops.len == 0) return 0;
-    var operands: [max_packet_access_ops + 1]ArithOperand = undefined;
-    var operand_count: usize = 1;
-    operands[0] = .{ .has_variable = true };
-    var operators: [max_packet_access_ops]AccessArithOp = undefined;
-    var operator_count: usize = 0;
-    var output_count: usize = 0;
-
-    for (raw_ops) |raw| {
-        while (operator_count > 0 and
-            accessOpPrecedence(operators[operator_count - 1]) >=
-                accessOpPrecedence(raw.op))
-        {
-            operator_count -= 1;
-            try reducePacketArith(
-                operators[operator_count],
-                &operands,
-                &operand_count,
-                output,
-                &output_count,
-            );
+fn containsArithmeticSyntax(text: []const u8) bool {
+    for (text) |byte| {
+        switch (byte) {
+            '+', '-', '*', '/', '%', '^', '&', '|', '<', '>' => return true,
+            else => {},
         }
-        operators[operator_count] = raw.op;
-        operator_count += 1;
-        operands[operand_count] = .{ .has_variable = false, .value = raw.value };
-        operand_count += 1;
     }
-    while (operator_count > 0) {
-        operator_count -= 1;
-        try reducePacketArith(
-            operators[operator_count],
-            &operands,
-            &operand_count,
-            output,
-            &output_count,
-        );
+    return false;
+}
+
+fn isArithWhitespace(byte: u8) bool {
+    return byte == ' ' or byte == '\t' or byte == '\r' or byte == '\n';
+}
+
+fn isArithDelimiter(byte: u8) bool {
+    return isArithWhitespace(byte) or byte == '(' or byte == ')' or
+        byte == '+' or byte == '-' or byte == '*' or byte == '/' or
+        byte == '%' or byte == '^' or byte == '&' or byte == '|' or
+        byte == '<' or byte == '>' or byte == '=' or byte == '!';
+}
+
+fn tokenizeArith(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+) CompileError![]Token {
+    var tokens: std.ArrayList(Token) = .empty;
+    errdefer tokens.deinit(allocator);
+    var index: usize = 0;
+    while (index < text.len) {
+        const byte = text[index];
+        if (isArithWhitespace(byte)) {
+            index += 1;
+            continue;
+        }
+        if (byte == '(' or byte == ')') {
+            tokens.append(allocator, .{
+                .kind = if (byte == '(') .lparen else .rparen,
+            }) catch return error.OutOfMemory;
+            index += 1;
+            continue;
+        }
+        if (isArithDelimiter(byte)) {
+            var end = index + 1;
+            if (end < text.len and
+                (byte == '<' or byte == '>' or byte == '=' or byte == '!') and
+                (text[end] == '=' or text[end] == '<' or text[end] == '>'))
+            {
+                end += 1;
+            }
+            tokens.append(allocator, .{
+                .kind = .word,
+                .text = text[index..end],
+            }) catch return error.OutOfMemory;
+            index = end;
+            continue;
+        }
+
+        const start = index;
+        var bracket_depth: usize = 0;
+        while (index < text.len) {
+            const current = text[index];
+            if (bracket_depth > 0) {
+                if (current == '[') {
+                    bracket_depth += 1;
+                } else if (current == ']') {
+                    bracket_depth -= 1;
+                }
+                index += 1;
+                continue;
+            }
+            if (current == '[') {
+                bracket_depth = 1;
+                index += 1;
+                continue;
+            }
+            if (isArithDelimiter(current)) break;
+            index += 1;
+        }
+        if (index == start) {
+            index += 1;
+        }
+        tokens.append(allocator, .{
+            .kind = .word,
+            .text = text[start..index],
+        }) catch return error.OutOfMemory;
     }
-    if (operand_count != 1 or !operands[0].has_variable) {
+    return tokens.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+fn parseAccessorLeaf(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+) CompileError!ArithAccess {
+    const open = std.mem.indexOfScalar(u8, text, '[') orelse
         return error.InvalidFilter;
-    }
-    return @intCast(output_count);
-}
-
-fn reducePacketArith(
-    op: AccessArithOp,
-    operands: *[max_packet_access_ops + 1]ArithOperand,
-    operand_count: *usize,
-    output: *[max_packet_access_ops]AccessOp,
-    output_count: *usize,
-) CompileError!void {
-    const right = operands[operand_count.* - 1];
-    operand_count.* -= 1;
-    const left = operands[operand_count.* - 1];
-    if (right.has_variable) return error.Unsupported;
-    if (left.has_variable) {
-        _ = try applyAccessOp(op, 0, right.value);
-        if (output_count.* >= output.len) return error.Unsupported;
-        output[output_count.*] = .{ .op = op, .value = right.value };
-        output_count.* += 1;
-        operands[operand_count.* - 1] = .{ .has_variable = true };
-        return;
-    }
-    operands[operand_count.* - 1] = .{
-        .has_variable = false,
-        .value = try applyAccessOp(op, left.value, right.value),
-    };
-}
-
-fn parsePacketAccessStart(text: []const u8) CompileError!?PacketAccessStart {
-    const open = std.mem.indexOfScalar(u8, text, '[') orelse return null;
     if (open == 0 or text.len < open + 2 or text[text.len - 1] != ']') {
         return error.InvalidFilter;
     }
@@ -1007,22 +1220,54 @@ fn parsePacketAccessStart(text: []const u8) CompileError!?PacketAccessStart {
 
     const inner = text[open + 1 .. text.len - 1];
     if (inner.len == 0) return error.InvalidFilter;
-    const colon = std.mem.indexOfScalar(u8, inner, ':');
+    var colon: ?usize = null;
+    var paren_depth: usize = 0;
+    var bracket_depth: usize = 0;
+    for (inner, 0..) |byte, index| {
+        switch (byte) {
+            '(' => paren_depth += 1,
+            ')' => {
+                if (paren_depth == 0) return error.InvalidFilter;
+                paren_depth -= 1;
+            },
+            '[' => bracket_depth += 1,
+            ']' => {
+                if (bracket_depth == 0) return error.InvalidFilter;
+                bracket_depth -= 1;
+            },
+            ':' => {
+                if (paren_depth == 0 and bracket_depth == 0) {
+                    if (colon != null) return error.InvalidFilter;
+                    colon = index;
+                }
+            },
+            else => {},
+        }
+    }
+    if (paren_depth != 0 or bracket_depth != 0) return error.InvalidFilter;
     const offset_text = if (colon) |position| inner[0..position] else inner;
+    if (offset_text.len == 0) return error.InvalidFilter;
     var width: u8 = 1;
     if (colon) |position| {
         const width_text = inner[position + 1 ..];
-        if (width_text.len == 0 or std.mem.indexOfScalar(u8, width_text, ':') != null) {
-            return error.InvalidFilter;
-        }
+        if (width_text.len == 0) return error.InvalidFilter;
         const parsed_width = try evalConstantExpr(width_text);
         if (parsed_width != 1 and parsed_width != 2 and parsed_width != 4) {
             return error.InvalidFilter;
         }
         width = @intCast(parsed_width);
     }
-    const offset = try evalConstantExpr(offset_text);
-    return .{ .layer = layer, .offset = offset, .width = width };
+    const offset_tokens = try tokenizeArith(allocator, offset_text);
+    var offset_parser = Parser{
+        .allocator = allocator,
+        .tokens = offset_tokens,
+        .services = &default_services,
+    };
+    return .{
+        .layer = layer,
+        .width = width,
+        .offset = try offset_parser.parseArithProgram(),
+    };
 }
 
 fn macValue(mac: ethernet.EthernetAddress) MacValue {
@@ -1261,6 +1506,15 @@ fn compileExpr(e: *Emitter, expr: *const Expr, true_label: usize, false_label: u
 }
 
 fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) CompileError!void {
+    if (pred.arithmetic) |comparison| {
+        try compileArithmeticComparison(
+            e,
+            true_label,
+            false_label,
+            comparison,
+        );
+        return;
+    }
     // 以太网类型校验。
     if (pred.ether_type) |wanted| {
         const next = try e.newLabel();
@@ -1270,9 +1524,6 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
     }
     if (pred.length) |check| try compileLengthCheck(e, false_label, check);
     if (pred.byte_check) |check| try compileByteCheck(e, false_label, check);
-    if (pred.packet_access) |access| {
-        try compilePacketAccess(e, false_label, access);
-    }
     const has_port = pred.port != null or pred.port_range != null;
     // 传输协议校验；未限定地址族时同时检查 IPv4 与 IPv6 固定头。
     if (pred.ip_proto) |proto| {
@@ -1443,88 +1694,242 @@ fn compileByteCheck(
     e.place(next);
 }
 
-fn compilePacketAccess(
+fn compileArithmeticComparison(
     e: *Emitter,
+    true_label: usize,
     false_label: usize,
-    access: PacketAccess,
+    comparison: ArithComparison,
 ) CompileError!void {
-    const base_offset: u32 = switch (access.layer) {
-        .ether => 0,
-        .ip, .ip6 => 14,
-    };
-    const absolute_offset = std.math.add(u32, base_offset, access.offset) catch
-        return error.InvalidFilter;
-    const width_code: u16 = switch (access.width) {
-        1 => BPF_B,
-        2 => BPF_H,
-        4 => BPF_W,
-        else => return error.InvalidFilter,
-    };
+    try emitArithProgram(e, comparison.left, 0, false_label);
+    try emitArithProgram(e, comparison.right, 1, false_label);
     _ = try e.emit(.{
-        .code = BPF_LD | width_code | BPF_ABS,
+        .code = BPF_LD | BPF_W | BPF_MEM,
         .jt = 0,
         .jf = 0,
-        .k = absolute_offset,
+        .k = 0,
     });
-    for (access.ops[0..access.op_count]) |operation| {
-        const code: u16 = switch (operation.op) {
-            .add => BPF_ALU | BPF_ADD | BPF_K,
-            .sub => BPF_ALU | BPF_SUB | BPF_K,
-            .mul => BPF_ALU | BPF_MUL | BPF_K,
-            .div => BPF_ALU | BPF_DIV | BPF_K,
-            .mod => BPF_ALU | BPF_MOD | BPF_K,
-            .and_ => BPF_ALU | BPF_AND | BPF_K,
-            .or_ => BPF_ALU | BPF_OR | BPF_K,
-            .xor => BPF_ALU | BPF_XOR | BPF_K,
-            .lsh => BPF_ALU | BPF_LSH | BPF_K,
-            .rsh => BPF_ALU | BPF_RSH | BPF_K,
-        };
-        _ = try e.emit(.{
-            .code = code,
-            .jt = 0,
-            .jf = 0,
-            .k = operation.value,
-        });
+    _ = try e.emit(.{
+        .code = BPF_LDX | BPF_W | BPF_MEM,
+        .jt = 0,
+        .jf = 0,
+        .k = 1,
+    });
+    const jump_code: u16 = switch (comparison.op) {
+        .eq, .ne => BPF_JMP | BPF_JEQ | BPF_X,
+        .gt, .le => BPF_JMP | BPF_JGT | BPF_X,
+        .ge, .lt => BPF_JMP | BPF_JGE | BPF_X,
+    };
+    const jump_true = comparison.op == .eq or
+        comparison.op == .gt or comparison.op == .ge;
+    try e.jumpTo(
+        jump_code,
+        0,
+        if (jump_true) true_label else false_label,
+        if (jump_true) false_label else true_label,
+    );
+}
+
+fn emitArithProgram(
+    e: *Emitter,
+    program: *const ArithProgram,
+    start_slot: usize,
+    false_label: usize,
+) CompileError!void {
+    if (start_slot >= 16) return error.Unsupported;
+    var known: [16]?u32 = @splat(null);
+    var depth = start_slot;
+    for (program.nodes) |node| {
+        switch (node) {
+            .constant => |value| {
+                if (depth >= 16) return error.Unsupported;
+                _ = try e.emit(.{
+                    .code = BPF_LD | BPF_W | BPF_IMM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = value,
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ST | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth),
+                });
+                known[depth] = value;
+                depth += 1;
+            },
+            .length => {
+                if (depth >= 16) return error.Unsupported;
+                _ = try e.emit(.{
+                    .code = BPF_LD | BPF_W | BPF_LEN,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = 0,
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ST | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth),
+                });
+                known[depth] = null;
+                depth += 1;
+            },
+            .access => |access| {
+                if (depth >= 16) return error.Unsupported;
+                try emitAccessEtherType(e, false_label, access.layer);
+                try emitArithProgram(e, access.offset, depth, false_label);
+                _ = try e.emit(.{
+                    .code = BPF_LD | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth),
+                });
+                if (access.layer != .ether) {
+                    _ = try e.emit(.{
+                        .code = BPF_ALU | BPF_ADD | BPF_K,
+                        .jt = 0,
+                        .jf = 0,
+                        .k = 14,
+                    });
+                }
+                _ = try e.emit(.{
+                    .code = BPF_MISC | BPF_TAX,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = 0,
+                });
+                const width_code: u16 = switch (access.width) {
+                    1 => BPF_B,
+                    2 => BPF_H,
+                    4 => BPF_W,
+                    else => return error.InvalidFilter,
+                };
+                _ = try e.emit(.{
+                    .code = BPF_LD | width_code | BPF_IND,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = 0,
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ST | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth),
+                });
+                known[depth] = null;
+                depth += 1;
+            },
+            .negate => {
+                if (depth <= start_slot) return error.InvalidFilter;
+                _ = try e.emit(.{
+                    .code = BPF_LD | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth - 1),
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ALU | BPF_NEG,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = 0,
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ST | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth - 1),
+                });
+                if (known[depth - 1]) |value| {
+                    known[depth - 1] = 0 -% value;
+                }
+            },
+            .binary => |op| {
+                if (depth < start_slot + 2) return error.InvalidFilter;
+                const right_known = known[depth - 1];
+                const left_known = known[depth - 2];
+                if ((op == .div or op == .mod) and
+                    right_known != null and right_known.? == 0)
+                {
+                    return error.InvalidFilter;
+                }
+                if ((op == .lsh or op == .rsh) and
+                    right_known != null and right_known.? >= 32)
+                {
+                    return error.InvalidFilter;
+                }
+                if (left_known != null and right_known != null) {
+                    known[depth - 2] = try applyAccessOp(
+                        op,
+                        left_known.?,
+                        right_known.?,
+                    );
+                } else {
+                    known[depth - 2] = null;
+                }
+                _ = try e.emit(.{
+                    .code = BPF_LD | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth - 2),
+                });
+                _ = try e.emit(.{
+                    .code = BPF_LDX | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth - 1),
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ALU | accessAluCode(op) | BPF_X,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = 0,
+                });
+                _ = try e.emit(.{
+                    .code = BPF_ST | BPF_W | BPF_MEM,
+                    .jt = 0,
+                    .jf = 0,
+                    .k = @intCast(depth - 2),
+                });
+                depth -= 1;
+            },
+        }
     }
+    if (depth != start_slot + 1) return error.InvalidFilter;
+}
+
+fn accessAluCode(op: AccessArithOp) u16 {
+    return switch (op) {
+        .add => BPF_ADD,
+        .sub => BPF_SUB,
+        .mul => BPF_MUL,
+        .div => BPF_DIV,
+        .mod => BPF_MOD,
+        .and_ => BPF_AND,
+        .or_ => BPF_OR,
+        .xor => BPF_XOR,
+        .lsh => BPF_LSH,
+        .rsh => BPF_RSH,
+    };
+}
+
+fn emitAccessEtherType(
+    e: *Emitter,
+    false_label: usize,
+    layer: PacketAccessLayer,
+) CompileError!void {
+    const wanted: u16 = switch (layer) {
+        .ether => return,
+        .ip => ethertype_ip4,
+        .ip6 => ethertype_ip6,
+    };
     const next = try e.newLabel();
-    switch (access.op) {
-        .lt => try e.jumpTo(
-            BPF_JMP | BPF_JGE | BPF_K,
-            access.value,
-            false_label,
-            next,
-        ),
-        .le => try e.jumpTo(
-            BPF_JMP | BPF_JGT | BPF_K,
-            access.value,
-            false_label,
-            next,
-        ),
-        .gt => try e.jumpTo(
-            BPF_JMP | BPF_JGT | BPF_K,
-            access.value,
-            next,
-            false_label,
-        ),
-        .ge => try e.jumpTo(
-            BPF_JMP | BPF_JGE | BPF_K,
-            access.value,
-            next,
-            false_label,
-        ),
-        .eq => try e.jumpTo(
-            BPF_JMP | BPF_JEQ | BPF_K,
-            access.value,
-            next,
-            false_label,
-        ),
-        .ne => try e.jumpTo(
-            BPF_JMP | BPF_JEQ | BPF_K,
-            access.value,
-            false_label,
-            next,
-        ),
-    }
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_H | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 12,
+    });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, wanted, next, false_label);
     e.place(next);
 }
 
@@ -2373,11 +2778,15 @@ pub fn matches(program: *const Program, packet: []const u8) bool {
             pc += 1;
         } else if (cls == BPF_JMP) {
             const op = insn.code & 0xF0;
+            const operand: u32 = if (insn.code & BPF_X != 0)
+                index_register
+            else
+                insn.k;
             switch (op) {
                 BPF_JA => pc += 1 + insn.k,
-                BPF_JEQ => pc += 1 + (if (accumulator == insn.k) insn.jt else insn.jf),
-                BPF_JGT => pc += 1 + (if (accumulator > insn.k) insn.jt else insn.jf),
-                BPF_JGE => pc += 1 + (if (accumulator >= insn.k) insn.jt else insn.jf),
+                BPF_JEQ => pc += 1 + (if (accumulator == operand) insn.jt else insn.jf),
+                BPF_JGT => pc += 1 + (if (accumulator > operand) insn.jt else insn.jf),
+                BPF_JGE => pc += 1 + (if (accumulator >= operand) insn.jt else insn.jf),
                 else => return false,
             }
         } else if (cls == BPF_RET) {
@@ -3080,8 +3489,45 @@ test "bpf_filter_packet_arithmetic" {
     defer ip_arithmetic.deinit();
     try std.testing.expect(matches(&ip_arithmetic, &ipv4));
 
-    try std.testing.expectError(error.Unsupported, compile(allocator, "ether[len-1] = 0"));
+    var dynamic_frame: [100]u8 = @splat(0);
+    dynamic_frame[dynamic_frame.len - 1] = 0x44;
+    var dynamic_offset = try compile(allocator, "ether[len-1] = 0x44");
+    defer dynamic_offset.deinit();
+    try std.testing.expect(matches(&dynamic_offset, &dynamic_frame));
+    dynamic_frame[dynamic_frame.len - 1] = 0x45;
+    try std.testing.expect(!matches(&dynamic_offset, &dynamic_frame));
+
+    var nested_access = try compile(allocator, "ether[ether[0]+1] = 3");
+    defer nested_access.deinit();
+    try std.testing.expect(matches(&nested_access, &ethernet_hit));
+
+    var multi_access = try compile(
+        allocator,
+        "ip[2:2] - ((ip[0]&0xf)<<2) != 0",
+    );
+    defer multi_access.deinit();
+    try std.testing.expect(matches(&multi_access, &ipv4));
+    var ipv4_empty: [34]u8 = @splat(0);
+    ipv4_empty[12] = 0x08;
+    ipv4_empty[13] = 0x00;
+    ipv4_empty[14] = 0x45;
+    std.mem.writeInt(u16, ipv4_empty[16..18], 20, .big);
+    try std.testing.expect(!matches(&multi_access, &ipv4_empty));
+
+    var parenthesized = try compile(allocator, "(ether[0] & 1) != 0");
+    defer parenthesized.deinit();
+    try std.testing.expect(matches(&parenthesized, &ethernet_hit));
+
+    var mixed_or = try compile(allocator, "ip[0] = 0x45 or ether[0] = 1");
+    defer mixed_or.deinit();
+    var mixed_frame: [18]u8 = @splat(0);
+    mixed_frame[0] = 1;
+    mixed_frame[12] = 0x08;
+    mixed_frame[13] = 0x06;
+    try std.testing.expect(matches(&mixed_or, &mixed_frame));
+
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "ether[0] / 0 = 1"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "ether[0] << 32 = 0"));
 }
 
 test "bpf_filter_official_ip_or_not_ip" {

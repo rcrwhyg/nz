@@ -2,10 +2,9 @@
 
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
-- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
+- 状态：implemented（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
   IPv4/IPv6 地址、IPv6 扩展头链端口与服务名过滤 + rawip 链路剥离 + 可叠加 IP 重组/
-  TCP 重排读过滤器 + Linux 打开后降权 + `len`/`byte` 与常量载荷访问；
-  动态索引与多访问器嵌套表达式待续）
+  TCP 重排读过滤器 + Linux 打开后降权 + `len`/`byte` 与完整载荷算术表达式）
 
 ## 能力
 
@@ -20,13 +19,13 @@ BPF 探测权限不足会失败而不会跳过，仍不对公网。
 TCP/UDP `port`/`portrange` 数值或服务名、IPv6 最多 4 个扩展头链端口追踪、
 `tcp`/`udp`/`icmp`/`icmp6`/`arp`/`rarp`、
 `ip`/`ip6`、`len` 常量关系与 `less`/`greater`、`byte offset (=|==|<|>) value`、
-`ether|ip|ip6[offset(:size)]` 常量算术索引/宽度与 `<op> value` 算术运算链、
+`ether|ip|ip6[expr(:size)] relop expr` 动态索引、嵌套访问器、括号与算术运算、
 `ether host`、`and/or/not`、括号）。服务名在真实通道打开时读取
 `/etc/services`，假后端/纯编译器使用内置常用表或调用方注入表；协议限定名
 会同时检查端口与 TCP/UDP。**决策（2026-12-09，方案 A）**：
 自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF`
-共用字节码），不链 libpcap；动态索引与多访问器嵌套表达式等超出子集显式报错。
-假后端可用预过滤夹具代替。
+共用字节码），不链 libpcap；`tcp[...]`/`udp[...]`、`protochain` 等未纳入本
+子集的语法显式报错。假后端可用预过滤夹具代替。
 
 `--rawip` 时通道 DLT 为 `raw`（从 IP 头起）；否则为该网卡 sniff DLT（工具 13）。
 
@@ -81,15 +80,13 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   [pkt.md](pkt.md) 的 `IpReassembler` / `TcpReorderer` 统一实现，不在嗅探层
   复制协议逻辑。
 
-### 待续
-
-- 过滤器扩展（动态索引与多访问器嵌套表达式）
-
 ## 非目标
 
 - 不实现 spoof 发送（后续 `net-spoof`）
 - 不在本 spec 解析 DNS/DHCP（shw）
 - 不对公网抓包
+- 不实现本子集外的 `tcp[...]`/`udp[...]` 传输层下标访问、`protochain`、网关/
+  广播等完整 libpcap 语法；遇到时显式返回错误
 
 ## 验收
 
@@ -114,9 +111,9 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `bpf_filter_byte_expressions`：单字节偏移加载、`=`/`==`/`<`/`>`、
   十六进制常量、越界读取、布尔组合及旧版 libpcap 不支持语法拒绝
 - [x] `bpf_filter_packet_accessors`：`ether`/`ip`/`ip6` 1/2/4 字节常量偏移、
-  位掩码与六种关系比较，越界、动态索引和不支持层显式处理
+  位掩码与六种关系比较，越界和不支持层显式处理
 - [x] `bpf_filter_packet_arithmetic`：索引/宽度常量算术表达式、`+ - * / % & | ^ << >>`
-  运算链、C 优先级、除零拒绝、动态索引与多访问器边界
+  运算链、C 优先级、除零拒绝、动态索引、嵌套访问器与多访问器括号表达式
 - [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
 - [x] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`；Ethernet IPv4/IPv6 帧剥链后交付 IP 包，非 IP 帧跳过
 
@@ -175,12 +172,11 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
   `byte <offset> (=|==|<|>) <value>`，使用 `BPF_LD|BPF_B|BPF_ABS` 单字节
   加载与 `JEQ/JGT/JGE` 比较；越界读取由解释器按加载失败处理。`!=`、
   位运算与算术操作数保持语法错误。
-- BPF 常量载荷访问：`ether[...]` 以帧起点为基址，`ip[...]`/`ip6[...]`
-  以 Ethernet 载荷起点（偏移 14）为基址并约束 EtherType；支持默认 1 字节及
-  `:1`/`:2`/`:4` 宽度与六种关系比较。索引/宽度支持常量算术表达式，单访问器
-  值后支持 `+ - * / % & | ^ << >>` 运算链并按 C 优先级归约为 BPF ALU；
-  动态索引、多访问器嵌套表达式与 `tcp[...]` 等上层访问仍显式返回参数错误或
-  `Unsupported`。
+- BPF 载荷算术表达式：解析为递归 AST 与后置节点，`ether`/`ip`/`ip6` 访问器
+  支持动态索引、嵌套访问器、括号、任意多个访问器、`len` 与
+  `+ - * / % & | ^ << >>`；编译用 M 槽栈和 X 寄存器发射 BPF，比较阶段以
+  `JEQ/JGT/JGE | BPF_X` 跳转。常量传播拒绝除零/越界移位；栈超过 16 槽、
+  `tcp[...]`/`udp[...]` 等上层访问显式 `Unsupported`。
 - 新增 `ReadFilters(Source)` 与 `ReadFilterOptions`，按 IP 重组→TCP 重排顺序
   串接库层过滤器；`TcpReorderer` 独立实现首个包定基准、窗口内缓存、按序
   弹出、重复/旧包丢弃、SYN/FIN +1 与 32 位回绕。四组 sniff 读过滤测试

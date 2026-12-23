@@ -899,6 +899,13 @@
      不复用设备 MTU。新增 `spoof_link_fragments_at_minimum_mtu` 覆盖假链路
      帧限长、EtherType、IPv4/IPv6 重组还原和小包直发；`net-spoof` 仍有
      macOS raw IPv6 与 Windows 后端待续。
+224. **BPF 载荷完整算术表达式**：将载荷访问升级为递归 AST 与后置节点，
+     支持动态索引、嵌套访问器、`len`、括号、任意多访问器及
+     `+ - * / % & | ^ << >>`；编译器用 16 字 M 槽栈与 X 寄存器生成
+     BPF ALU/JMP X，解释器补齐 X 源比较。新增动态 `len-1` 索引、嵌套索引、
+     经典 IPv4 总长/首部差、括号整体、混合 EtherType OR、除零与越界移位
+     验收；`net-sniff` 从 partial 转为 implemented，partial 库 spec 由
+     7 降为 6。
 
 ## 当前闸与状态
 
