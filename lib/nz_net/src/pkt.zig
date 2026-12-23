@@ -16,6 +16,7 @@ pub const stack_tcp = @import("pkt/tcp.zig");
 pub const stack_icmp4 = @import("pkt/icmp4.zig");
 pub const stack_icmp6 = @import("pkt/icmp6.zig");
 pub const stack_icmp6nd = @import("pkt/icmp6nd.zig");
+pub const stack_ip6ext = @import("pkt/ip6ext.zig");
 pub const stack_ipv6 = @import("pkt/ipv6.zig");
 pub const stack_dns = @import("pkt/dns.zig");
 pub const stack_ntp = @import("pkt/ntp.zig");
@@ -32,6 +33,7 @@ comptime {
     _ = stack_icmp4;
     _ = stack_icmp6;
     _ = stack_icmp6nd;
+    _ = stack_ip6ext;
     _ = stack_ipv6;
     _ = stack_dns;
     _ = stack_ntp;

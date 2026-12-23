@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、conv 其它 DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；扩展内 option 语义解析、conv 其它 DLT 与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -74,6 +74,13 @@ IPv6 扩展链首期（工具 141/145 用）已覆盖：
   无法识别链拒绝，避免旧 C 实现的无有效偏移越界写
 - [x] `udp_encode_ipv6_pseudo_checksum`：IPv6 伪头、UDP 段长度与自动
   校验和
+
+IPv6 扩展头类型化编解码与展示（`pkt/ip6ext.zig`，2026-12-10）已覆盖：
+
+- [x] `ipv6_ext_all_header_types_roundtrip`：Hop-by-Hop、Destination、Routing、Fragment、AH 五类全字段往返
+- [x] `ipv6_ext_chain_iterator_and_array_display`：链迭代与五类 array 展示字段
+- [x] `ipv6_ext_iterator_stops_after_nonzero_fragment`：非零 Fragment offset 后停止解析 fragmentable 区
+- [x] `ipv6_ext_rejects_malformed_headers`：未知协议、空/零长度与未对齐 Routing/AH 拒绝
 
 TCP 头编解码（工具 8 / 36 / 142 / 146 用）已覆盖：
 
@@ -170,11 +177,11 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位、协议改写与
-分片插入，尚未提供逐扩展结构化展示或完整选项解析；ICMPv6 已覆盖 netwib
-的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6 重组首期均允许
-缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态（其它
-htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
+库代码目标 ≥ 95%。缺口与理由：IPv6 五类扩展头已具备类型化编解码、链迭代
+与 array 展示，但 Hop-by-Hop/Destination 内部 option 仍保持原始字节；ICMPv6
+已覆盖 netwib 的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6
+重组首期均允许缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态
+（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 

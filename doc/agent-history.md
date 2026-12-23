@@ -778,6 +778,11 @@
     与 MTU 五类的默认值、编码、严格解码及连续迭代器；redirect 坏 IP 包按
     上游语义向下对齐到 8 字节单元。补充默认值、五类往返、迭代/裁剪与畸形
     拒绝四组测试，并从 `pkt` 缺口移除 ND options。
+206. **`pkt` IPv6 扩展头展示落地**：新增 `pkt/ip6ext.zig`，覆盖
+    Hop-by-Hop、Destination Options、Routing、Fragment 与 AH 的类型化
+    编解码、链迭代和 netwox array 展示；处理 Fragment 非零 offset 终止、
+    选项填充、Routing/AH 对齐与 AH 最短长度校验。补充四组测试并从 `pkt`
+    未完成能力中移除逐扩展展示，保留扩展内 option 语义解析。
 
 ## 当前闸与状态
 

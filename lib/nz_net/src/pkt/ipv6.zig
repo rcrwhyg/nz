@@ -1,7 +1,7 @@
-//! IPv6 头编解码（RFC 8200 固定头；扩展头当不透明载荷）。
+//! IPv6 头编解码（RFC 8200 固定头、扩展链扫描与定位）。
 //!
 //! 对照 netwib `pkt/iphdr.h` 与 `spec/netwib/pkt.md`。首期：40 字节固定头
-//! 的编解码；扩展头链与 IPv6 选项待续（`next_header` 之后的载荷整体保留）。
+//! 的编解码；逐扩展类型化编解码与展示见 `ip6ext.zig`，IPv6 选项语义解析待续。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -18,7 +18,7 @@ pub const Ipv6Packet = struct {
     traffic_class: u8,
     /// 流标签（20 位）。
     flow_label: u20,
-    /// 下一头类型（扩展头待续，按原值保留）。
+    /// 下一头类型（按原值保留，可交给扩展链扫描器）。
     next_header: u8,
     /// 跳数限制。
     hop_limit: u8,
@@ -174,7 +174,8 @@ pub fn setUpperProtocol(
     extensions[last_offset] = upper_protocol;
 }
 
-fn isExtensionHeader(protocol: u8) bool {
+/// 判断协议号是否对应已支持的 IPv6 扩展头。
+pub fn isExtensionHeader(protocol: u8) bool {
     return protocol == 0 or protocol == 43 or protocol == 44 or
         protocol == 51 or protocol == 60;
 }
