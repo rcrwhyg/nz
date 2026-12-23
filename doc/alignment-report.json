@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 10,
-    "library_unchecked": 5
+    "library_unchecked": 4
   },
   "tools": [
     {
@@ -29918,11 +29918,9 @@
       "module": "net-sock",
       "path": "spec/netwib/net-sock.md",
       "status": "partial",
-      "checked": 19,
-      "unchecked": 1,
-      "unchecked_items": [
-        "`sock_real_ignored_in_ci`：真套接字路径 feature/忽略"
-      ]
+      "checked": 20,
+      "unchecked": 0,
+      "unchecked_items": []
     },
     {
       "module": "net-spoof",

@@ -1611,6 +1611,29 @@ test "sock_src_port_zero_system" {
     );
 }
 
+// spec `sock_real_ignored_in_ci`
+test "sock_real_ignored_in_ci" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const loopback = try IpAddress.parse("127.0.0.1");
+
+    var client = UdpClient.open(io, .{
+        .socket_type = .udp_client,
+        .init_mode = .real,
+        .local_port = 0,
+        .remote_ip = loopback,
+        .remote_port = 9,
+    }) catch |open_error| switch (open_error) {
+        error.NotAvailable,
+        error.NotImplemented,
+        => return error.SkipZigTest,
+        else => return open_error,
+    };
+    defer client.close();
+    try std.testing.expect(client.localPort() != 0);
+}
+
 test "sock_fake_udp_server_records_reply_to_requester" {
     const allocator = std.testing.allocator;
     const client = try IpAddress.parse("192.0.2.10");

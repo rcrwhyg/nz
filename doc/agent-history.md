@@ -747,6 +747,11 @@
     UDP/TCP `initWithInfo`；REAL 客户 `local_port == 0` 获得 1024–65535
     确定性非零端口。UDP 显式端口保留，TCP 显式端口维持当前
     `NotImplemented`。库 spec 未勾选数由 6 降为 5。
+199. **`net-sock` 真套接字 CI 验收**：`sock_real_ignored_in_ci` 真实打开
+    IPv4 UDP 客户端绑定 `0.0.0.0:0`，断言系统分配非零本地端口并关闭；
+    仅配置本地回环端点，不发包、不依赖 root，平台不支持时跳过。库 spec
+    未勾选数由 5 降为 4；`net-sock` 已无未勾选验收但仍保留 VIRT、本地绑定、
+    IP 选项与 Windows TCP 读取缺口。
 
 ## 当前闸与状态
 

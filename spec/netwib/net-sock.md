@@ -67,6 +67,9 @@
 - `FakePortAllocator` 在 1024–65535 循环分配确定性端口；
   `FakeUdpClient.initWithInfo` / `FakeTcpClient.initWithInfo` 按 REAL 配置
   模拟 `local_port == 0` 时由系统分配临时端口。
+- `sock_real_ignored_in_ci` 直接打开真实 UDP 客户端绑定 `0.0.0.0:0`，
+  断言系统分配非零本地端口并关闭；端点仅为 `127.0.0.1:9` 的本地配置，
+  不发包、不访问外网，平台不支持时显式跳过。
 
 ## 非目标
 
@@ -95,7 +98,7 @@
 - [x] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 REALEASY，通配绑定并完成 IPv4 UDP 往返
 - [x] `sock_virt_when_device_set`：客户给 `--device` 时或字段推导为 VIRT，UDP/TCP 真实客户端均显式拒绝
 - [x] `sock_src_port_zero_system`：REAL UDP/TCP 客户 `--src-port 0` 由假后端分配非零临时端口；UDP 显式端口保留，TCP 显式端口按当前真实路径拒绝
-- [ ] `sock_real_ignored_in_ci`：真套接字路径 feature/忽略
+- [x] `sock_real_ignored_in_ci`：真实回环 UDP 客户端由系统分配非零本地端口；不支持平台跳过
 
 ## 覆盖率
 
