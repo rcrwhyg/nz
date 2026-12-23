@@ -2,7 +2,8 @@
 
 - 模块：sys / record
 - 对照：`netwib-doc_html/` 中 record 相关 + `sys/record.h`、`sys/record.c`
-- 状态：partial（首期：bin/pcap/文本读写与追加规则；nano 魔数、注释头逐字对齐待续）
+- 状态：implemented（bin/pcap/文本读写与追加规则；文本注释头与 C 逐字一致，
+  pcap nano 魔数双端序读取已验收）
 
 ## 能力
 
@@ -28,7 +29,8 @@ CLI 枚举（与工具 12 一致）：`bin` `dump` `hexa` `hexa_wrap` `mixed` `m
 
 - **bin**：先写魔数，每包长度+载荷
 - **pcap**：libpcap 经典头（实现闸钉 DLT 字段；无工具 DLT 参数时缺省 **ether**）
-- **文本**：可有注释头；每包按对应 encode 写出，包间空行
+- **文本**：新文件先写与 C 逐字一致的固定注释头；每包按对应 encode 写出，
+  包间空行；追加不重复写头
 
 DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层开始。pcap 文件头自带链路类型，但 netwox 工具仍用 CLI `--dlt` 解释包（不必自动覆盖 CLI）。
 
@@ -42,7 +44,7 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 ## 非目标
 
 - 不实现 sniff/spoof IO
-- 不要求文本注释与 C 逐字相同
+- 不解释或规范化用户自定义注释内容（读取时跳过 `#` 行）
 - 不在本 spec 做 IP 重组（见 [pkt.md](pkt.md)）
 
 ## 验收
@@ -56,6 +58,10 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
 - [x] `record_text_skips_comments`：文本 `#` 注释行跳过（补充项）
 - [x] `record_dump_decodes_with_mixed_reader`：dump 文本经 `.mixed` 解码恢复原字节（工具 28/29 链路）
 - [x] `record_mixed_skips_inline_comments_and_decodes_quotes`：行内 `#` 注释、引号与 `''` 转义（补充项）
+- [x] `record_text_writes_netwib_header`：新文本文件逐字写出 C 固定注释头，
+  追加不重复写头且仍可读回
+- [x] `record_read_sniffs_pcap_nano_magic`：`0xA1B2CD34` 大端/字节序对调 nano
+  pcap 均识别为 pcap 并读回数据包
 
 ## 落地记录（2026-12-08）
 
@@ -68,14 +74,17 @@ DLT **不**存在 bin/文本里；由工具参数告诉解码器包从哪一层�
   空行分隔；可选 `DecodeFormat`，缺省原样返回块文本）。
 - 追加：文本/bin 允许（在文件末尾定位写）；`pcap` 追加返回参数错误
   （对照 C 未实现）。pcap 小端（魔数对调）读取已支持。
-- 待续：nano 变体时间戳精度、文本注释头逐字对齐、pcap 时间戳严格化。
+- nano/微秒 pcap 魔数均按上游识别；按本 spec 能力定义，时间戳读入后忽略，
+  不暴露精度转换。新文本文件写出与 C `sys/record.c` 逐字一致的固定注释头，
+  追加不重复写头。
 - 工具 28/29 往返补齐（2026-12-10）：`.mixed` 解码按 C 逐行语义处理行内 `#` 注释、
   单引号文本与 `''` 转义；dump 行写出格式与 C 注释列对齐。
 - 该切片是工具 7（落盘）与工具 14–20（record 族）的地基。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 pcap 时间戳/nano 变体可分期，须列出未做魔数。
+库代码目标 ≥ 95%。缺口与理由：真实抓包时间戳按能力定义忽略，不使用 pcap
+运行时库。
 
 ## 依赖
 

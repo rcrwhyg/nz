@@ -62,7 +62,7 @@
 
 | 区域 | 状态 | 说明 |
 |------|------|------|
-| `sys_record` | ⚠️ | `sys/record.zig`：bin/pcap/文本读写（`record_*` 9 条）；dump 经 `.mixed` 往返、行内注释与引号解码已覆盖；nano 时间戳与注释头待对齐 |
+| `sys_record` | ✅ | `sys/record.zig`：bin/pcap/文本读写（`record_*` 11 条）；dump 经 `.mixed` 往返、行内注释与引号解码、C 逐字注释头、nano pcap 双端序读取均已覆盖 |
 | `sys_dirname` | ⚠️ | `dir-secure`：`t025_*` 覆盖公开可写目标/祖先、缺失路径与非目录；所有者/组信任待 sys 元数据扩展 |
 | `shw_*`（18 文件） | ⏳ | 解码展示层（工具 13/14+ 后置），随 shw spec 提取 |
 | `sys_*`（其余 40 文件） | ⏳ | 线程/文件/键盘/屏幕等基础设施；按需提取。`sys_time` 的本地时区口径与 nz `dat/time` v1（全 UTC）差异已记 spec |
@@ -82,7 +82,7 @@
 - `conv` 其余 DLT / `layer` / `packet`：待对应能力实现
 - `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
 - `shw_*`：工具 13/14+ 后置
-- `sys_record` / `sys_iousual`：待 record/IO 抽象落地（工具 14–20）
+- `sys_iousual`：待 IO 抽象落地（工具 14–20）
 
 ## sniff 族覆盖清单（2026-12-09）
 

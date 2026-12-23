@@ -23,7 +23,7 @@
     "not_implemented_returns": 255,
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
-    "library_partial": 8,
+    "library_partial": 7,
     "library_unchecked": 0
   },
   "tools": [
@@ -29951,14 +29951,6 @@
       "path": "spec/netwib/proto-telnet.md",
       "status": "partial",
       "checked": 3,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "record",
-      "path": "spec/netwib/record.md",
-      "status": "partial",
-      "checked": 9,
       "unchecked": 0,
       "unchecked_items": []
     }

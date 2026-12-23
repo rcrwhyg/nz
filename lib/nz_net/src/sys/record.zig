@@ -3,8 +3,8 @@
 //! 首期切片：`bin` / `pcap` / 文本（dump、hexa、mixed 及 wrap 变体）写出，
 //! 按文件内容嗅探读取（bin / pcap / 文本）。文本读取可选解码格式（缺省
 //! 按原样返回块文本，供 dump 等不可解码格式回读；`.mixed` 按 C record
-//! 逐行语义处理引号和行内 `#` 注释）。
-//! 待续：pcap nano 时间戳精度、文本注释头逐字对齐。
+//! 逐行语义处理引号和行内 `#` 注释）；新文本文件写出与 C 逐字一致的注释头，
+//! pcap 读取识别微秒/纳秒魔数的两种字节序并忽略时间戳。
 
 const std = @import("std");
 const err = @import("../err.zig");
@@ -20,6 +20,13 @@ const pcap_global_header_len: usize = 24;
 const pcap_packet_header_len: usize = 16;
 const pcap_snaplen: u32 = 65535;
 const pcap_dlt_ether: u32 = 1;
+const record_text_header =
+    "#The format used in this file is :\n" ++
+    "# what is following a # is a comment\n" ++
+    "# 01 DB 4c8e # hexadecimal data\n" ++
+    "# 'string with a '' in the middle'\n" ++
+    "# 'mixed' 03 4D 'line' DEFF 01\n" ++
+    "# a blank line separates two packets\n";
 
 /// 落盘编码（取值对齐工具 12 的 `recordencode`）。
 pub const RecordEncode = enum {
@@ -106,6 +113,7 @@ pub const RecordWriter = struct {
             .encode = encode,
             .offset = 0,
         };
+        errdefer self.file.close(io);
         if (append) {
             const stat = file.stat(io) catch {
                 file.close(io);
@@ -119,7 +127,7 @@ pub const RecordWriter = struct {
                 writePcapGlobalHeader(&header);
                 try self.writeRaw(&header);
             },
-            else => {},
+            else => try self.writeRaw(record_text_header),
         }
         return self;
     }
@@ -415,6 +423,34 @@ fn deleteQuietly(io: std.Io, path: []const u8) void {
     std.Io.Dir.cwd().deleteFile(io, path) catch {};
 }
 
+fn writePcapNanoFixture(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    endian: std.builtin.Endian,
+    packet: []const u8,
+) !void {
+    const total = pcap_global_header_len + pcap_packet_header_len + packet.len;
+    const data = try allocator.alloc(u8, total);
+    defer allocator.free(data);
+    @memset(data, 0);
+    std.mem.writeInt(u32, data[0..4], pcap_magic_nano, endian);
+    std.mem.writeInt(u16, data[4..6], 2, endian);
+    std.mem.writeInt(u16, data[6..8], 4, endian);
+    std.mem.writeInt(u32, data[16..20], pcap_snaplen, endian);
+    std.mem.writeInt(u32, data[20..24], pcap_dlt_ether, endian);
+    const packet_header = data[pcap_global_header_len..][0..pcap_packet_header_len];
+    std.mem.writeInt(u32, packet_header[0..4], 1, endian);
+    std.mem.writeInt(u32, packet_header[4..8], 123_456_789, endian);
+    std.mem.writeInt(u32, packet_header[8..12], @intCast(packet.len), endian);
+    std.mem.writeInt(u32, packet_header[12..16], @intCast(packet.len), endian);
+    @memcpy(data[pcap_global_header_len + pcap_packet_header_len ..], packet);
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = path,
+        .data = data,
+    });
+}
+
 test "record_bin_roundtrip" {
     const io = std.testing.io;
     const allocator = std.testing.allocator;
@@ -473,6 +509,31 @@ test "record_read_sniffs_pcap_magic" {
     try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
 }
 
+test "record_read_sniffs_pcap_nano_magic" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const cases = [_]struct {
+        tag: []const u8,
+        endian: std.builtin.Endian,
+    }{
+        .{ .tag = "nanobig", .endian = .big },
+        .{ .tag = "nanolittle", .endian = .little },
+    };
+    for (cases) |case| {
+        const path = try tempPath(allocator, case.tag);
+        defer allocator.free(path);
+        defer deleteQuietly(io, path);
+        try writePcapNanoFixture(io, allocator, path, case.endian, "nano");
+
+        var reader = try RecordReader.open(io, allocator, path, null);
+        try std.testing.expectEqual(RecordFormat.pcap, reader.format);
+        try std.testing.expectEqual(case.endian == .big, reader.big_endian);
+        try std.testing.expectEqualStrings("nano", (try reader.next()).?);
+        try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+        reader.close();
+    }
+}
+
 test "record_pcap_append_fails" {
     const io = std.testing.io;
     const allocator = std.testing.allocator;
@@ -511,6 +572,55 @@ test "record_mixed_blank_separates" {
     try std.testing.expectEqualStrings("AB", (try reader.next()).?);
     try std.testing.expectEqualStrings("CD", (try reader.next()).?);
     try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+}
+
+test "record_text_writes_netwib_header" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const path = try tempPath(allocator, "textheader");
+    defer allocator.free(path);
+    defer deleteQuietly(io, path);
+
+    var writer = try RecordWriter.open(io, allocator, path, .mixed, false);
+    try writer.write("AB");
+    writer.close();
+
+    const written = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(written);
+    try std.testing.expect(written.len > record_text_header.len);
+    try std.testing.expectEqualStrings(
+        record_text_header,
+        written[0..record_text_header.len],
+    );
+
+    var append_writer = try RecordWriter.open(io, allocator, path, .mixed, true);
+    try append_writer.write("CD");
+    append_writer.close();
+
+    var reader = try RecordReader.open(io, allocator, path, .mixed);
+    defer reader.close();
+    try std.testing.expectEqualStrings("AB", (try reader.next()).?);
+    try std.testing.expectEqualStrings("CD", (try reader.next()).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), try reader.next());
+    const appended = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(appended);
+    const second_header = std.mem.indexOfPos(
+        u8,
+        appended,
+        record_text_header.len,
+        record_text_header,
+    );
+    try std.testing.expect(second_header == null);
 }
 
 test "record_dump_readable_as_text" {

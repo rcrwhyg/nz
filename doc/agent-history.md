@@ -887,6 +887,12 @@
      ALU 语义。新增 `bpf_filter_packet_arithmetic` 覆盖索引/宽度表达式、
      位/移位/乘除/优先级、除零拒绝与动态索引拒绝；剩余动态索引与多访问器
      嵌套表达式。
+222. **`record` 文本注释头与 nano pcap 收口**：`RecordWriter` 对新文本文件
+     写出与上游 `sys/record.c` 逐字一致的固定注释头，追加不重复写；pcap
+     读取的 `0xA1B2CD34` 与字节序对调 nano 魔数补双端序验收（时间戳按
+     spec 明确忽略）。新增 `record_text_writes_netwib_header` 与
+     `record_read_sniffs_pcap_nano_magic`；`record` 从 partial 转为
+     implemented，partial 库 spec 由 8 降为 7。
 
 ## 当前闸与状态
 

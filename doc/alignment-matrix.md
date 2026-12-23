@@ -41,7 +41,7 @@
 | 含 `NotImplemented` 返回证据的工具 | 101 |
 | `NotImplemented` 去重源文件 | 101 |
 | `NotImplemented` 去重生产返回 | 255 |
-| `partial` 库 spec | 8 |
+| `partial` 库 spec | 7 |
 | 库 spec 未勾选验收 | 0 |
 
 ## 工具矩阵
@@ -284,4 +284,3 @@
 | `proto-smb` | partial | 16 | 0 | `spec/netwib/proto-smb.md` |
 | `proto-snmp` | partial | 9 | 0 | `spec/netwib/proto-snmp.md` |
 | `proto-telnet` | partial | 3 | 0 | `spec/netwib/proto-telnet.md` |
-| `record` | partial | 9 | 0 | `spec/netwib/record.md` |
