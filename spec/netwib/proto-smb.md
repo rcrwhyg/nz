@@ -93,6 +93,12 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
   QueryFsInformation。假 FS 元数据保持 `smbser.h` 固定值；路径拒绝
   `..` 与符号链接组件，`--allow-put` 缺省开，关闭时写命令返回
   `DEVICEWRITEPROTECTED`。
+- 客户端与服务端端到端回环（`smb_file_get_put_roundtrip`）：测试用单线程
+  内存通道把真实 `smb.Client` 的帧送入真实 `smb_server.Server` 分发，
+  `openFileForWrite` → 两块各 1024/476 字节 `writeFile` → `closeFile` 后，
+  再以 `openFileForRead` → 循环 `readFile` → EOF → `closeFile` 读回；
+  客户端累计结果和磁盘文件均与原始 1500 字节载荷逐字节一致，并在结束时
+  正常执行 TreeDisconnect/Logoff。
 
 ## 已知缺口
 
@@ -122,7 +128,8 @@ SMB/CIFS over TCP（缺省端口 **139**）客户端与服务端：
 - [x] `smb_file_rename`
 - [x] `smb_file_get`
 - [x] `smb_file_put`
-- [ ] `smb_file_get_put_roundtrip`
+- [x] `smb_file_get_put_roundtrip`：客户端写入 1500 字节后重新打开读回，
+  内容与真实服务端落盘文件一致
 - [x] `smb_dirrec_get_fake_tree`
 - [x] `smb_dirrec_put_fake_tree`
 - [x] `smb_dirrec_delete_fake_tree`

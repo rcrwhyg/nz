@@ -789,6 +789,12 @@
     Linux SLL 头；无法获得的地址按 `fillblank` 填零。重组器只在
     `.ether`/`.raw` 下解析，其余 DLT 明确透传；工具 16 与 `dlt_compat`
     同步接通五个 DLT 名称，补充库向量、五类矩阵往返与 CLI 往返验收。
+208. **SMB 客户端/服务端端到端回环**：在 `smb_server.zig` 增加测试用
+    单线程内存通道，将真实 `smb.Client` 的分帧请求送入真实
+    `smb_server.Server` 的 `SessionState.dispatch`，服务端响应直接回灌
+    客户端读取路径。`smb_file_get_put_roundtrip` 覆盖写入 1500 字节、
+    关闭后重新只读打开、分块读至 EOF 与关闭，断言客户端结果和服务端
+    落盘文件均逐字节一致；`proto-smb` 未勾选验收由 1 降为 0。
 
 ## 当前闸与状态
 

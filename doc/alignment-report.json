@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 9,
-    "library_unchecked": 2
+    "library_unchecked": 1
   },
   "tools": [
     {
@@ -29942,11 +29942,9 @@
       "module": "proto-smb",
       "path": "spec/netwib/proto-smb.md",
       "status": "partial",
-      "checked": 15,
-      "unchecked": 1,
-      "unchecked_items": [
-        "`smb_file_get_put_roundtrip`"
-      ]
+      "checked": 16,
+      "unchecked": 0,
+      "unchecked_items": []
     },
     {
       "module": "proto-snmp",

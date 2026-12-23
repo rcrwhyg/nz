@@ -3503,6 +3503,245 @@ test "smb_server_roundtrip_core" {
     try std.testing.expectEqualStrings("abc", written);
 }
 
+const TestBridge = struct {
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    session: *SessionState,
+    to_server: std.ArrayList(u8) = .empty,
+    server_offset: usize = 0,
+    to_client: std.ArrayList(u8) = .empty,
+    client_offset: usize = 0,
+
+    fn deinit(self: *TestBridge) void {
+        self.to_server.deinit(self.allocator);
+        self.to_client.deinit(self.allocator);
+    }
+
+    fn appendFromClient(
+        self: *TestBridge,
+        data: []const u8,
+    ) error{OutOfMemory}!void {
+        if (self.server_offset == self.to_server.items.len) {
+            self.to_server.clearRetainingCapacity();
+            self.server_offset = 0;
+        }
+        self.to_server.appendSlice(self.allocator, data) catch
+            return error.OutOfMemory;
+    }
+
+    fn readForServer(
+        self: *TestBridge,
+        buffer: []u8,
+    ) error{OutOfMemory}!sock.TcpReadResult {
+        const pending = self.to_server.items[self.server_offset..];
+        if (pending.len == 0) return .ended;
+        const count = @min(buffer.len, pending.len);
+        @memcpy(buffer[0..count], pending[0..count]);
+        self.server_offset += count;
+        return .{ .data = buffer[0..count] };
+    }
+
+    fn appendFromServer(
+        self: *TestBridge,
+        data: []const u8,
+    ) error{OutOfMemory}!void {
+        self.to_client.appendSlice(self.allocator, data) catch
+            return error.OutOfMemory;
+    }
+
+    fn pumpServer(
+        self: *TestBridge,
+        endpoint: *TestBridgeServer,
+    ) error{ OutOfMemory, Channel }!void {
+        _ = self.session.arena.reset(.retain_capacity);
+        const maybe_frame = self.session.readFrame(endpoint) catch |failure|
+            switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.Channel,
+            };
+        const frame = maybe_frame orelse return;
+        const request = parseRequest(frame) catch return error.Channel;
+        self.session.dispatch(self.io, endpoint, &request) catch |dispatch_failure| {
+            self.session.sendReply(
+                self.session.arena.allocator(),
+                endpoint,
+                &request,
+                .{ .status = failureStatus(dispatch_failure) },
+            ) catch |reply_failure| switch (reply_failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.Channel,
+            };
+        };
+    }
+
+    fn readForClient(
+        self: *TestBridge,
+        buffer: []u8,
+    ) error{ OutOfMemory, Channel }!sock.TcpReadResult {
+        if (self.client_offset == self.to_client.items.len) {
+            self.to_client.clearRetainingCapacity();
+            self.client_offset = 0;
+            var endpoint = TestBridgeServer{ .bridge = self };
+            try self.pumpServer(&endpoint);
+        }
+        const pending = self.to_client.items[self.client_offset..];
+        if (pending.len == 0) return .ended;
+        const count = @min(buffer.len, pending.len);
+        @memcpy(buffer[0..count], pending[0..count]);
+        self.client_offset += count;
+        return .{ .data = buffer[0..count] };
+    }
+};
+
+const TestBridgeServer = struct {
+    bridge: *TestBridge,
+
+    pub fn write(self: *TestBridgeServer, data: []const u8) !void {
+        return self.bridge.appendFromServer(data);
+    }
+
+    pub fn read(
+        self: *TestBridgeServer,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) !sock.TcpReadResult {
+        _ = timeout_ms;
+        return self.bridge.readForServer(buffer);
+    }
+
+    fn remoteIp(self: *const TestBridgeServer) ?IpAddress {
+        _ = self;
+        return null;
+    }
+};
+
+const TestBridgeClient = struct {
+    bridge: *TestBridge,
+    closed: bool = false,
+
+    pub fn write(
+        self: *TestBridgeClient,
+        data: []const u8,
+    ) error{ OutOfMemory, Channel, NotImplemented, InvalidParameter }!void {
+        if (self.closed) return error.InvalidParameter;
+        return self.bridge.appendFromClient(data);
+    }
+
+    pub fn read(
+        self: *TestBridgeClient,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) error{ OutOfMemory, Channel, NotImplemented, InvalidParameter }!sock.TcpReadResult {
+        _ = timeout_ms;
+        if (self.closed) return error.InvalidParameter;
+        return self.bridge.readForClient(buffer);
+    }
+
+    fn remoteIp(self: *const TestBridgeClient) ?IpAddress {
+        _ = self;
+        return null;
+    }
+
+    fn close(self: *TestBridgeClient) void {
+        self.closed = true;
+    }
+};
+
+test "smb_file_get_put_roundtrip" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path },
+    );
+    defer allocator.free(root);
+
+    var server = Server.init(allocator, .{
+        .share = "PUBLIC",
+        .rootdir = root,
+        .is_naked = true,
+    });
+    var session = SessionState.init(&server, io);
+    defer session.deinit(io);
+    var bridge = TestBridge{
+        .allocator = allocator,
+        .io = io,
+        .session = &session,
+    };
+    defer bridge.deinit();
+    var transport = TestBridgeClient{ .bridge = &bridge };
+
+    const config = smb.Config{
+        .server_ip = try IpAddress.parse("192.0.2.1"),
+        .is_naked = true,
+        .is_ipc = false,
+        .netbios_name = "",
+        .share = "PUBLIC",
+        .user = "",
+        .password = "",
+        .auth_version = .ntlmv2,
+        .timeout_ms = 5000,
+    };
+    var client = smb.Client.init(allocator, config, 0x1234);
+    try client.begin(io, &transport);
+
+    var payload: [1500]u8 = undefined;
+    for (&payload, 0..) |*byte, index| {
+        byte.* = @truncate(index * 37 + 11);
+    }
+    var file = try client.openFileForWrite(
+        io,
+        &transport,
+        "roundtrip.bin",
+        0,
+    );
+    var offset: usize = 0;
+    while (offset < payload.len) {
+        const end = @min(offset + 1024, payload.len);
+        try client.writeFile(io, &transport, &file, payload[offset..end]);
+        offset = end;
+    }
+    try client.closeFile(io, &transport, file);
+
+    var read_file = try client.openFileForRead(
+        io,
+        &transport,
+        "roundtrip.bin",
+    );
+    var downloaded: std.ArrayList(u8) = .empty;
+    defer downloaded.deinit(allocator);
+    while (true) {
+        const chunk = try client.readFile(
+            io,
+            &transport,
+            allocator,
+            &read_file,
+        );
+        defer allocator.free(chunk);
+        if (chunk.len == 0) break;
+        try downloaded.appendSlice(allocator, chunk);
+    }
+    try client.closeFile(io, &transport, read_file);
+    try client.end(io, &transport);
+    try std.testing.expectEqualSlices(u8, &payload, downloaded.items);
+
+    const stored_path = try std.fs.path.join(
+        allocator,
+        &.{ root, "roundtrip.bin" },
+    );
+    defer allocator.free(stored_path);
+    const stored = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        stored_path,
+        allocator,
+        .limited(payload.len + 1),
+    );
+    defer allocator.free(stored);
+    try std.testing.expectEqualSlices(u8, &payload, stored);
+}
+
 fn appendServerTestTransaction2(
     output: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
