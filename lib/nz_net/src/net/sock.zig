@@ -79,6 +79,22 @@ pub const SockInfo = struct {
     ip6_extensions: []const u8 = &.{},
 };
 
+/// 假客户端的系统临时端口分配器（1024–65535）。
+pub const FakePortAllocator = struct {
+    /// 下一次分配的端口。
+    next: u16 = 40000,
+
+    /// 分配一个端口并推进游标；到 65535 后回到 1024。
+    pub fn allocate(self: *FakePortAllocator) u16 {
+        const port = self.next;
+        self.next = if (self.next == std.math.maxInt(u16))
+            1024
+        else
+            self.next + 1;
+        return port;
+    }
+};
+
 /// 收到的 UDP 数据报；`data` 借用调用方提供的接收缓冲。
 pub const ReceivedDatagram = struct {
     /// 数据报内容。
@@ -719,6 +735,7 @@ pub const FakeUdpClient = struct {
     timeout_requests: std.ArrayList(u32) = .empty,
     last_send_ip: ?IpAddress = null,
     last_send_port: u16 = 0,
+    local_port: u16 = 0,
     response_index: usize = 0,
     closed: bool = false,
 
@@ -728,6 +745,27 @@ pub const FakeUdpClient = struct {
         responses: []const FakeResponse,
     ) FakeUdpClient {
         return .{ .allocator = allocator, .responses = responses };
+    }
+
+    /// 按 REAL 客户端配置构造假客户端；`local_port == 0` 由假端口分配器
+    /// 模拟系统临时端口分配。
+    pub fn initWithInfo(
+        allocator: std.mem.Allocator,
+        responses: []const FakeResponse,
+        info: SockInfo,
+        ports: *FakePortAllocator,
+    ) err.Error!FakeUdpClient {
+        if (info.socket_type != .udp_client) return err.Error.InvalidParameter;
+        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
+        if (info.remote_ip == null or info.remote_port == 0) {
+            return err.Error.InvalidParameter;
+        }
+        var fake = FakeUdpClient.init(allocator, responses);
+        fake.local_port = if (info.local_port == 0)
+            ports.allocate()
+        else
+            info.local_port;
+        return fake;
     }
 
     /// 释放记录的发送内容。
@@ -782,6 +820,11 @@ pub const FakeUdpClient = struct {
             .source_port = response.source_port,
             .truncated = response.payload.len > buffer.len,
         };
+    }
+
+    /// 返回 REAL 客户端实际使用的本地端口。
+    pub fn localPort(self: *const FakeUdpClient) u16 {
+        return self.local_port;
     }
 
     /// 标记关闭。
@@ -918,6 +961,27 @@ pub const FakeTcpClient = struct {
         events: []const FakeTcpEvent,
     ) FakeTcpClient {
         return .{ .allocator = allocator, .events = events };
+    }
+
+    /// 按 REAL 客户端配置构造假 TCP 客户端；`local_port == 0` 由假端口
+    /// 分配器模拟系统临时端口分配。
+    pub fn initWithInfo(
+        allocator: std.mem.Allocator,
+        events: []const FakeTcpEvent,
+        info: SockInfo,
+        ports: *FakePortAllocator,
+    ) err.Error!FakeTcpClient {
+        if (info.socket_type != .tcp_client) return err.Error.InvalidParameter;
+        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
+        if (info.remote_ip == null or info.remote_port == 0) {
+            return err.Error.InvalidParameter;
+        }
+        if (info.local_ip != null or info.local_port != 0) {
+            return err.Error.NotImplemented;
+        }
+        var fake = FakeTcpClient.init(allocator, events);
+        fake.local_port = ports.allocate();
+        return fake;
     }
 
     /// 释放记录的发送内容。
@@ -1476,6 +1540,75 @@ test "sock_server_realeasy_ip4" {
     try server.sendTo(request.source, request.source_port, "pong");
     const reply = (try client.receive(&buffer, 2000)).?;
     try std.testing.expectEqualStrings("pong", reply.data);
+}
+
+// spec `sock_src_port_zero_system`
+test "sock_src_port_zero_system" {
+    const allocator = std.testing.allocator;
+    const remote = try IpAddress.parse("192.0.2.10");
+    var ports = FakePortAllocator{ .next = 40000 };
+
+    var udp = try FakeUdpClient.initWithInfo(
+        allocator,
+        &.{},
+        .{
+            .socket_type = .udp_client,
+            .init_mode = .real,
+            .local_port = 0,
+            .remote_ip = remote,
+            .remote_port = 53,
+        },
+        &ports,
+    );
+    defer udp.deinit();
+    try std.testing.expectEqual(@as(u16, 40000), udp.localPort());
+
+    var tcp = try FakeTcpClient.initWithInfo(
+        allocator,
+        &.{},
+        .{
+            .socket_type = .tcp_client,
+            .init_mode = .real,
+            .local_port = 0,
+            .remote_ip = remote,
+            .remote_port = 80,
+        },
+        &ports,
+    );
+    defer tcp.deinit();
+    try std.testing.expectEqual(@as(u16, 40001), tcp.localPort());
+
+    var explicit_udp = try FakeUdpClient.initWithInfo(
+        allocator,
+        &.{},
+        .{
+            .socket_type = .udp_client,
+            .init_mode = .real,
+            .local_port = 12345,
+            .remote_ip = remote,
+            .remote_port = 53,
+        },
+        &ports,
+    );
+    defer explicit_udp.deinit();
+    try std.testing.expectEqual(@as(u16, 12345), explicit_udp.localPort());
+    try std.testing.expectEqual(@as(u16, 40002), ports.next);
+
+    try std.testing.expectError(
+        err.Error.NotImplemented,
+        FakeTcpClient.initWithInfo(
+            allocator,
+            &.{},
+            .{
+                .socket_type = .tcp_client,
+                .init_mode = .real,
+                .local_port = 12345,
+                .remote_ip = remote,
+                .remote_port = 80,
+            },
+            &ports,
+        ),
+    );
 }
 
 test "sock_fake_udp_server_records_reply_to_requester" {

@@ -64,6 +64,9 @@
 - `effectiveClientInitMode` 同时检查 `init_mode` 与 `device` / 源/目的 MAC；
   虚拟字段存在时，即使调用方保留默认 `.real`，UDP/TCP 客户端也按 VIRT
   显式返回 `NotImplemented`，不静默走真实套接字。
+- `FakePortAllocator` 在 1024–65535 循环分配确定性端口；
+  `FakeUdpClient.initWithInfo` / `FakeTcpClient.initWithInfo` 按 REAL 配置
+  模拟 `local_port == 0` 时由系统分配临时端口。
 
 ## 非目标
 
@@ -91,7 +94,7 @@
 - [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
 - [x] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 REALEASY，通配绑定并完成 IPv4 UDP 往返
 - [x] `sock_virt_when_device_set`：客户给 `--device` 时或字段推导为 VIRT，UDP/TCP 真实客户端均显式拒绝
-- [ ] `sock_src_port_zero_system`：REAL 客户 `--src-port 0` 由假后端分配
+- [x] `sock_src_port_zero_system`：REAL UDP/TCP 客户 `--src-port 0` 由假后端分配非零临时端口；UDP 显式端口保留，TCP 显式端口按当前真实路径拒绝
 - [ ] `sock_real_ignored_in_ci`：真套接字路径 feature/忽略
 
 ## 覆盖率

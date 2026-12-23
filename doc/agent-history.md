@@ -743,6 +743,10 @@
     UDP/TCP 客户端打开前同时检查显式 `init_mode` 与 `device`/源/目的 MAC；
     虚拟字段存在时即使默认 `.real` 也显式 `NotImplemented`，避免静默打开
     真实 socket。库 spec 未勾选数由 7 降为 6。
+198. **`net-sock` 临时源端口假分配**：新增 `FakePortAllocator` 与
+    UDP/TCP `initWithInfo`；REAL 客户 `local_port == 0` 获得 1024–65535
+    确定性非零端口。UDP 显式端口保留，TCP 显式端口维持当前
+    `NotImplemented`。库 spec 未勾选数由 6 降为 5。
 
 ## 当前闸与状态
 
