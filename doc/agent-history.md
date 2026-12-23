@@ -926,6 +926,12 @@
      三个并发树、IPC 限制、无效树拒绝与单树断开隔离；`proto-smb` 仍有
      并发连接、锁定/安全描述符/命名管道与非核心命令缺口，保持 partial
      （库 spec 计数 4 不变）。
+228. **IPv4 options 类型化编解码**：新增 `pkt/ip4opt.zig`，覆盖 END、NOOP、
+     Record Route、Timestamp（TS/IPTS/IPPTS）、LSRR/SSRR 的编码、单步解码
+     与 `initDefault`；Security/Stream 和未知类型按上游显式未实现，长度、
+     pointer、槽位、overflow 与畸形输入均有校验。新增 5 组向量/往返/拒绝
+     验收并从 `pkt.zig` 导出；`pkt` 仍因 TCP options、IPv6 扩展内 option、
+     重叠分片、稀有 DLT 与完整 TCP 流重组保持 partial（计数 4 不变）。
 
 ## 当前闸与状态
 

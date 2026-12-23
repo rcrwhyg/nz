@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；扩展内 option 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展内 option 语义解析、TCP options 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -12,6 +12,7 @@
 
 - Link：至少 Ethernet（src/dst/type）；其它 DLT 能当不透明载荷或后续扩展
 - IPv4：tos、id、标志、片偏移、ttl、protocol、src/dst、options；ihl/totlen/checksum 默认自动
+- IPv4 options：END、NOOP、RR、Timestamp（TS/IPTS/IPPTS）与 LSRR/SSRR 类型化编解码；Security/Stream 按上游保持未实现
 - IPv6：traffic class、flow label、next header、hop limit、src/dst、extensions；payload length 默认自动
 - ARP/RARP：op 与各方 Eth/IP
 - UDP：sport/dport/len/checksum（默认自动，含伪头）
@@ -33,7 +34,9 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 
 ## Zig 形状
 
-每层一个结构 + `encode`/`decode`；packet 是有序层或枚举树。输入输出 `[]const u8` / `ByteBuffer`。禁止 `netwib_*`。本闸不加入 pcap 依赖。
+每层一个结构 + `encode`/`decode`；IPv4 选项由 `pkt/ip4opt.zig` 提供
+`Option` 联合与单步解码；packet 是有序层或枚举树。输入输出 `[]const u8` /
+`ByteBuffer`。禁止 `netwib_*`。本闸不加入 pcap 依赖。
 ## 非目标
 
 - 不是 Wireshark 式协议树；DNS/DHCP 等「extended」解码可后置到 shw/应用 spec
@@ -206,13 +209,27 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
   `ipfrag_ipv6_unfragmentable_extensions_and_fragment_id` 与
   `ipfrag_ipv6_rejects_existing_fragment` 覆盖 IPv6 分片。
 
+## IPv4 options（2026-12-10）
+
+- 新增 `pkt/ip4opt.zig`（导出于 `nz_net.pkt.ip4opt`）：END、NOOP、
+  Record Route、Timestamp、LSRR、SSRR 的类型化编码与单步解码；解码返回
+  `option` 与 `consumed`，调用方可沿 IPv4 options 区迭代。
+- 长度、pointer、槽位数量、Timestamp 三种 flag 与 overflow 均做边界校验；
+  `security`/`stream` 和未知类型显式返回 `NotImplemented`，不静默降级。
+- [x] `ip4opt_end_noop_and_defaults`
+- [x] `ip4opt_record_route_vector_and_roundtrip`
+- [x] `ip4opt_source_route_vectors_and_roundtrip`
+- [x] `ip4opt_timestamp_all_flags_roundtrip`
+- [x] `ip4opt_rejects_invalid_and_truncated_options`
+
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：IPv6 五类扩展头已具备类型化编解码、链迭代
 与 array 展示，但 Hop-by-Hop/Destination 内部 option 仍保持原始字节；ICMPv6
 已覆盖 netwib 的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6
 重组首期均允许缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态
-（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
+（其它 htype/ptype 显式拒绝）；TCP options 语义解析、稀有 DLT、全部 ICMP
+码点后续列出。
 
 ## 依赖
 

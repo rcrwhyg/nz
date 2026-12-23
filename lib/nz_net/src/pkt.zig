@@ -10,6 +10,7 @@ const ip = @import("net/ip.zig");
 
 pub const stack_eth = @import("pkt/ethernet.zig");
 pub const stack_ipv4 = @import("pkt/ipv4.zig");
+pub const stack_ip4opt = @import("pkt/ip4opt.zig");
 pub const stack_udp = @import("pkt/udp.zig");
 pub const stack_arp = @import("pkt/arp.zig");
 pub const stack_tcp = @import("pkt/tcp.zig");
@@ -29,6 +30,7 @@ pub const reasm = @import("pkt/reasm.zig");
 comptime {
     // 锚定：ARP/TCP/IPv6 编解码测试全平台收集（见 05-zig 规则「测试收集陷阱」）。
     _ = stack_arp;
+    _ = stack_ip4opt;
     _ = stack_tcp;
     _ = stack_icmp4;
     _ = stack_icmp6;
@@ -48,6 +50,9 @@ pub const EthernetFrame = stack_eth.EthernetFrame;
 pub const EthernetType = stack_eth.EthernetType;
 pub const Ipv4Packet = stack_ipv4.Ipv4Packet;
 pub const Ipv4Protocol = stack_ipv4.Ipv4Protocol;
+pub const ip4opt = stack_ip4opt;
+pub const Ip4Option = stack_ip4opt.Option;
+pub const Ip4OptionType = stack_ip4opt.OptionType;
 pub const UdpDatagram = stack_udp.UdpDatagram;
 pub const ArpPacket = stack_arp.ArpPacket;
 pub const ArpOperation = stack_arp.ArpOperation;
