@@ -832,6 +832,13 @@
      冲突等未支持组合显式返回 `Unsupported`，不再按 IPv4 偏移静默误判。
      新增 `bpf_filter_ipv6_host_and_net` 覆盖正反例、源/目的方向与 `/33`
      掩码；`net-sniff` 仍有 IPv6 端口/扩展头链、服务名、表达式与降权待续。
+214. **BPF 过滤器 IPv6 固定头端口**：`tcp`/`udp`/`port`/`portrange` 改为
+     双栈语义；未限定地址族时按 EtherType 分派 IPv4 协议 23/端口 34、36
+     与 IPv6 next-header 20/端口 54、56，`ip6 tcp/udp` 与 `ip6 and tcp port`
+     可组合匹配。IPv6 扩展头链仍不追踪，`icmp port`、`ip6 protochain` 等
+     显式拒绝。新增 `bpf_filter_ipv6_transport_ports` 覆盖 TCP/UDP、
+     src/dst、端口范围、双栈组合与反例；剩余服务名、`len`/`byte` 表达式、
+     扩展头链与降权。
 
 ## 当前闸与状态
 

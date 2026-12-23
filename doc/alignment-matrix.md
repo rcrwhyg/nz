@@ -277,7 +277,7 @@
 
 | 模块 | 状态 | 已勾选 | 未勾选 | 文件 |
 |---|---|---:|---:|---|
-| `net-sniff` | partial | 14 | 0 | `spec/netwib/net-sniff.md` |
+| `net-sniff` | partial | 15 | 0 | `spec/netwib/net-sniff.md` |
 | `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
 | `net-spoof` | partial | 7 | 0 | `spec/netwib/net-spoof.md` |
 | `pkt` | partial | 61 | 0 | `spec/netwib/pkt.md` |

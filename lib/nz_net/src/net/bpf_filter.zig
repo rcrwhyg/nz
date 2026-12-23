@@ -4,12 +4,13 @@
 //! - 协议：`ip`、`ip6`、`arp`、`rarp`、`tcp`、`udp`、`icmp`、`icmp6`
 //! - 地址：`[src|dst] host A.B.C.D` / IPv6、`[src|dst] net A.B.C.D/n` /
 //!   IPv6 CIDR
-//! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4 TCP/UDP）
+//! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4/IPv6 固定头
+//!   TCP/UDP；不追踪 IPv6 扩展头链）
 //! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
-//! 超出子集（IPv6 port、服务名、len/byte 表达式等）返回 `Unsupported`，
+//! 超出子集（IPv6 扩展头链端口、服务名、len/byte 表达式等）返回 `Unsupported`，
 //! 显式报错而非静默降级。`matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
@@ -269,14 +270,11 @@ const Parser = struct {
             } else if (std.ascii.eqlIgnoreCase(current, "rarp")) {
                 try setEtherType(&pred, ethertype_rarp);
             } else if (std.ascii.eqlIgnoreCase(current, "tcp")) {
-                try setIpv4Protocol(&pred, 6);
-                pred.ip_proto = 6;
+                try setDualStackProtocol(&pred, 6);
             } else if (std.ascii.eqlIgnoreCase(current, "udp")) {
-                try setIpv4Protocol(&pred, 17);
-                pred.ip_proto = 17;
+                try setDualStackProtocol(&pred, 17);
             } else if (std.ascii.eqlIgnoreCase(current, "icmp")) {
                 try setIpv4Protocol(&pred, 1);
-                pred.ip_proto = 1;
             } else if (std.ascii.eqlIgnoreCase(current, "icmp6")) {
                 if (pred.ip_proto != null or pred.icmp6) {
                     return error.Unsupported;
@@ -345,10 +343,18 @@ const Parser = struct {
             current = token.text;
             _ = self.next();
         }
-        if ((pred.port != null or pred.port_range != null) and
-            pred.ether_type == ethertype_ip6)
-        {
-            return error.Unsupported;
+        if (pred.port != null or pred.port_range != null) {
+            if (pred.icmp6) return error.Unsupported;
+            if (pred.ip_proto) |protocol| {
+                if (protocol != 6 and protocol != 17) {
+                    return error.Unsupported;
+                }
+            }
+            if (pred.ether_type) |ether_type| {
+                if (ether_type != ethertype_ip4 and ether_type != ethertype_ip6) {
+                    return error.Unsupported;
+                }
+            }
         }
         if (pred.host == null and pred.net == null and pred.mac == null and
             pred.ipv6_host == null and pred.ipv6_net == null and
@@ -365,6 +371,15 @@ fn setEtherType(pred: *Pred, value: u16) CompileError!void {
     if (pred.ether_type) |existing| {
         if (existing != value) return error.Unsupported;
     }
+    if (pred.icmp6 and value != ethertype_ip6) return error.Unsupported;
+    if (pred.ip_proto) |protocol| {
+        if (value != ethertype_ip4 and value != ethertype_ip6) {
+            return error.Unsupported;
+        }
+        if (value == ethertype_ip6 and protocol != 6 and protocol != 17) {
+            return error.Unsupported;
+        }
+    }
     pred.ether_type = value;
 }
 
@@ -374,6 +389,20 @@ fn setIpv4Protocol(pred: *Pred, protocol: u8) CompileError!void {
     }
     if (pred.icmp6) return error.Unsupported;
     try setEtherType(pred, ethertype_ip4);
+    pred.ip_proto = protocol;
+}
+
+fn setDualStackProtocol(pred: *Pred, protocol: u8) CompileError!void {
+    if (pred.icmp6) return error.Unsupported;
+    if (pred.ip_proto) |existing| {
+        if (existing != protocol) return error.Unsupported;
+    }
+    if (pred.ether_type) |existing| {
+        if (existing != ethertype_ip4 and existing != ethertype_ip6) {
+            return error.Unsupported;
+        }
+    }
+    pred.ip_proto = protocol;
 }
 
 fn isUnsupportedKeyword(word: []const u8) bool {
@@ -521,12 +550,19 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
         try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, wanted, next, false_label);
         e.place(next);
     }
-    // IPv4 协议校验。
+    // 传输协议校验；未限定地址族时同时检查 IPv4 与 IPv6 固定头。
     if (pred.ip_proto) |proto| {
-        const next = try e.newLabel();
-        _ = try e.emit(.{ .code = BPF_LD | BPF_B | BPF_ABS, .jt = 0, .jf = 0, .k = 23 });
-        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, proto, next, false_label);
-        e.place(next);
+        if (pred.ether_type) |ether_type| {
+            const protocol_offset: u32 = if (ether_type == ethertype_ip6) 20 else 23;
+            try checkProtocol(
+                e,
+                false_label,
+                protocol_offset,
+                proto,
+            );
+        } else {
+            try checkDualStackProtocol(e, false_label, proto);
+        }
     }
     // ICMPv6：IPv6 固定头 next header @14+6=20。
     if (pred.icmp6) {
@@ -536,16 +572,6 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
         e.place(next);
     }
 
-    const has_port = pred.port != null or pred.port_range != null;
-    if (has_port and pred.ip_proto == null) {
-        // 裸 port：补 IPv4 检查（若未指定 ethertype）。
-        if (pred.ether_type == null) {
-            const next = try e.newLabel();
-            _ = try e.emit(.{ .code = BPF_LD | BPF_H | BPF_ABS, .jt = 0, .jf = 0, .k = 12 });
-            try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, ethertype_ip4, next, false_label);
-            e.place(next);
-        }
-    }
     if (pred.host) |host| {
         try compileHost(e, true_label, false_label, host.value, host.dir);
     }
@@ -576,12 +602,107 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
         try compileMac(e, true_label, false_label, mac.value, mac.dir);
     }
     if (pred.port) |port| {
-        try compilePorts(e, true_label, false_label, port.value, port.value, port.dir, pred.ip_proto == null);
+        try compilePorts(
+            e,
+            true_label,
+            false_label,
+            port.value,
+            port.value,
+            port.dir,
+            pred.ip_proto == null,
+            try portFamily(pred.ether_type),
+        );
     }
     if (pred.port_range) |range| {
-        try compilePorts(e, true_label, false_label, range.low, range.high, range.dir, pred.ip_proto == null);
+        try compilePorts(
+            e,
+            true_label,
+            false_label,
+            range.low,
+            range.high,
+            range.dir,
+            pred.ip_proto == null,
+            try portFamily(pred.ether_type),
+        );
     }
     try e.jumpA(true_label);
+}
+
+fn checkProtocol(
+    e: *Emitter,
+    false_label: usize,
+    offset: u32,
+    protocol: u8,
+) CompileError!void {
+    const next = try e.newLabel();
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_B | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = offset,
+    });
+    try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, protocol, next, false_label);
+    e.place(next);
+}
+
+fn checkDualStackProtocol(
+    e: *Emitter,
+    false_label: usize,
+    protocol: u8,
+) CompileError!void {
+    const ipv4_label = try e.newLabel();
+    const ipv6_label = try e.newLabel();
+    const ipv6_ok_label = try e.newLabel();
+    const matched_label = try e.newLabel();
+
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_H | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 12,
+    });
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        ethertype_ip4,
+        ipv4_label,
+        ipv6_label,
+    );
+
+    e.place(ipv4_label);
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_B | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 23,
+    });
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        protocol,
+        matched_label,
+        false_label,
+    );
+
+    e.place(ipv6_label);
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        ethertype_ip6,
+        ipv6_ok_label,
+        false_label,
+    );
+    e.place(ipv6_ok_label);
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_B | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 20,
+    });
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        protocol,
+        matched_label,
+        false_label,
+    );
+    e.place(matched_label);
 }
 
 fn checkWord(
@@ -812,6 +933,19 @@ fn checkPortWord(
     try e.jumpTo(BPF_JMP | BPF_JGT | BPF_K, high, false_label, true_label);
 }
 
+const PortFamily = enum {
+    ipv4,
+    ipv6,
+    any,
+};
+
+fn portFamily(ether_type: ?u16) CompileError!PortFamily {
+    const value = ether_type orelse return .any;
+    if (value == ethertype_ip4) return .ipv4;
+    if (value == ethertype_ip6) return .ipv6;
+    return error.Unsupported;
+}
+
 fn compilePorts(
     e: *Emitter,
     true_label: usize,
@@ -820,27 +954,171 @@ fn compilePorts(
     high: u16,
     dir: Dir,
     need_proto_check: bool,
+    family: PortFamily,
+) CompileError!void {
+    switch (family) {
+        .ipv4 => try compilePortsOne(
+            e,
+            true_label,
+            false_label,
+            low,
+            high,
+            dir,
+            need_proto_check,
+            23,
+            34,
+            36,
+        ),
+        .ipv6 => try compilePortsOne(
+            e,
+            true_label,
+            false_label,
+            low,
+            high,
+            dir,
+            need_proto_check,
+            20,
+            54,
+            56,
+        ),
+        .any => try compileDualStackPorts(
+            e,
+            true_label,
+            false_label,
+            low,
+            high,
+            dir,
+            need_proto_check,
+        ),
+    }
+}
+
+fn compilePortsOne(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    low: u16,
+    high: u16,
+    dir: Dir,
+    need_proto_check: bool,
+    protocol_offset: u32,
+    source_port_offset: u32,
+    destination_port_offset: u32,
 ) CompileError!void {
     const port_label = try e.newLabel();
     if (need_proto_check) {
-        // 裸 port：IPv4 且 tcp/udp 之一（IPv4 已在调用方保证或这里补）。
         const udp_label = try e.newLabel();
-        _ = try e.emit(.{ .code = BPF_LD | BPF_B | BPF_ABS, .jt = 0, .jf = 0, .k = 23 });
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_B | BPF_ABS,
+            .jt = 0,
+            .jf = 0,
+            .k = protocol_offset,
+        });
         try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 6, port_label, udp_label);
         e.place(udp_label);
         try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, 17, port_label, false_label);
     }
     e.place(port_label);
     switch (dir) {
-        .src => try checkPortWord(e, true_label, false_label, 34, low, high),
-        .dst => try checkPortWord(e, true_label, false_label, 36, low, high),
+        .src => try checkPortWord(
+            e,
+            true_label,
+            false_label,
+            source_port_offset,
+            low,
+            high,
+        ),
+        .dst => try checkPortWord(
+            e,
+            true_label,
+            false_label,
+            destination_port_offset,
+            low,
+            high,
+        ),
         .any => {
             const middle = try e.newLabel();
-            try checkPortWord(e, true_label, middle, 34, low, high);
+            try checkPortWord(
+                e,
+                true_label,
+                middle,
+                source_port_offset,
+                low,
+                high,
+            );
             e.place(middle);
-            try checkPortWord(e, true_label, false_label, 36, low, high);
+            try checkPortWord(
+                e,
+                true_label,
+                false_label,
+                destination_port_offset,
+                low,
+                high,
+            );
         },
     }
+}
+
+fn compileDualStackPorts(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    low: u16,
+    high: u16,
+    dir: Dir,
+    need_proto_check: bool,
+) CompileError!void {
+    const ipv4_label = try e.newLabel();
+    const ipv6_label = try e.newLabel();
+    const ipv6_ok_label = try e.newLabel();
+
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_H | BPF_ABS,
+        .jt = 0,
+        .jf = 0,
+        .k = 12,
+    });
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        ethertype_ip4,
+        ipv4_label,
+        ipv6_label,
+    );
+
+    e.place(ipv4_label);
+    try compilePortsOne(
+        e,
+        true_label,
+        false_label,
+        low,
+        high,
+        dir,
+        need_proto_check,
+        23,
+        34,
+        36,
+    );
+
+    e.place(ipv6_label);
+    try e.jumpTo(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        ethertype_ip6,
+        ipv6_ok_label,
+        false_label,
+    );
+    e.place(ipv6_ok_label);
+    try compilePortsOne(
+        e,
+        true_label,
+        false_label,
+        low,
+        high,
+        dir,
+        need_proto_check,
+        20,
+        54,
+        56,
+    );
 }
 
 // ---------------------------------------------------------------- 入口与解释器
@@ -955,14 +1233,28 @@ fn ipv4Frame(proto: u8, source: [4]u8, destination: [4]u8, source_port: u16, des
 fn ipv6Frame(
     source: ip.Ipv6Address,
     destination: ip.Ipv6Address,
-) [14 + 40]u8 {
-    var frame: [14 + 40]u8 = @splat(0);
+) [14 + 40 + 8]u8 {
+    var frame: [14 + 40 + 8]u8 = @splat(0);
     frame[12] = 0x86;
     frame[13] = 0xdd;
     frame[14] = 0x60;
     frame[20] = 6;
     @memcpy(frame[22..38], &source.octets);
     @memcpy(frame[38..54], &destination.octets);
+    return frame;
+}
+
+fn ipv6TransportFrame(
+    source: ip.Ipv6Address,
+    destination: ip.Ipv6Address,
+    protocol: u8,
+    source_port: u16,
+    destination_port: u16,
+) [14 + 40 + 8]u8 {
+    var frame = ipv6Frame(source, destination);
+    frame[20] = protocol;
+    std.mem.writeInt(u16, frame[54..56], source_port, .big);
+    std.mem.writeInt(u16, frame[56..58], destination_port, .big);
     return frame;
 }
 
@@ -1099,6 +1391,67 @@ test "bpf_filter_portrange" {
     try std.testing.expect(!matches(&program, &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 85, 0)));
 }
 
+test "bpf_filter_ipv6_transport_ports" {
+    const allocator = std.testing.allocator;
+    const source = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 1,
+    });
+    const destination = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 2,
+    });
+    const tcp_tls = ipv6TransportFrame(source, destination, 6, 50000, 443);
+    const tcp_tls_source = ipv6TransportFrame(source, destination, 6, 443, 50000);
+    const udp_dns = ipv6TransportFrame(source, destination, 17, 5353, 53);
+    const udp_dns_source = ipv6TransportFrame(source, destination, 17, 53, 5353);
+    const icmp6 = ipv6TransportFrame(source, destination, 58, 443, 443);
+    const tcp_v4 = ipv4Frame(6, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 50000, 443, 0);
+
+    var tcp_port = try compile(allocator, "ip6 tcp port 443");
+    defer tcp_port.deinit();
+    try std.testing.expect(matches(&tcp_port, &tcp_tls));
+    try std.testing.expect(matches(&tcp_port, &tcp_tls_source));
+    try std.testing.expect(!matches(&tcp_port, &udp_dns));
+    try std.testing.expect(!matches(&tcp_port, &icmp6));
+    try std.testing.expect(!matches(&tcp_port, &tcp_v4));
+
+    var udp_destination = try compile(allocator, "ip6 udp dst port 53");
+    defer udp_destination.deinit();
+    try std.testing.expect(matches(&udp_destination, &udp_dns));
+    try std.testing.expect(!matches(&udp_destination, &udp_dns_source));
+    try std.testing.expect(!matches(&udp_destination, &tcp_tls));
+
+    var dual_port = try compile(allocator, "port 53");
+    defer dual_port.deinit();
+    try std.testing.expect(matches(&dual_port, &udp_dns));
+    try std.testing.expect(matches(
+        &dual_port,
+        &ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 5353, 53, 0),
+    ));
+    try std.testing.expect(!matches(&dual_port, &icmp6));
+
+    var dual_tcp_port = try compile(allocator, "tcp port 443");
+    defer dual_tcp_port.deinit();
+    try std.testing.expect(matches(&dual_tcp_port, &tcp_tls));
+    try std.testing.expect(matches(&dual_tcp_port, &tcp_v4));
+    try std.testing.expect(!matches(&dual_tcp_port, &udp_dns));
+
+    var composed = try compile(allocator, "ip6 and tcp port 443");
+    defer composed.deinit();
+    try std.testing.expect(matches(&composed, &tcp_tls));
+    try std.testing.expect(!matches(&composed, &tcp_v4));
+
+    var port_range = try compile(allocator, "ip6 portrange 8000-8010");
+    defer port_range.deinit();
+    try std.testing.expect(matches(
+        &port_range,
+        &ipv6TransportFrame(source, destination, 6, 8005, 9000),
+    ));
+    try std.testing.expect(!matches(
+        &port_range,
+        &ipv6TransportFrame(source, destination, 6, 7999, 9000),
+    ));
+}
+
 test "bpf_filter_official_ip_or_not_ip" {
     // 官方 netwibtest_net_sniff.c 使用的过滤器 "ip or not ip"（恒真）。
     const allocator = std.testing.allocator;
@@ -1114,9 +1467,9 @@ test "bpf_filter_official_ip_or_not_ip" {
 
 test "bpf_filter_rejects_unsupported_and_invalid" {
     const allocator = std.testing.allocator;
-    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 port 80"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "port http"));
-    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 tcp"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "icmp port 80"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 protochain 6"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "host"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "net 1.2.3.0/33"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "ip6 host 2001:db8::1::2"));
