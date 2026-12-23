@@ -159,7 +159,267 @@ pub const NtpHeader = struct {
             .extensions = bytes[wire_len..],
         };
     }
+
+    /// 将头格式化为 netwox array 风格文本（含结尾换行）。
+    pub fn formatArray(
+        self: *const NtpHeader,
+        allocator: std.mem.Allocator,
+    ) err.Error![]u8 {
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        try out.appendSlice(allocator, "NTP");
+        var title_width: usize = 3;
+        while (title_width < 64) : (title_width += 1) {
+            try out.append(allocator, '_');
+        }
+        try out.appendSlice(allocator, ".\n");
+
+        var line: std.ArrayList(u8) = .empty;
+        defer line.deinit(allocator);
+        try line.print(allocator, " version={d} leap_indicator={s} mode={s} stratum={d}", .{
+            self.version,
+            leapIndicatorText(self.leap_indicator),
+            modeText(self.mode),
+            self.stratum,
+        });
+        try appendBoxLine(allocator, &out, line.items);
+
+        line.clearRetainingCapacity();
+        try line.appendSlice(allocator, " poll=");
+        try appendInt8Exponent(allocator, &line, self.poll);
+        try line.appendSlice(allocator, " precision=");
+        try appendInt8Exponent(allocator, &line, self.precision);
+        try appendBoxLine(allocator, &out, line.items);
+
+        const delay_high = @divFloor(self.root_delay, 65536);
+        const delay_low: u16 = @intCast(@mod(self.root_delay, 65536));
+        line.clearRetainingCapacity();
+        try line.print(
+            allocator,
+            " rootdelay={d}:0x{X:0>4} ({d}s",
+            .{ delay_high, delay_low, delay_high },
+        );
+        if (delay_low != 0) {
+            try line.append(allocator, ':');
+            try appendFraction(allocator, &line, delay_low, 65536);
+        }
+        try line.append(allocator, ')');
+        try appendBoxLine(allocator, &out, line.items);
+
+        const dispersion_high = self.root_dispersion >> 16;
+        const dispersion_low: u16 = @truncate(self.root_dispersion);
+        line.clearRetainingCapacity();
+        try line.print(
+            allocator,
+            " rootdispersion={d}:0x{X:0>4} ({d}s",
+            .{ dispersion_high, dispersion_low, dispersion_high },
+        );
+        if (dispersion_low != 0) {
+            try line.append(allocator, ':');
+            try appendFraction(allocator, &line, dispersion_low, 65536);
+        }
+        try line.append(allocator, ')');
+        try appendBoxLine(allocator, &out, line.items);
+
+        const refid_ascii = printableRefId(self.reference_id);
+        const refid_u32 = std.mem.readInt(u32, &self.reference_id, .big);
+        line.clearRetainingCapacity();
+        try line.print(
+            allocator,
+            " refid=0x{X:0>8} (\"{s}\", {d}.{d}.{d}.{d})",
+            .{
+                refid_u32,
+                refid_ascii[0..],
+                self.reference_id[0],
+                self.reference_id[1],
+                self.reference_id[2],
+                self.reference_id[3],
+            },
+        );
+        try appendBoxLine(allocator, &out, line.items);
+
+        try appendTimestampLine(
+            allocator,
+            &out,
+            "refts",
+            self.reference_timestamp,
+        );
+        try appendTimestampLine(
+            allocator,
+            &out,
+            "origts",
+            self.originate_timestamp,
+        );
+        try appendTimestampLine(
+            allocator,
+            &out,
+            "recvts",
+            self.receive_timestamp,
+        );
+        try appendTimestampLine(
+            allocator,
+            &out,
+            "transts",
+            self.transmit_timestamp,
+        );
+
+        if (self.extensions.len > 0) {
+            var offset: usize = 0;
+            while (offset < self.extensions.len) {
+                const end = @min(offset + 16, self.extensions.len);
+                line.clearRetainingCapacity();
+                try line.appendSlice(
+                    allocator,
+                    if (offset == 0) " extsauth=" else "          ",
+                );
+                for (self.extensions[offset..end], 0..) |byte, index| {
+                    if (index > 0) try line.append(allocator, ' ');
+                    try line.print(allocator, "{X:0>2}", .{byte});
+                }
+                try appendBoxLine(allocator, &out, line.items);
+                offset = end;
+            }
+        }
+
+        try out.appendSlice(
+            allocator,
+            "|_______________________________________________________________|\n",
+        );
+        return out.toOwnedSlice(allocator);
+    }
 };
+
+/// 解码报文并格式化为 netwox array 风格文本。
+pub fn formatPacket(
+    allocator: std.mem.Allocator,
+    packet: []const u8,
+) err.Error![]u8 {
+    const header = try NtpHeader.decode(packet);
+    return header.formatArray(allocator);
+}
+
+fn leapIndicatorText(value: LeapIndicator) []const u8 {
+    return switch (value) {
+        .normal => "normal",
+        .last_61s => "last_61s",
+        .last_59s => "last_59s",
+        .not_synchronized => "not_synchronized",
+    };
+}
+
+fn modeText(value: Mode) []const u8 {
+    return switch (value) {
+        .reserved => "reserved",
+        .symmetric_active => "symmetric active",
+        .symmetric_passive => "symmetric passive",
+        .client => "client",
+        .server => "server",
+        .broadcast => "broadcast",
+        .control => "control",
+        .private => "private",
+    };
+}
+
+fn printableRefId(reference_id: [4]u8) [4]u8 {
+    var result: [4]u8 = undefined;
+    for (reference_id, 0..) |byte, index| {
+        result[index] = if (byte >= 0x20 and byte <= 0x7E) byte else '.';
+    }
+    return result;
+}
+
+fn appendInt8Exponent(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    value: i8,
+) err.Error!void {
+    try out.print(allocator, "{d} (2^{d} = ", .{ value, value });
+    if (value > 0) {
+        if (value <= 31) {
+            try out.print(
+                allocator,
+                "{d}s)",
+                .{@as(u32, 1) << @intCast(value)},
+            );
+        } else {
+            try out.appendSlice(allocator, "overflow)");
+        }
+    } else if (value == 0) {
+        try out.appendSlice(allocator, "1s)");
+    } else {
+        const magnitude: u8 = @intCast(-@as(i16, value));
+        if (magnitude < 32) {
+            try appendFraction(
+                allocator,
+                out,
+                1,
+                @as(u128, 1) << @intCast(magnitude),
+            );
+            try out.append(allocator, ')');
+        } else {
+            try out.appendSlice(allocator, "~0ps)");
+        }
+    }
+}
+
+fn appendTimestampLine(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    label: []const u8,
+    timestamp: NtpTimestamp,
+) err.Error!void {
+    var line: std.ArrayList(u8) = .empty;
+    defer line.deinit(allocator);
+    try line.print(
+        allocator,
+        " {s}={d}:0x{X:0>8} ({d}s",
+        .{
+            label,
+            timestamp.seconds,
+            timestamp.fraction,
+            timestamp.seconds,
+        },
+    );
+    if (timestamp.fraction != 0) {
+        try line.append(allocator, ':');
+        try appendFraction(
+            allocator,
+            &line,
+            timestamp.fraction,
+            @as(u128, 1) << 32,
+        );
+    }
+    try line.append(allocator, ')');
+    try appendBoxLine(allocator, out, line.items);
+}
+
+fn appendFraction(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    numerator: u128,
+    denominator: u128,
+) err.Error!void {
+    if (numerator == 0) return;
+    if (numerator * 1000 < denominator) {
+        const picoseconds = numerator * 1_000_000_000_000 / denominator;
+        try out.print(allocator, "~{d}ps", .{picoseconds});
+    } else {
+        const nanoseconds = numerator * 1_000_000_000 / denominator;
+        try out.print(allocator, "~{d}ns", .{nanoseconds});
+    }
+}
+
+fn appendBoxLine(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    detail: []const u8,
+) err.Error!void {
+    try out.append(allocator, '|');
+    try out.appendSlice(allocator, detail);
+    var width = detail.len;
+    while (width < 63) : (width += 1) try out.append(allocator, ' ');
+    try out.appendSlice(allocator, "|\n");
+}
 
 /// NTP 时间戳转 Unix 秒与纳秒；早于 1970 的时间戳返回参数错误。
 pub fn timestampToUnix(timestamp: NtpTimestamp) err.Error!UnixTime {
@@ -307,4 +567,49 @@ test "ntp_timestamp_unix_conversion" {
     });
     try std.testing.expectEqual(unix_epoch_offset, rebuilt.seconds);
     try std.testing.expectEqual(@as(u32, 0x80000000), rebuilt.fraction);
+}
+
+test "ntp_array_display_maps_all_fields" {
+    const allocator = std.testing.allocator;
+    const header = NtpHeader{
+        .leap_indicator = .last_61s,
+        .version = 4,
+        .mode = .server,
+        .stratum = 2,
+        .poll = -5,
+        .precision = 6,
+        .root_delay = -123456,
+        .root_dispersion = 0x11223344,
+        .reference_id = .{ 0x41, 0x42, 0x43, 0x44 },
+        .reference_timestamp = .{ .seconds = 1, .fraction = 2 },
+        .originate_timestamp = .{ .seconds = 3, .fraction = 4 },
+        .receive_timestamp = .{ .seconds = 5, .fraction = 6 },
+        .transmit_timestamp = .{ .seconds = 7, .fraction = 8 },
+        .extensions = &.{ 0xAA, 0xBB, 0xCC },
+    };
+    const bytes = try header.encode(allocator);
+    defer allocator.free(bytes);
+    const output = try formatPacket(allocator, bytes);
+    defer allocator.free(output);
+
+    try std.testing.expect(std.mem.startsWith(u8, output, "NTP"));
+    try std.testing.expect(std.mem.indexOf(u8, output, "version=4") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "leap_indicator=last_61s") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "mode=server") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "stratum=2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "poll=-5 (2^-5 = ~31250000ns)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "precision=6 (2^6 = 64s)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "rootdelay=-2:0x1DC0 (-2s:~116210937ns)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "rootdispersion=4386:0x3344") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "refid=0x41424344 (\"ABCD\", 65.66.67.68)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "refts=1:0x00000002 (1s:~465ps)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "origts=3:0x00000004 (3s:~931ps)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "recvts=5:0x00000006 (5s:~1396ps)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "transts=7:0x00000008 (7s:~1862ps)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "extsauth=AA BB CC") != null);
+    try std.testing.expect(std.mem.endsWith(
+        u8,
+        output,
+        "|_______________________________________________________________|\n",
+    ));
 }

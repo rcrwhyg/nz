@@ -2,7 +2,8 @@
 
 - 模块：pkt / ntp
 - 对照：`netw-ib-ox-ag` 的 `src/netwox-src/src/modules/ntp/ntphdr.*`；工具 180/181
-- 状态：partial（工具 180/181 所需 48 字节 SNTP 头、时间戳换算与请求/响应字段路径已实现；array 展示、认证与扩展解析待续）
+- 状态：implemented（48 字节 SNTP 头编解码、时间戳换算、默认请求与 netwox
+  array 展示；扩展/认证按上游保持不透明）
 
 ## 能力
 
@@ -18,8 +19,9 @@
 ## Zig 形状
 
 `NtpHeader` + `NtpTimestamp` + `defaultRequest` / `encode` / `decode` +
-`timestampToUnix` / `timestampFromUnix`。`extensions` 在解码结果中借用输入
-切片；编码时由调用方显式提供。禁止 `netwib_*`。本闸不加运行时依赖。
+`timestampToUnix` / `timestampFromUnix` + `formatArray` / `formatPacket`。
+`extensions` 在解码结果中借用输入切片；编码时由调用方显式提供。
+禁止 `netwib_*`。本闸不加运行时依赖。
 
 ## 非目标
 
@@ -33,11 +35,19 @@
 - [x] `ntp_roundtrip_all_fields_and_extensions`
 - [x] `ntp_decode_rejects_truncated_and_unimplemented_version_or_mode`
 - [x] `ntp_timestamp_unix_conversion`
+- [x] `ntp_array_display_maps_all_fields`：version/leap/mode/stratum/poll/
+  precision/rootdelay/rootdispersion/refid/四时间戳/不透明 extsauth 全量映射
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：扩展/认证区按字节透传而不解释；NTP array 展示
-与认证尚未实现。
+库代码目标 ≥ 95%。扩展/认证区按上游语义保持不透明并显示 `extsauth` 十六进制
+摘要；不解析认证算法或扩展字段语义。
+
+## 落地记录
+
+2026-12-10：新增 `NtpHeader.formatArray` 与 `formatPacket`，按 netwox array
+框线输出全部头字段、定点数秒/纳秒或皮秒分量、refid 十六进制/ASCII/IPv4、
+四个时间戳及扩展/认证区十六进制摘要。`pkt-ntp` 转为 implemented。
 
 ## 依赖
 

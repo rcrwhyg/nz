@@ -759,6 +759,11 @@
     打开 Linux 链路与 raw IPv4 后端，不发送真实帧；权限、设备或平台不可用
     时跳过，任一成功即立即关闭。库 spec 未勾选数由 3 降为 2；`net-spoof`
     已无未勾选验收，分片与 macOS/Windows 后端仍列 partial。
+202. **`pkt-ntp` array 展示落地**：新增 `NtpHeader.formatArray` 与
+    `formatPacket`，映射全部头字段、poll/precision 指数、rootdelay /
+    rootdispersion 定点秒与纳秒/皮秒、refid 的 hex/ASCII/IPv4、四个时间戳
+    及 `extsauth` 十六进制摘要；扩展/认证保持上游不透明语义。
+    `pkt-ntp` 从 partial 转为 implemented，partial 库 spec 由 10 降为 9。
 
 ## 当前闸与状态
 

@@ -23,7 +23,7 @@
     "not_implemented_returns": 255,
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
-    "library_partial": 10,
+    "library_partial": 9,
     "library_unchecked": 2
   },
   "tools": [
@@ -29927,14 +29927,6 @@
       "path": "spec/netwib/net-spoof.md",
       "status": "partial",
       "checked": 7,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "pkt-ntp",
-      "path": "spec/netwib/pkt-ntp.md",
-      "status": "partial",
-      "checked": 4,
       "unchecked": 0,
       "unchecked_items": []
     },
