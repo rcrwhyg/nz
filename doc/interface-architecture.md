@@ -56,7 +56,8 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
 
 - 工具 0 最终呈现/传输形态及是否需要调整或重构：保留当前行协议作为兼容
   适配器、改为结构化 JSON/JSON-RPC/进程内 Zig API，或采用多适配器混合，
-  均待定。
+  均待定。对齐后的现代化口径见 [modernization.md](modernization.md)；
+  命令文件、Tcl 遗留和刮屏不再默认当作长期主路径。
 - 未来 native GUI/TUI 的具体技术选型（闸 6 前）及其对工具 0 调用方式的
   影响。
 - 机器接口的具体入口名（例如顶层 `--schema` 或其他形态）、JSON/JSON Schema

@@ -18,6 +18,7 @@
 | [alignment-report.json](alignment-report.json) | 基线对当前 Zig 入口、schema、spec、树与源码证据的结构化审计 |
 | [alignment-matrix.md](alignment-matrix.md) | 对齐审计状态模型与 224 工具矩阵 |
 | [evolution.md](evolution.md) | 完整复刻完成后的演进方向与能力边界 |
+| [modernization.md](modernization.md) | 对齐后现代化改造的问题清单、原则与建议日程 |
 | [netwib/](netwib/README.md) | 库能力摘录（进行中） |
 | [netwox/](netwox/README.md) | 工具/协议摘录（进行中） |
 | [netwag/](netwag/README.md) | GUI 工作流摘录（进行中） |

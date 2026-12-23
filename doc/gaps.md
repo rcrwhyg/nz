@@ -7,6 +7,7 @@
 - GUI 技术选型（第 6 闸前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案闸 6 前按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
 - 工具 0 最终呈现/传输形态及是否调整/重构：待未来 native GUI/TUI 选型与 E1 机器接口设计确定；能力面继续保留并可测，详见 [interface-architecture.md](interface-architecture.md)。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
+- **对齐后现代化启动决策（M0，对齐收口后）**：5.39.0 CLI / 工具 0 行协议去留、工具 0 主路径、旧明文工具默认可见性、后置审计在新产品中的位置。清单与问题底账见 [modernization.md](modernization.md)。当前闸 5 不提前改旧语义。
 
 ## 已关闭
 
