@@ -855,6 +855,13 @@
      记录调用或注入失败。新增 `sniff_drop_privileges_sequence`、
      `t007_losepriv_invokes_dropper` 与 `t007_losepriv_failure`，不真实修改
      测试进程凭据。`net-sniff` 仍余 IPv6 扩展头链与 `len`/`byte` 表达式。
+217. **BPF 过滤器 `len` 表达式**：编译层新增 `RelOp`/`LengthCheck`，支持
+     `len` 的 `= == != < <= > >=` 与 `less`/`greater` 别名，常量支持
+     decimal/`0x`/`0o`/`0b`；tokenizer 支持无空格关系运算符，BPF 发射复用
+     `BPF_LD|BPF_W|BPF_LEN` 与既有 `JEQ/JGT/JGE`。新增
+     `bpf_filter_length_expressions` 覆盖六种关系、别名、无空格语法、十六进制、
+     布尔组合与非法/算术表达式拒绝；剩余 IPv6 扩展头链与 `byte`/算术载荷
+     表达式。
 
 ## 当前闸与状态
 

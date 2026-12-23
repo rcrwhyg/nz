@@ -6,12 +6,13 @@
 //!   IPv6 CIDR
 //! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4/IPv6 固定头
 //!   TCP/UDP；不追踪 IPv6 扩展头链）
+//! - 长度：`len <op> N`、`less N`（`<=`）、`greater N`（`>=`），`N` 为常量
 //! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
 //! 端口名可来自注入服务表或系统 `/etc/services`；超出子集（IPv6 扩展头链端口、
-//! len/byte 表达式等）返回 `Unsupported`，显式报错而非静默降级。
+//! byte/算术载荷表达式等）返回 `Unsupported`，显式报错而非静默降级。
 //! `matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
@@ -132,6 +133,13 @@ const PortBinding = struct {
     protocol: ?u8 = null,
 };
 
+const RelOp = enum { lt, le, gt, ge, eq, ne };
+
+const LengthCheck = struct {
+    op: RelOp,
+    value: u32,
+};
+
 const Pred = struct {
     ether_type: ?u16 = null,
     ip_proto: ?u8 = null,
@@ -149,6 +157,7 @@ const Pred = struct {
         protocol: ?u8 = null,
         dir: Dir,
     } = null,
+    length: ?LengthCheck = null,
 };
 
 const Expr = union(enum) {
@@ -184,9 +193,30 @@ fn tokenize(allocator: std.mem.Allocator, text: []const u8) CompileError![]Token
                 index += 1;
             },
             '!' => {
-                if (index + 1 < text.len and text[index + 1] == '=') return error.Unsupported;
-                tokens.append(allocator, .{ .kind = .not_ }) catch return error.OutOfMemory;
+                if (index + 1 < text.len and text[index + 1] == '=') {
+                    tokens.append(allocator, .{
+                        .kind = .word,
+                        .text = text[index .. index + 2],
+                    }) catch return error.OutOfMemory;
+                    index += 2;
+                } else {
+                    tokens.append(allocator, .{ .kind = .not_ }) catch
+                        return error.OutOfMemory;
+                    index += 1;
+                }
+            },
+            '=', '<', '>' => {
+                const start = index;
                 index += 1;
+                if (index < text.len and
+                    (text[index] == '=' or text[index] == '<' or text[index] == '>'))
+                {
+                    index += 1;
+                }
+                tokens.append(allocator, .{
+                    .kind = .word,
+                    .text = text[start..index],
+                }) catch return error.OutOfMemory;
             },
             '&' => {
                 if (index + 1 >= text.len or text[index + 1] != '&') return error.InvalidFilter;
@@ -203,7 +233,8 @@ fn tokenize(allocator: std.mem.Allocator, text: []const u8) CompileError![]Token
                 while (index < text.len) : (index += 1) {
                     const c = text[index];
                     if (c == ' ' or c == '\t' or c == '\r' or c == '\n' or
-                        c == '(' or c == ')' or c == '&' or c == '|' or c == '!') break;
+                        c == '(' or c == ')' or c == '&' or c == '|' or c == '!' or
+                        c == '=' or c == '<' or c == '>') break;
                 }
                 const word = text[start..index];
                 const kind: TokenKind = if (std.ascii.eqlIgnoreCase(word, "and"))
@@ -333,6 +364,30 @@ const Parser = struct {
                 }
                 try setEtherType(&pred, ethertype_ip6);
                 pred.icmp6 = true;
+            } else if (std.ascii.eqlIgnoreCase(current, "len")) {
+                const op_token = self.next() orelse return error.InvalidFilter;
+                if (op_token.kind != .word) return error.InvalidFilter;
+                const op = parseRelOp(op_token.text) orelse {
+                    if (isArithmeticOperator(op_token.text)) return error.Unsupported;
+                    return error.InvalidFilter;
+                };
+                const value_token = self.next() orelse return error.InvalidFilter;
+                if (value_token.kind != .word) return error.InvalidFilter;
+                const value = parseLengthConstant(value_token.text) orelse
+                    return error.InvalidFilter;
+                pred.length = .{ .op = op, .value = value };
+            } else if (std.ascii.eqlIgnoreCase(current, "less")) {
+                const value_token = self.next() orelse return error.InvalidFilter;
+                if (value_token.kind != .word) return error.InvalidFilter;
+                const value = parseLengthConstant(value_token.text) orelse
+                    return error.InvalidFilter;
+                pred.length = .{ .op = .le, .value = value };
+            } else if (std.ascii.eqlIgnoreCase(current, "greater")) {
+                const value_token = self.next() orelse return error.InvalidFilter;
+                if (value_token.kind != .word) return error.InvalidFilter;
+                const value = parseLengthConstant(value_token.text) orelse
+                    return error.InvalidFilter;
+                pred.length = .{ .op = .ge, .value = value };
             } else if (std.ascii.eqlIgnoreCase(current, "host")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
@@ -427,7 +482,7 @@ const Parser = struct {
         if (pred.host == null and pred.net == null and pred.mac == null and
             pred.ipv6_host == null and pred.ipv6_net == null and
             pred.port == null and pred.port_range == null and pred.ip_proto == null and
-            !pred.icmp6 and pred.ether_type == null)
+            pred.length == null and !pred.icmp6 and pred.ether_type == null)
         {
             return error.InvalidFilter;
         }
@@ -475,14 +530,59 @@ fn setDualStackProtocol(pred: *Pred, protocol: u8) CompileError!void {
 
 fn isUnsupportedKeyword(word: []const u8) bool {
     const keywords = [_][]const u8{
-        "len",      "byte",    "proto",     "protochain", "vlan",         "mpls",   "less",   "greater",
-        "gateway",  "netmask", "broadcast", "multicast",  "ip broadcast", "pppoes", "pppoed", "inbound",
-        "outbound", "ifindex", "llc",       "atalk",      "decnet",
+        "byte",    "proto",     "protochain", "vlan",         "mpls",   "gateway",
+        "netmask", "broadcast", "multicast",  "ip broadcast", "pppoes", "pppoed",
+        "inbound", "outbound",  "ifindex",    "llc",          "atalk",  "decnet",
     };
     for (keywords) |keyword| {
         if (std.ascii.eqlIgnoreCase(word, keyword)) return true;
     }
     return false;
+}
+
+fn parseRelOp(text: []const u8) ?RelOp {
+    if (std.mem.eql(u8, text, "=") or std.mem.eql(u8, text, "==")) return .eq;
+    if (std.mem.eql(u8, text, "!=")) return .ne;
+    if (std.mem.eql(u8, text, "<")) return .lt;
+    if (std.mem.eql(u8, text, "<=")) return .le;
+    if (std.mem.eql(u8, text, ">")) return .gt;
+    if (std.mem.eql(u8, text, ">=")) return .ge;
+    return null;
+}
+
+fn isArithmeticOperator(text: []const u8) bool {
+    const operators = [_][]const u8{
+        "+", "-", "*", "/", "%", "^", "&", "|", "<<", ">>",
+    };
+    for (operators) |operator| {
+        if (std.mem.eql(u8, text, operator)) return true;
+    }
+    return false;
+}
+
+fn parseLengthConstant(text: []const u8) ?u32 {
+    if (text.len == 0) return null;
+    var radix: u8 = 10;
+    var digits = text;
+    if (text.len >= 2 and text[0] == '0') {
+        switch (text[1]) {
+            'x', 'X' => {
+                radix = 16;
+                digits = text[2..];
+            },
+            'o', 'O' => {
+                radix = 8;
+                digits = text[2..];
+            },
+            'b', 'B' => {
+                radix = 2;
+                digits = text[2..];
+            },
+            else => {},
+        }
+    }
+    if (digits.len == 0) return null;
+    return std.fmt.parseInt(u32, digits, radix) catch null;
 }
 
 fn macValue(mac: ethernet.EthernetAddress) MacValue {
@@ -728,6 +828,7 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
         try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, wanted, next, false_label);
         e.place(next);
     }
+    if (pred.length) |check| try compileLengthCheck(e, false_label, check);
     // 传输协议校验；未限定地址族时同时检查 IPv4 与 IPv6 固定头。
     if (pred.ip_proto) |proto| {
         if (pred.ether_type) |ether_type| {
@@ -806,6 +907,59 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
         );
     }
     try e.jumpA(true_label);
+}
+
+fn compileLengthCheck(
+    e: *Emitter,
+    false_label: usize,
+    check: LengthCheck,
+) CompileError!void {
+    _ = try e.emit(.{
+        .code = BPF_LD | BPF_W | BPF_LEN,
+        .jt = 0,
+        .jf = 0,
+        .k = 0,
+    });
+    const next = try e.newLabel();
+    switch (check.op) {
+        .lt => try e.jumpTo(
+            BPF_JMP | BPF_JGE | BPF_K,
+            check.value,
+            false_label,
+            next,
+        ),
+        .le => try e.jumpTo(
+            BPF_JMP | BPF_JGT | BPF_K,
+            check.value,
+            false_label,
+            next,
+        ),
+        .gt => try e.jumpTo(
+            BPF_JMP | BPF_JGT | BPF_K,
+            check.value,
+            next,
+            false_label,
+        ),
+        .ge => try e.jumpTo(
+            BPF_JMP | BPF_JGE | BPF_K,
+            check.value,
+            next,
+            false_label,
+        ),
+        .eq => try e.jumpTo(
+            BPF_JMP | BPF_JEQ | BPF_K,
+            check.value,
+            next,
+            false_label,
+        ),
+        .ne => try e.jumpTo(
+            BPF_JMP | BPF_JEQ | BPF_K,
+            check.value,
+            false_label,
+            next,
+        ),
+    }
+    e.place(next);
 }
 
 fn checkProtocol(
@@ -1438,7 +1592,8 @@ pub fn matches(program: *const Program, packet: []const u8) bool {
 
 test "bpf_filter_tokenize_rejects_unsupported" {
     const allocator = std.testing.allocator;
-    try std.testing.expectError(error.Unsupported, compile(allocator, "len > 100"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "byte 0 = 1"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "len >> 1"));
 }
 
 // ---------------------------------------------------------------- 语义测试
@@ -1780,6 +1935,72 @@ test "bpf_filter_service_names" {
     );
 }
 
+test "bpf_filter_length_expressions" {
+    const allocator = std.testing.allocator;
+    const frame_42 = ipv4Frame(
+        17,
+        .{ 1, 2, 3, 4 },
+        .{ 5, 6, 7, 8 },
+        1,
+        2,
+        0,
+    );
+    const frame_62 = ipv6TransportFrame(
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 }),
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 2 }),
+        6,
+        1,
+        2,
+    );
+    const frame_41: [41]u8 = @splat(0);
+    const frame_63: [63]u8 = @splat(0);
+
+    var less = try compile(allocator, "less 42");
+    defer less.deinit();
+    try std.testing.expect(matches(&less, &frame_42));
+    try std.testing.expect(!matches(&less, &frame_62));
+
+    var greater = try compile(allocator, "greater 62");
+    defer greater.deinit();
+    try std.testing.expect(matches(&greater, &frame_62));
+    try std.testing.expect(!matches(&greater, &frame_42));
+
+    var lt = try compile(allocator, "len<42");
+    defer lt.deinit();
+    try std.testing.expect(matches(&lt, &frame_41));
+    try std.testing.expect(!matches(&lt, &frame_42));
+
+    var le = try compile(allocator, "len <= 42");
+    defer le.deinit();
+    try std.testing.expect(matches(&le, &frame_42));
+    try std.testing.expect(!matches(&le, &frame_62));
+
+    var gt = try compile(allocator, "len>62");
+    defer gt.deinit();
+    try std.testing.expect(matches(&gt, &frame_63));
+    try std.testing.expect(!matches(&gt, &frame_62));
+
+    var ge = try compile(allocator, "len >= 0x3e");
+    defer ge.deinit();
+    try std.testing.expect(matches(&ge, &frame_62));
+    try std.testing.expect(!matches(&ge, &frame_42));
+
+    var eq = try compile(allocator, "len == 42");
+    defer eq.deinit();
+    try std.testing.expect(matches(&eq, &frame_42));
+    try std.testing.expect(!matches(&eq, &frame_62));
+
+    var ne = try compile(allocator, "len!=42");
+    defer ne.deinit();
+    try std.testing.expect(matches(&ne, &frame_62));
+    try std.testing.expect(!matches(&ne, &frame_42));
+
+    var composed = try compile(allocator, "less 42 and ip");
+    defer composed.deinit();
+    try std.testing.expect(matches(&composed, &frame_42));
+    try std.testing.expect(!matches(&composed, &frame_62));
+}
+
 test "bpf_filter_official_ip_or_not_ip" {
     // 官方 netwibtest_net_sniff.c 使用的过滤器 "ip or not ip"（恒真）。
     const allocator = std.testing.allocator;
@@ -1797,6 +2018,8 @@ test "bpf_filter_rejects_unsupported_and_invalid" {
     const allocator = std.testing.allocator;
     try std.testing.expectError(error.Unsupported, compile(allocator, "icmp port 80"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 protochain 6"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "len >="));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "len > abc"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "host"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "net 1.2.3.0/33"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "ip6 host 2001:db8::1::2"));

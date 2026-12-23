@@ -4,7 +4,8 @@
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
 - 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
   IPv4/IPv6 地址与固定头端口/服务名过滤 + rawip 链路剥离 + 可叠加 IP 重组/
-  TCP 重排读过滤器 + Linux 打开后降权；IPv6 扩展头链与表达式待续）
+  TCP 重排读过滤器 + Linux 打开后降权 + `len` 比较；IPv6 扩展头链与
+  `byte`/算术载荷表达式待续）
 
 ## 能力
 
@@ -17,11 +18,12 @@ BPF 探测权限不足会失败而不会跳过，仍不对公网。
 
 过滤语义对齐 libpcap BPF 的常用子集（IPv4/IPv6 `host`/`net`、固定头
 TCP/UDP `port`/`portrange` 数值或服务名、`tcp`/`udp`/`icmp`/`icmp6`/`arp`/`rarp`、
-`ip`/`ip6`、`ether host`、`and/or/not`、括号）。服务名在真实通道打开时读取
+`ip`/`ip6`、`len` 常量关系与 `less`/`greater`、`ether host`、`and/or/not`、
+括号）。服务名在真实通道打开时读取
 `/etc/services`，假后端/纯编译器使用内置常用表或调用方注入表；协议限定名
 会同时检查端口与 TCP/UDP。**决策（2026-12-09，方案 A）**：
 自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF`
-共用字节码），不链 libpcap；IPv6 扩展头链、表达式等超出子集显式报错。
+共用字节码），不链 libpcap；IPv6 扩展头链、`byte`/算术载荷表达式等超出子集显式报错。
 假后端可用预过滤夹具代替。
 
 `--rawip` 时通道 DLT 为 `raw`（从 IP 头起）；否则为该网卡 sniff DLT（工具 13）。
@@ -49,7 +51,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   `BIOCGDLT` 映射 ether/raw/other。`filter` 经 `bpf_filter.compile` 编为经典
   BPF（方案 A 子集：IPv4/IPv6 host/net 与固定头 TCP/UDP port/portrange
   数值或服务名、tcp/udp/icmp/icmp6/arp/rarp/ip/ip6、ether host +
-  and/or/not/括号），IPv6 地址支持 128 位 host 与 0–128 位任意前缀 CIDR；
+  `len <op> N`/`less N`/`greater N`、and/or/not/括号），IPv6 地址支持
+  128 位 host 与 0–128 位任意前缀 CIDR；
   Linux `SO_ATTACH_FILTER`、macOS `BIOCSETF` 共用字节码；超出子集返回参数错误。
 - `dlt()` 返回通道 DLT（Linux 恒 ether；macOS 按 `BIOCGDLT` 映射
   ether/raw/other；`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
@@ -77,7 +80,7 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 待续
 
-- 过滤器扩展（IPv6 扩展头链端口追踪、`len`/`byte` 表达式）
+- 过滤器扩展（IPv6 扩展头链端口追踪、`byte`/算术载荷表达式）
 
 ## 非目标
 
@@ -100,6 +103,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   `src`/`dst`、双栈 `tcp`/`udp`/`port` 及 `ip6 and tcp port` 组合
 - [x] `bpf_filter_service_names`：默认服务名、协议限定、别名、自定义
   `/etc/services` 文本、同名多端口显式拒绝与未知服务名报错
+- [x] `bpf_filter_length_expressions`：`len` 六种关系、`less`/`greater`、
+  无空格/十六进制常量、布尔组合及非法/算术表达式拒绝
 - [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
 - [x] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`；Ethernet IPv4/IPv6 帧剥链后交付 IP 包，非 IP 帧跳过
 
@@ -149,6 +154,10 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
   TCP/UDP 行），`Sniff.open` 读取系统 `/etc/services` 并在读取失败时回退
   内置常用表。服务名端口与协议绑定，`udp port http`、未知服务或同名多端口
   显式失败，不静默按错误协议匹配。
+- BPF 长度表达式：`len` 支持 `= == != < <= > >=` 对比 u32 常量，
+  `less`/`greater` 分别映射 `<=`/`>=`；编译使用 `BPF_LD|BPF_W|BPF_LEN`
+  与既有 `JEQ/JGT/JGE`，支持无空格和 `0x`/`0o`/`0b` 常量。`byte` 与算术
+  载荷表达式仍显式 `Unsupported`。
 - 新增 `ReadFilters(Source)` 与 `ReadFilterOptions`，按 IP 重组→TCP 重排顺序
   串接库层过滤器；`TcpReorderer` 独立实现首个包定基准、窗口内缓存、按序
   弹出、重复/旧包丢弃、SYN/FIN +1 与 32 位回绕。四组 sniff 读过滤测试
