@@ -235,6 +235,8 @@ pub const FakeSniff = struct {
     next_index: usize = 0,
     /// 通道 DLT（缺省以太网；`withDlt` 可改为 raw/other）。
     dlt_type: Dlt = .ether,
+    /// 由 `withFilter` 编译的 BPF 程序；由本对象拥有，`close()` 释放。
+    filter_program: ?bpf_filter.Program = null,
 
     /// 由预置帧构造（DLT 以太网）。
     pub fn fromFrames(frames: []const []const u8) FakeSniff {
@@ -244,6 +246,27 @@ pub const FakeSniff = struct {
     /// 由预置帧与指定 DLT 构造。
     pub fn withDlt(frames: []const []const u8, dlt_type: Dlt) FakeSniff {
         return .{ .frames = frames, .dlt_type = dlt_type };
+    }
+
+    /// 由预置帧、指定 DLT 与过滤器构造。
+    ///
+    /// 过滤器在构造时编译；读取时仅交付匹配帧，跳过非匹配帧。
+    /// 调用方必须 `close()` 释放编译产物。
+    pub fn withFilter(
+        allocator: std.mem.Allocator,
+        frames: []const []const u8,
+        dlt_type: Dlt,
+        filter: ?[]const u8,
+    ) err.Error!FakeSniff {
+        const program = compileFilter(allocator, filter) catch |compile_error| switch (compile_error) {
+            error.OutOfMemory => return err.Error.OutOfMemory,
+            else => return err.Error.InvalidParameter,
+        };
+        return .{
+            .frames = frames,
+            .dlt_type = dlt_type,
+            .filter_program = program,
+        };
     }
 
     /// 通道 DLT。
@@ -256,12 +279,17 @@ pub const FakeSniff = struct {
     /// 返回类型与真通道一致（错误联合），便于同一段调用代码注入两种后端。
     pub fn read(self: *FakeSniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
         _ = timeout_ms;
-        if (self.next_index >= self.frames.len) return null;
-        const frame = self.frames[self.next_index];
-        self.next_index += 1;
-        if (frame.len > buffer.len) return null;
-        @memcpy(buffer[0..frame.len], frame);
-        return buffer[0..frame.len];
+        while (self.next_index < self.frames.len) {
+            const frame = self.frames[self.next_index];
+            self.next_index += 1;
+            if (self.filter_program) |*program| {
+                if (!bpf_filter.matches(program, frame)) continue;
+            }
+            if (frame.len > buffer.len) return null;
+            @memcpy(buffer[0..frame.len], frame);
+            return buffer[0..frame.len];
+        }
+        return null;
     }
 
     /// 假通道是否已读尽（`null` 且 `ended()` 为 true 表示回放结束）。
@@ -269,9 +297,10 @@ pub const FakeSniff = struct {
         return self.next_index >= self.frames.len;
     }
 
-    /// 假通道无需关闭（与真通道接口对齐）。
+    /// 释放假通道拥有的过滤程序（无过滤时为空操作）。
     pub fn close(self: *FakeSniff) void {
-        _ = self;
+        if (self.filter_program) |*program| program.deinit();
+        self.filter_program = null;
     }
 };
 
@@ -335,4 +364,39 @@ test "sniff_filter_host_predicate" {
     try std.testing.expect(bpf_filter.matches(&program, &packet));
     packet[26] = 9;
     try std.testing.expect(!bpf_filter.matches(&program, &packet));
+}
+
+// spec `sniff_fake_filter_host_predicate`
+test "sniff_fake_filter_host_predicate" {
+    var matching: [40]u8 = @splat(0);
+    matching[12] = 0x08;
+    matching[13] = 0x00;
+    @memcpy(matching[26..30], &[_]u8{ 192, 0, 2, 1 });
+    @memcpy(matching[30..34], &[_]u8{ 1, 2, 3, 4 });
+
+    var nonmatching: [40]u8 = @splat(0);
+    nonmatching[12] = 0x08;
+    nonmatching[13] = 0x00;
+    @memcpy(nonmatching[26..30], &[_]u8{ 192, 0, 2, 2 });
+    @memcpy(nonmatching[30..34], &[_]u8{ 198, 51, 100, 7 });
+
+    var arp: [60]u8 = @splat(0);
+    arp[12] = 0x08;
+    arp[13] = 0x06;
+
+    const frames = [_][]const u8{ &nonmatching, &matching, &arp };
+    var fake = try FakeSniff.withFilter(
+        std.testing.allocator,
+        &frames,
+        .ether,
+        "host 1.2.3.4",
+    );
+    defer fake.close();
+
+    var buffer: [64]u8 = undefined;
+    const received = (try fake.read(&buffer, 0)).?;
+    try std.testing.expectEqualSlices(u8, &matching, received);
+    try std.testing.expect(!fake.ended());
+    try std.testing.expectEqual(@as(?[]u8, null), try fake.read(&buffer, 0));
+    try std.testing.expect(fake.ended());
 }

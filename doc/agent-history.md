@@ -727,6 +727,10 @@
     头、滤除非 IPv4/IPv6 帧并报告 DLT `raw`。库验收补齐
     `sniff_rawip_dlt_raw`，库 spec 未勾选数由 11 降为 10；工具 7 仍待接入
     record DLT 与展示层配套。
+194. **`net-sniff` 假后端过滤**：新增 `FakeSniff.withFilter`，复用
+    `bpf_filter` 编译器和解释器，读取时跳过非匹配帧并由 `close()` 释放
+    程序；`sniff_fake_filter_host_predicate` 覆盖 host 匹配、非匹配与 ARP
+    三帧。库 spec 未勾选数由 10 降为 9。
 
 ## 当前闸与状态
 

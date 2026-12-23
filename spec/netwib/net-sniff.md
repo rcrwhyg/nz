@@ -37,7 +37,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   ether/raw/other；`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
   带 poll 超时，超时返回 null。
 - `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
-  （错误联合），同一段调用代码可注入两种后端。
+  （错误联合），同一段调用代码可注入两种后端；`FakeSniff.withFilter`
+  在构造时编译同一套 BPF 程序，读取时跳过不匹配帧，`close()` 释放程序。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。
 - `OpenOptions.rawip`：底层仍按原链路 DLT 打开并挂接 BPF；读路径按源 DLT
   剥离 Ethernet 头，只交付 IPv4/IPv6 报文，非 IP 帧继续读下一帧；`dlt()`
@@ -71,7 +72,7 @@ CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF �
 
 后续分期：
 
-- [ ] `sniff_filter_host_predicate`：过滤 `host 1.2.3.4` 时假后端只留该主机相关帧（或预过滤夹具）
+- [x] `sniff_fake_filter_host_predicate`：假后端使用编译后的 `host 1.2.3.4` 只交付匹配帧
 - [ ] `sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略
 
 ## 覆盖率
@@ -84,6 +85,10 @@ CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF �
 macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥离 Ethernet 头，
 只返回从 IPv4/IPv6 头开始的切片，`dlt()` 报告 `raw`。旧 `Sniff.open` 签名
 保持不变。工具 7 暂未切换，等待 record DLT 与展示层配套。
+
+- `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
+  拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放
+  host 匹配、host 不匹配与 ARP 三帧，只交付目标 IPv4 帧。
 
 ## 依赖
 
