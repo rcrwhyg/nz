@@ -1,10 +1,10 @@
-//! SNMPv1/v2c 基础消息、GET/GETNEXT 与 Trap 发送。
+//! SNMPv1/v2c 与 v3 USM/MD5 消息、GET/GETNEXT/SET、Trap 与 Inform。
 //!
 //! 对照 `spec/netwib/proto-snmp.md`、`modules/snmp/snmpmsg.c`、
-//! `snmppdu.c` 与 `snmpex.c`：当前切片支持 v1/v2c GET/GETNEXT 和
-//! SNMPv1 Trap 编码/发送。v3 USM 后续补齐。
+//! `snmppdu.c`、`snmpex.c`、`snmp3.c` 与 `snmpmd5.c`。
 
 const std = @import("std");
+const hash = @import("../dat/hash.zig");
 const err = @import("../err.zig");
 const asn1 = @import("../dat/asn1.zig");
 const encode = @import("../dat/encode.zig");
@@ -21,6 +21,15 @@ pub const default_community = "public";
 pub const sys_up_time_oid = ".1.3.6.1.2.1.1.3.0";
 /// SNMPv2 `snmpTrapOID.0` OID。
 pub const snmp_trap_oid = ".1.3.6.1.6.3.1.1.4.1.0";
+
+const snmp3_flag_auth: u8 = 0x01;
+const snmp3_flag_priv: u8 = 0x02;
+const snmp3_flag_reportable: u8 = 0x04;
+const snmp3_security_model_usm: i64 = 3;
+const snmp3_default_max_message_size: i64 = 1472;
+const snmp3_auth_parameter_len: usize = 12;
+const snmp3_password_extension_len: usize = 1_048_576;
+const snmp3_engine_id_max_len: usize = 32;
 
 /// SNMP 版本。
 pub const Version = enum(u8) {
@@ -78,7 +87,7 @@ pub const Config = struct {
     version: Version = .v1,
     /// v1/v2c community。
     community: []const u8 = default_community,
-    /// v3 是否启用 MD5 认证（当前仅保存，供后续 USM 使用）。
+    /// v3 是否启用 MD5 认证；缺省开启。
     md5_auth: bool = true,
     /// v3 用户名。
     username: []const u8 = "",
@@ -226,11 +235,44 @@ pub const Trap2 = struct {
 /// SNMPv2 Inform 与 Trap2 共用 `snmpTrapOID` + sysUpTime + 用户 varbind 布局。
 pub const Inform = Trap2;
 
-/// 解码后的 SNMPv1/v2c 消息。
+/// 解码后的 USM 安全参数；切片借用原始报文。
+pub const UsmSecurityParameters = struct {
+    /// 权威引擎 ID。
+    authoritative_engine_id: []const u8,
+    /// 权威引擎启动次数。
+    authoritative_engine_boots: i64,
+    /// 权威引擎时间。
+    authoritative_engine_time: i64,
+    /// USM 用户名。
+    username: []const u8,
+    /// 认证参数（启用 MD5 时为 12 字节）。
+    authentication_parameters: []const u8,
+    /// 隐私参数；当前切片固定为空。
+    privacy_parameters: []const u8,
+    /// 认证参数在完整报文中的偏移；无认证参数时为 0。
+    authentication_parameters_offset: usize = 0,
+};
+
+/// 解码后的 SNMP 消息。
 pub const DecodedMessage = struct {
     allocator: std.mem.Allocator,
     version: Version,
+    /// v1/v2c community；v3 为空。
     community: []const u8,
+    /// v3 global header `msgID`。
+    message_id: i64 = 0,
+    /// v3 global header `msgMaxSize`。
+    max_size: i64 = 0,
+    /// v3 global header flags。
+    flags: u8 = 0,
+    /// v3 global header security model。
+    security_model: i64 = 0,
+    /// v3 USM 安全参数；非 v3 为 null。
+    usm: ?UsmSecurityParameters = null,
+    /// v3 scoped PDU context engine ID。
+    context_engine_id: []const u8 = &.{},
+    /// v3 scoped PDU context name。
+    context_name: []const u8 = &.{},
     pdu_type: PduType,
     /// Trap PDU 专有字段；非 Trap 消息为 null。
     trap: ?TrapFields = null,
@@ -331,14 +373,87 @@ pub fn encodeSetRequest(
     );
 }
 
+/// 编码 RESPONSE 消息；供代理/测试与 v3 认证往返使用。
+pub fn encodeResponse(
+    allocator: std.mem.Allocator,
+    config: Config,
+    request_id: i64,
+    error_status: i64,
+    error_index: i64,
+    oid: asn1.Oid,
+    value: Value,
+) Error![]u8 {
+    const varbinds = [_]VarBind{.{
+        .oid = oid,
+        .value = value,
+    }};
+    return encodeResponseVarbinds(
+        allocator,
+        config,
+        request_id,
+        error_status,
+        error_index,
+        &varbinds,
+    );
+}
+
+/// 编码带任意 varbind 列表的 RESPONSE 消息。
+pub fn encodeResponseVarbinds(
+    allocator: std.mem.Allocator,
+    config: Config,
+    request_id: i64,
+    error_status: i64,
+    error_index: i64,
+    varbinds: []const VarBind,
+) Error![]u8 {
+    var varbind_list: std.ArrayList(u8) = .empty;
+    defer varbind_list.deinit(allocator);
+    for (varbinds) |varbind| {
+        try appendVarbind(
+            allocator,
+            &varbind_list,
+            varbind.oid,
+            varbind.value,
+        );
+    }
+    var varlist: std.ArrayList(u8) = .empty;
+    defer varlist.deinit(allocator);
+    try appendTlv(allocator, &varlist, 0x30, varbind_list.items);
+    var pdu: std.ArrayList(u8) = .empty;
+    defer pdu.deinit(allocator);
+    try appendSigned(allocator, &pdu, 0x02, request_id);
+    try appendSigned(allocator, &pdu, 0x02, error_status);
+    try appendSigned(allocator, &pdu, 0x02, error_index);
+    pdu.appendSlice(allocator, varlist.items) catch return error.OutOfMemory;
+    return encodeMessageWithPdu(
+        allocator,
+        config,
+        request_id,
+        .response,
+        pdu.items,
+    );
+}
+
 /// 编码 SNMPv1 Trap 消息。
 pub fn encodeTrap(
     allocator: std.mem.Allocator,
     config: Config,
     trap: Trap,
 ) Error![]u8 {
-    if (config.version == .v3) return error.NotImplemented;
+    return encodeTrapWithMessageId(
+        allocator,
+        config,
+        config.request_id_seed orelse 1,
+        trap,
+    );
+}
 
+fn encodeTrapWithMessageId(
+    allocator: std.mem.Allocator,
+    config: Config,
+    message_id: i64,
+    trap: Trap,
+) Error![]u8 {
     var varbind_list: std.ArrayList(u8) = .empty;
     defer varbind_list.deinit(allocator);
     try appendVarbind(
@@ -362,6 +477,32 @@ pub fn encodeTrap(
     try appendUnsigned(allocator, &fields, 0x43, trap.timestamp);
     try appendTlv(allocator, &fields, 0x30, varbind_list.items);
 
+    return encodeMessageWithPdu(
+        allocator,
+        config,
+        message_id,
+        .trap,
+        fields.items,
+    );
+}
+
+fn encodeMessageWithPdu(
+    allocator: std.mem.Allocator,
+    config: Config,
+    message_id: i64,
+    pdu_type: PduType,
+    pdu_content: []const u8,
+) Error![]u8 {
+    if (config.version == .v3) {
+        return encodeV3Message(
+            allocator,
+            config,
+            message_id,
+            pdu_type,
+            pdu_content,
+        );
+    }
+
     var content: std.ArrayList(u8) = .empty;
     defer content.deinit(allocator);
     try appendSigned(
@@ -371,7 +512,7 @@ pub fn encodeTrap(
         config.version.wireValue(),
     );
     try appendOctetString(allocator, &content, config.community);
-    try appendTlv(allocator, &content, PduType.trap.tag(), fields.items);
+    try appendTlv(allocator, &content, pdu_type.tag(), pdu_content);
 
     var packet: std.ArrayList(u8) = .empty;
     errdefer packet.deinit(allocator);
@@ -421,7 +562,6 @@ fn encodeV2Notification(
     if (pdu_type != .trap2 and pdu_type != .inform_request) {
         return error.InvalidParameter;
     }
-    if (config.version == .v3) return error.NotImplemented;
     var sys_oid = asn1.Oid.parse(allocator, sys_up_time_oid) catch |error_value|
         return mapAsn1Error(error_value);
     defer sys_oid.deinit();
@@ -462,21 +602,13 @@ fn encodeV2Notification(
     pdu.appendSlice(allocator, varlist.items) catch
         return error.OutOfMemory;
 
-    var content: std.ArrayList(u8) = .empty;
-    defer content.deinit(allocator);
-    try appendSigned(
+    return encodeMessageWithPdu(
         allocator,
-        &content,
-        0x02,
-        config.version.wireValue(),
+        config,
+        request_id,
+        pdu_type,
+        pdu.items,
     );
-    try appendOctetString(allocator, &content, config.community);
-    try appendTlv(allocator, &content, pdu_type.tag(), pdu.items);
-
-    var packet: std.ArrayList(u8) = .empty;
-    errdefer packet.deinit(allocator);
-    try appendTlv(allocator, &packet, 0x30, content.items);
-    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
 fn encodeVarbindRequest(
@@ -492,7 +624,6 @@ fn encodeVarbindRequest(
     {
         return error.InvalidParameter;
     }
-    if (config.version == .v3) return error.NotImplemented;
 
     var varbind_list: std.ArrayList(u8) = .empty;
     defer varbind_list.deinit(allocator);
@@ -514,21 +645,13 @@ fn encodeVarbindRequest(
     pdu.appendSlice(allocator, varlist.items) catch
         return error.OutOfMemory;
 
-    var content: std.ArrayList(u8) = .empty;
-    defer content.deinit(allocator);
-    try appendSigned(
+    return encodeMessageWithPdu(
         allocator,
-        &content,
-        0x02,
-        config.version.wireValue(),
+        config,
+        request_id,
+        pdu_type,
+        pdu.items,
     );
-    try appendOctetString(allocator, &content, config.community);
-    try appendTlv(allocator, &content, pdu_type.tag(), pdu.items);
-
-    var packet: std.ArrayList(u8) = .empty;
-    errdefer packet.deinit(allocator);
-    try appendTlv(allocator, &packet, 0x30, content.items);
-    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
 }
 
 fn appendVarbind(
@@ -571,7 +694,328 @@ fn appendVarbindOid(
     try appendTlv(allocator, out, 0x30, varbind.items);
 }
 
-/// 解码 v1/v2c SNMP 消息；v3 结构当前返回 `NotImplemented`。
+const V3Security = struct {
+    flags: u8,
+    engine_id: []const u8,
+    engine_boots: i64,
+    engine_time: i64,
+    username: []const u8,
+    auth_params: []const u8,
+    privacy_params: []const u8,
+    context_engine_id: []const u8,
+    context_name: []const u8,
+};
+
+fn encodeV3Message(
+    allocator: std.mem.Allocator,
+    config: Config,
+    message_id: i64,
+    pdu_type: PduType,
+    pdu_content: []const u8,
+) Error![]u8 {
+    const context_engine_id = if (config.context_engine_id.len != 0)
+        config.context_engine_id
+    else
+        config.authoritative_engine_id;
+    if (!config.md5_auth) {
+        return buildV3Message(
+            allocator,
+            message_id,
+            .{
+                .flags = 0,
+                .engine_id = config.authoritative_engine_id,
+                .engine_boots = config.authoritative_engine_boots,
+                .engine_time = config.authoritative_engine_time,
+                .username = config.username,
+                .auth_params = &.{},
+                .privacy_params = &.{},
+                .context_engine_id = context_engine_id,
+                .context_name = config.context_name,
+            },
+            pdu_type,
+            pdu_content,
+        );
+    }
+    if (config.password.len == 0) return error.InvalidParameter;
+
+    const zero_auth: [snmp3_auth_parameter_len]u8 = @splat(0);
+    const unsigned_message = try buildV3Message(
+        allocator,
+        message_id,
+        .{
+            .flags = snmp3_flag_auth,
+            .engine_id = config.authoritative_engine_id,
+            .engine_boots = config.authoritative_engine_boots,
+            .engine_time = config.authoritative_engine_time,
+            .username = config.username,
+            .auth_params = &zero_auth,
+            .privacy_params = &.{},
+            .context_engine_id = context_engine_id,
+            .context_name = config.context_name,
+        },
+        pdu_type,
+        pdu_content,
+    );
+    defer allocator.free(unsigned_message);
+    const auth_params = try usmAuthDigest(
+        config.password,
+        config.authoritative_engine_id,
+        unsigned_message,
+    );
+    return buildV3Message(
+        allocator,
+        message_id,
+        .{
+            .flags = snmp3_flag_auth,
+            .engine_id = config.authoritative_engine_id,
+            .engine_boots = config.authoritative_engine_boots,
+            .engine_time = config.authoritative_engine_time,
+            .username = config.username,
+            .auth_params = &auth_params,
+            .privacy_params = &.{},
+            .context_engine_id = context_engine_id,
+            .context_name = config.context_name,
+        },
+        pdu_type,
+        pdu_content,
+    );
+}
+
+fn encodeV3Probe(
+    allocator: std.mem.Allocator,
+    config: Config,
+    message_id: i64,
+) Error![]u8 {
+    var varlist: std.ArrayList(u8) = .empty;
+    defer varlist.deinit(allocator);
+    try appendTlv(allocator, &varlist, 0x30, &.{});
+
+    var pdu_content: std.ArrayList(u8) = .empty;
+    defer pdu_content.deinit(allocator);
+    try appendSigned(allocator, &pdu_content, 0x02, message_id);
+    try appendSigned(allocator, &pdu_content, 0x02, 0);
+    try appendSigned(allocator, &pdu_content, 0x02, 0);
+    pdu_content.appendSlice(allocator, varlist.items) catch
+        return error.OutOfMemory;
+
+    return buildV3Message(
+        allocator,
+        message_id,
+        .{
+            .flags = snmp3_flag_reportable,
+            .engine_id = &.{},
+            .engine_boots = config.authoritative_engine_boots,
+            .engine_time = config.authoritative_engine_time,
+            .username = &.{},
+            .auth_params = &.{},
+            .privacy_params = &.{},
+            .context_engine_id = &.{},
+            .context_name = &.{},
+        },
+        .get_request,
+        pdu_content.items,
+    );
+}
+
+fn buildV3Message(
+    allocator: std.mem.Allocator,
+    message_id: i64,
+    security: V3Security,
+    pdu_type: PduType,
+    pdu_content: []const u8,
+) Error![]u8 {
+    var global_content: std.ArrayList(u8) = .empty;
+    defer global_content.deinit(allocator);
+    try appendSigned(allocator, &global_content, 0x02, message_id);
+    try appendSigned(
+        allocator,
+        &global_content,
+        0x02,
+        snmp3_default_max_message_size,
+    );
+    const flags = [_]u8{security.flags};
+    try appendOctetString(allocator, &global_content, &flags);
+    try appendSigned(
+        allocator,
+        &global_content,
+        0x02,
+        snmp3_security_model_usm,
+    );
+    var global_header: std.ArrayList(u8) = .empty;
+    defer global_header.deinit(allocator);
+    try appendTlv(allocator, &global_header, 0x30, global_content.items);
+
+    var usm_content: std.ArrayList(u8) = .empty;
+    defer usm_content.deinit(allocator);
+    try appendOctetString(allocator, &usm_content, security.engine_id);
+    try appendSigned(
+        allocator,
+        &usm_content,
+        0x02,
+        security.engine_boots,
+    );
+    try appendSigned(
+        allocator,
+        &usm_content,
+        0x02,
+        security.engine_time,
+    );
+    try appendOctetString(allocator, &usm_content, security.username);
+    try appendOctetString(allocator, &usm_content, security.auth_params);
+    try appendOctetString(allocator, &usm_content, security.privacy_params);
+    var usm_parameters: std.ArrayList(u8) = .empty;
+    defer usm_parameters.deinit(allocator);
+    try appendTlv(allocator, &usm_parameters, 0x30, usm_content.items);
+    var security_parameters: std.ArrayList(u8) = .empty;
+    defer security_parameters.deinit(allocator);
+    try appendOctetString(
+        allocator,
+        &security_parameters,
+        usm_parameters.items,
+    );
+
+    var scoped_content: std.ArrayList(u8) = .empty;
+    defer scoped_content.deinit(allocator);
+    try appendOctetString(
+        allocator,
+        &scoped_content,
+        security.context_engine_id,
+    );
+    try appendOctetString(allocator, &scoped_content, security.context_name);
+    try appendTlv(
+        allocator,
+        &scoped_content,
+        pdu_type.tag(),
+        pdu_content,
+    );
+    var scoped_pdu: std.ArrayList(u8) = .empty;
+    defer scoped_pdu.deinit(allocator);
+    try appendTlv(allocator, &scoped_pdu, 0x30, scoped_content.items);
+
+    var content: std.ArrayList(u8) = .empty;
+    defer content.deinit(allocator);
+    try appendSigned(allocator, &content, 0x02, 3);
+    content.appendSlice(allocator, global_header.items) catch
+        return error.OutOfMemory;
+    content.appendSlice(allocator, security_parameters.items) catch
+        return error.OutOfMemory;
+    content.appendSlice(allocator, scoped_pdu.items) catch
+        return error.OutOfMemory;
+
+    var packet: std.ArrayList(u8) = .empty;
+    errdefer packet.deinit(allocator);
+    try appendTlv(allocator, &packet, 0x30, content.items);
+    return packet.toOwnedSlice(allocator) catch error.OutOfMemory;
+}
+
+fn usmLocalizedKey(
+    password: []const u8,
+    engine_id: []const u8,
+) Error![16]u8 {
+    if (password.len == 0) return error.InvalidParameter;
+    var password_hasher = hash.Hasher.init(.md5);
+    var remaining = snmp3_password_extension_len;
+    while (remaining >= password.len) {
+        password_hasher.update(password);
+        remaining -= password.len;
+    }
+    if (remaining != 0) password_hasher.update(password[0..remaining]);
+    const ku = password_hasher.final();
+
+    var localized_hasher = hash.Hasher.init(.md5);
+    localized_hasher.update(ku.slice());
+    localized_hasher.update(engine_id);
+    localized_hasher.update(ku.slice());
+    const localized = localized_hasher.final();
+    var result: [16]u8 = undefined;
+    @memcpy(&result, localized.slice());
+    return result;
+}
+
+fn usmAuthDigest(
+    password: []const u8,
+    engine_id: []const u8,
+    message: []const u8,
+) Error![snmp3_auth_parameter_len]u8 {
+    const key = try usmLocalizedKey(password, engine_id);
+    var inner_pad: [64]u8 = @splat(0x36);
+    var outer_pad: [64]u8 = @splat(0x5C);
+    for (0..key.len) |index| {
+        inner_pad[index] ^= key[index];
+        outer_pad[index] ^= key[index];
+    }
+    var inner = hash.Hasher.init(.md5);
+    inner.update(&inner_pad);
+    inner.update(message);
+    const inner_digest = inner.final();
+
+    var outer = hash.Hasher.init(.md5);
+    outer.update(&outer_pad);
+    outer.update(inner_digest.slice());
+    const digest = outer.final();
+    var result: [snmp3_auth_parameter_len]u8 = undefined;
+    @memcpy(&result, digest.slice()[0..snmp3_auth_parameter_len]);
+    return result;
+}
+
+fn usmAuthDigestWithZeroedAuth(
+    password: []const u8,
+    engine_id: []const u8,
+    message: []const u8,
+    auth_offset: usize,
+) Error![snmp3_auth_parameter_len]u8 {
+    if (auth_offset > message.len or
+        snmp3_auth_parameter_len > message.len - auth_offset)
+    {
+        return error.InvalidParameter;
+    }
+    const key = try usmLocalizedKey(password, engine_id);
+    var inner_pad: [64]u8 = @splat(0x36);
+    var outer_pad: [64]u8 = @splat(0x5C);
+    for (0..key.len) |index| {
+        inner_pad[index] ^= key[index];
+        outer_pad[index] ^= key[index];
+    }
+    const zero_auth: [snmp3_auth_parameter_len]u8 = @splat(0);
+    var inner = hash.Hasher.init(.md5);
+    inner.update(&inner_pad);
+    inner.update(message[0..auth_offset]);
+    inner.update(&zero_auth);
+    inner.update(message[auth_offset + snmp3_auth_parameter_len ..]);
+    const inner_digest = inner.final();
+
+    var outer = hash.Hasher.init(.md5);
+    outer.update(&outer_pad);
+    outer.update(inner_digest.slice());
+    const digest = outer.final();
+    var result: [snmp3_auth_parameter_len]u8 = undefined;
+    @memcpy(&result, digest.slice()[0..snmp3_auth_parameter_len]);
+    return result;
+}
+
+fn usmAuthValid(
+    password: []const u8,
+    engine_id: []const u8,
+    message: []const u8,
+    usm: UsmSecurityParameters,
+) bool {
+    if (usm.authentication_parameters.len != snmp3_auth_parameter_len) {
+        return false;
+    }
+    const expected = usmAuthDigestWithZeroedAuth(
+        password,
+        engine_id,
+        message,
+        usm.authentication_parameters_offset,
+    ) catch return false;
+    var difference: u8 = 0;
+    for (expected, usm.authentication_parameters) |left, right| {
+        difference |= left ^ right;
+    }
+    return difference == 0;
+}
+
+/// 解码 v1/v2c/v3 USM SNMP 消息。
 pub fn decodeMessage(
     allocator: std.mem.Allocator,
     bytes: []const u8,
@@ -587,16 +1031,53 @@ pub fn decodeMessage(
     const version = Version.fromWire(
         try decodeSigned(version_tlv.value),
     ) orelse return error.InvalidParameter;
-    if (version == .v3) return error.NotImplemented;
+    if (version == .v3) {
+        return decodeV3Message(allocator, bytes, &reader);
+    }
 
     const community_tlv = try nextTlv(&reader);
     if (community_tlv.tag != 0x04) return error.InvalidParameter;
 
     const pdu_tlv = try nextTlv(&reader);
+    if (!reader.done()) return error.InvalidParameter;
+    var pdu = try decodePdu(allocator, pdu_tlv);
+    errdefer pdu.deinit(allocator);
+
+    return .{
+        .allocator = allocator,
+        .version = version,
+        .community = community_tlv.value,
+        .pdu_type = pdu.pdu_type,
+        .trap = pdu.trap,
+        .request_id = pdu.request_id,
+        .error_status = pdu.error_status,
+        .error_index = pdu.error_index,
+        .varbinds = pdu.varbinds,
+    };
+}
+
+const DecodedPdu = struct {
+    pdu_type: PduType,
+    trap: ?TrapFields = null,
+    request_id: i64 = 0,
+    error_status: i64 = 0,
+    error_index: i64 = 0,
+    varbinds: std.ArrayList(VarBind),
+
+    fn deinit(self: *DecodedPdu, allocator: std.mem.Allocator) void {
+        if (self.trap) |*trap| trap.enterprise.deinit();
+        for (self.varbinds.items) |*varbind| varbind.oid.deinit();
+        self.varbinds.deinit(allocator);
+        self.varbinds = .empty;
+    }
+};
+
+fn decodePdu(
+    allocator: std.mem.Allocator,
+    pdu_tlv: asn1.Tlv,
+) Error!DecodedPdu {
     const pdu_type = PduType.fromTag(pdu_tlv.tag) orelse
         return error.InvalidParameter;
-    if (!reader.done()) return error.InvalidParameter;
-
     var pdu_reader = asn1.Reader.init(pdu_tlv.value);
     var request_id: i64 = 0;
     var error_status: i64 = 0;
@@ -676,11 +1157,7 @@ pub fn decodeMessage(
             },
         }) catch return error.OutOfMemory;
     }
-
     return .{
-        .allocator = allocator,
-        .version = version,
-        .community = community_tlv.value,
         .pdu_type = pdu_type,
         .trap = trap_fields,
         .request_id = request_id,
@@ -690,6 +1167,123 @@ pub fn decodeMessage(
     };
 }
 
+fn decodeV3Message(
+    allocator: std.mem.Allocator,
+    full_bytes: []const u8,
+    reader: *asn1.Reader,
+) Error!DecodedMessage {
+    const global_tlv = try nextTlv(reader);
+    if (global_tlv.tag != 0x30) return error.InvalidParameter;
+    var global_reader = asn1.Reader.init(global_tlv.value);
+    const message_id_tlv = try nextTlv(&global_reader);
+    if (message_id_tlv.tag != 0x02) return error.InvalidParameter;
+    const message_id = try decodeUnsigned(message_id_tlv.value);
+    if (message_id > std.math.maxInt(u32)) return error.InvalidParameter;
+    const max_size_tlv = try nextTlv(&global_reader);
+    if (max_size_tlv.tag != 0x02) return error.InvalidParameter;
+    const max_size = try decodeUnsigned(max_size_tlv.value);
+    if (max_size > std.math.maxInt(u32)) return error.InvalidParameter;
+    const flags_tlv = try nextTlv(&global_reader);
+    if (flags_tlv.tag != 0x04 or flags_tlv.value.len != 1) {
+        return error.InvalidParameter;
+    }
+    const flags = flags_tlv.value[0];
+    if ((flags & snmp3_flag_priv) != 0) return error.Protocol;
+    const security_model_tlv = try nextTlv(&global_reader);
+    if (security_model_tlv.tag != 0x02) return error.InvalidParameter;
+    const security_model = try decodeSigned(security_model_tlv.value);
+    if (security_model != snmp3_security_model_usm) return error.Protocol;
+    if (!global_reader.done()) return error.InvalidParameter;
+
+    const security_parameters_octets = try nextTlv(reader);
+    if (security_parameters_octets.tag != 0x04) {
+        return error.InvalidParameter;
+    }
+    const usm_sequence = try decodeTlv(security_parameters_octets.value);
+    if (usm_sequence.tag != 0x30 or
+        usm_sequence.total_len != security_parameters_octets.value.len)
+    {
+        return error.InvalidParameter;
+    }
+    var usm_reader = asn1.Reader.init(usm_sequence.value);
+    const engine_id_tlv = try nextTlv(&usm_reader);
+    if (engine_id_tlv.tag != 0x04) return error.InvalidParameter;
+    const boots_tlv = try nextTlv(&usm_reader);
+    if (boots_tlv.tag != 0x02) return error.InvalidParameter;
+    const boots = try decodeUnsigned(boots_tlv.value);
+    if (boots > std.math.maxInt(u32)) return error.InvalidParameter;
+    const time_tlv = try nextTlv(&usm_reader);
+    if (time_tlv.tag != 0x02) return error.InvalidParameter;
+    const engine_time = try decodeUnsigned(time_tlv.value);
+    if (engine_time > std.math.maxInt(u32)) return error.InvalidParameter;
+    const username_tlv = try nextTlv(&usm_reader);
+    if (username_tlv.tag != 0x04) return error.InvalidParameter;
+    const auth_tlv = try nextTlv(&usm_reader);
+    if (auth_tlv.tag != 0x04) return error.InvalidParameter;
+    const privacy_tlv = try nextTlv(&usm_reader);
+    if (privacy_tlv.tag != 0x04) return error.InvalidParameter;
+    if (!usm_reader.done()) return error.InvalidParameter;
+
+    var auth_offset: usize = 0;
+    if (auth_tlv.value.len != 0) {
+        auth_offset = try sliceOffset(full_bytes, auth_tlv.value);
+    }
+
+    const scoped_tlv = try nextTlv(reader);
+    if (scoped_tlv.tag != 0x30 or !reader.done()) {
+        return error.InvalidParameter;
+    }
+    var scoped_reader = asn1.Reader.init(scoped_tlv.value);
+    const context_engine_id_tlv = try nextTlv(&scoped_reader);
+    if (context_engine_id_tlv.tag != 0x04) {
+        return error.InvalidParameter;
+    }
+    const context_name_tlv = try nextTlv(&scoped_reader);
+    if (context_name_tlv.tag != 0x04) return error.InvalidParameter;
+    const pdu_tlv = try nextTlv(&scoped_reader);
+    if (!scoped_reader.done()) return error.InvalidParameter;
+
+    var pdu = try decodePdu(allocator, pdu_tlv);
+    errdefer pdu.deinit(allocator);
+    return .{
+        .allocator = allocator,
+        .version = .v3,
+        .community = &.{},
+        .message_id = @intCast(message_id),
+        .max_size = @intCast(max_size),
+        .flags = flags,
+        .security_model = security_model,
+        .usm = .{
+            .authoritative_engine_id = engine_id_tlv.value,
+            .authoritative_engine_boots = @intCast(boots),
+            .authoritative_engine_time = @intCast(engine_time),
+            .username = username_tlv.value,
+            .authentication_parameters = auth_tlv.value,
+            .privacy_parameters = privacy_tlv.value,
+            .authentication_parameters_offset = auth_offset,
+        },
+        .context_engine_id = context_engine_id_tlv.value,
+        .context_name = context_name_tlv.value,
+        .pdu_type = pdu.pdu_type,
+        .trap = pdu.trap,
+        .request_id = pdu.request_id,
+        .error_status = pdu.error_status,
+        .error_index = pdu.error_index,
+        .varbinds = pdu.varbinds,
+    };
+}
+
+fn sliceOffset(container: []const u8, part: []const u8) Error!usize {
+    const start = @intFromPtr(container.ptr);
+    const address = @intFromPtr(part.ptr);
+    if (address < start) return error.InvalidParameter;
+    const offset = address - start;
+    if (offset > container.len or part.len > container.len - offset) {
+        return error.InvalidParameter;
+    }
+    return offset;
+}
+
 /// 展示解码后的消息（供 `--display`）。
 pub fn formatMessage(
     allocator: std.mem.Allocator,
@@ -697,25 +1291,104 @@ pub fn formatMessage(
 ) Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
-    const community = encode.encodeBytes(
-        allocator,
-        message.community,
-        .mixed,
-    ) catch return error.OutOfMemory;
-    defer allocator.free(community);
+    if (message.version == .v3) {
+        out.print(
+            allocator,
+            "SNMP version: 3 (SNMPv3)\n id: {d}\n maxsize: {d}\n" ++
+                " flags: {d}\n securitymodel: {d}\n",
+            .{
+                message.message_id,
+                message.max_size,
+                message.flags,
+                message.security_model,
+            },
+        ) catch return error.OutOfMemory;
+        if (message.usm) |usm| {
+            const engine_id = encode.encodeBytes(
+                allocator,
+                usm.authoritative_engine_id,
+                .hexa,
+            ) catch return error.OutOfMemory;
+            defer allocator.free(engine_id);
+            const username = encode.encodeBytes(
+                allocator,
+                usm.username,
+                .mixed,
+            ) catch return error.OutOfMemory;
+            defer allocator.free(username);
+            const auth_params = encode.encodeBytes(
+                allocator,
+                usm.authentication_parameters,
+                .hexa,
+            ) catch return error.OutOfMemory;
+            defer allocator.free(auth_params);
+            const privacy_params = encode.encodeBytes(
+                allocator,
+                usm.privacy_parameters,
+                .hexa,
+            ) catch return error.OutOfMemory;
+            defer allocator.free(privacy_params);
+            out.print(
+                allocator,
+                " securityparameters:\n  authoritativeengineid: {s}\n" ++
+                    "  authoritativeengineboots: {d}\n" ++
+                    "  authoritativeenginetime: {d}\n  username: {s}\n" ++
+                    "  authenticationparameters: {s}\n" ++
+                    "  privacyparameters: {s}\n",
+                .{
+                    engine_id,
+                    usm.authoritative_engine_boots,
+                    usm.authoritative_engine_time,
+                    username,
+                    auth_params,
+                    privacy_params,
+                },
+            ) catch return error.OutOfMemory;
+        }
+        const context_engine_id = encode.encodeBytes(
+            allocator,
+            message.context_engine_id,
+            .hexa,
+        ) catch return error.OutOfMemory;
+        defer allocator.free(context_engine_id);
+        const context_name = encode.encodeBytes(
+            allocator,
+            message.context_name,
+            .mixed,
+        ) catch return error.OutOfMemory;
+        defer allocator.free(context_name);
+        out.print(
+            allocator,
+            " contextengineid: {s}\n contextname: {s}\n",
+            .{ context_engine_id, context_name },
+        ) catch return error.OutOfMemory;
+    } else {
+        const community = encode.encodeBytes(
+            allocator,
+            message.community,
+            .mixed,
+        ) catch return error.OutOfMemory;
+        defer allocator.free(community);
+        out.print(
+            allocator,
+            "SNMP version: {d} ({s})\n community: {s}\n",
+            .{
+                @backingInt(message.version),
+                versionText(message.version),
+                community,
+            },
+        ) catch return error.OutOfMemory;
+    }
     if (message.trap) |trap| {
         const enterprise = trap.enterprise.textAlloc(allocator) catch
             return error.OutOfMemory;
         defer allocator.free(enterprise);
         out.print(
             allocator,
-            "SNMP version: {d} ({s})\n community: {s}\n pdu: {s}\n" ++
+            " pdu: {s}\n" ++
                 "  enterprise: {s}\n  agent: {d}.{d}.{d}.{d}\n" ++
                 "  traptype: {d}\n  specifictrap: {d}\n  timestamp: {d}\n",
             .{
-                @backingInt(message.version),
-                versionText(message.version),
-                community,
                 message.pdu_type.text(),
                 enterprise,
                 trap.agent_address.octets[0],
@@ -730,12 +1403,9 @@ pub fn formatMessage(
     } else {
         out.print(
             allocator,
-            "SNMP version: {d} ({s})\n community: {s}\n pdu: {s}\n" ++
+            " pdu: {s}\n" ++
                 "  requestid: {d}\n  errorstatus: {d}\n  errorindex: {d}\n",
             .{
-                @backingInt(message.version),
-                versionText(message.version),
-                community,
                 message.pdu_type.text(),
                 message.request_id,
                 message.error_status,
@@ -770,6 +1440,12 @@ pub fn Session(comptime Transport: type) type {
         transport: Transport,
         config: Config,
         request_sequence: u32 = 0,
+        v3_ready: bool = false,
+        v3_engine_id: [snmp3_engine_id_max_len]u8 = @splat(0),
+        v3_engine_id_len: usize = 0,
+        v3_engine_boots: u32 = 0,
+        v3_engine_time: u32 = 0,
+        receive_buffer: [65536]u8 = undefined,
 
         /// 构造会话。
         pub fn init(
@@ -788,9 +1464,16 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送一个 SNMPv1 Trap，不等待响应。
         pub fn sendTrap(self: *@This(), trap: Trap) Error!void {
-            const payload = try encodeTrap(
+            try self.ensureV3Ready();
+            const config = self.effectiveConfig();
+            const message_id = if (config.version == .v3)
+                self.nextRequestId()
+            else
+                config.request_id_seed orelse 1;
+            const payload = try encodeTrapWithMessageId(
                 self.allocator,
-                self.config,
+                config,
+                message_id,
                 trap,
             );
             defer self.allocator.free(payload);
@@ -803,10 +1486,12 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送一个 SNMPv2 Trap2，不等待响应。
         pub fn sendTrap2(self: *@This(), trap: Trap2) Error!void {
+            try self.ensureV3Ready();
+            const config = self.effectiveConfig();
             const request_id = self.nextRequestId();
             const payload = try encodeTrap2(
                 self.allocator,
-                self.config,
+                config,
                 trap,
                 request_id,
             );
@@ -820,11 +1505,12 @@ pub fn Session(comptime Transport: type) type {
 
         /// 发送 InformRequest 并等待匹配 RESPONSE；只校验 error-status 与第三个 varbind OID。
         pub fn inform(self: *@This(), notification: Inform) Error!void {
-            if (self.config.version == .v3) return error.NotImplemented;
+            try self.ensureV3Ready();
+            const config = self.effectiveConfig();
             const request_id = self.nextRequestId();
             const request_bytes = try encodeInformRequest(
                 self.allocator,
-                self.config,
+                config,
                 notification,
                 request_id,
             );
@@ -922,24 +1608,25 @@ pub fn Session(comptime Transport: type) type {
             oid: asn1.Oid,
             value: Value,
         ) Error!DecodedMessage {
-            if (self.config.version == .v3) return error.NotImplemented;
+            try self.ensureV3Ready();
+            const config = self.effectiveConfig();
             const request_id = self.nextRequestId();
             const request_bytes = switch (pdu_type) {
                 .get_request => try encodeGetRequest(
                     self.allocator,
-                    self.config,
+                    config,
                     oid,
                     request_id,
                 ),
                 .get_next_request => try encodeGetNextRequest(
                     self.allocator,
-                    self.config,
+                    config,
                     oid,
                     request_id,
                 ),
                 .set_request => try encodeSetRequest(
                     self.allocator,
-                    self.config,
+                    config,
                     oid,
                     value,
                     request_id,
@@ -962,9 +1649,11 @@ pub fn Session(comptime Transport: type) type {
                 return mapTransportError(send_error);
 
             const deadline = makeDeadline(self.io, self.config.timeout_ms);
-            var buffer: [65536]u8 = undefined;
             while (true) {
-                var message = try self.readMessage(&buffer, deadline);
+                var message = try self.readMessage(
+                    &self.receive_buffer,
+                    deadline,
+                );
                 if (self.config.display) {
                     self.displayMessage(&message) catch |display_error| {
                         message.deinit();
@@ -973,6 +1662,12 @@ pub fn Session(comptime Transport: type) type {
                 }
                 if (message.version != self.config.version or
                     message.request_id != request_id)
+                {
+                    message.deinit();
+                    continue;
+                }
+                if (self.config.version == .v3 and
+                    message.message_id != request_id)
                 {
                     message.deinit();
                     continue;
@@ -998,6 +1693,160 @@ pub fn Session(comptime Transport: type) type {
             return @intCast(if (positive == 0) 1 else positive);
         }
 
+        fn effectiveConfig(self: *const @This()) Config {
+            var effective = self.config;
+            if (effective.version == .v3) {
+                if (effective.authoritative_engine_id.len == 0 and
+                    self.v3_engine_id_len != 0)
+                {
+                    effective.authoritative_engine_id =
+                        self.v3_engine_id[0..self.v3_engine_id_len];
+                    effective.authoritative_engine_boots =
+                        self.v3_engine_boots;
+                    effective.authoritative_engine_time =
+                        self.v3_engine_time;
+                }
+                if (effective.context_engine_id.len == 0) {
+                    effective.context_engine_id =
+                        effective.authoritative_engine_id;
+                }
+            }
+            return effective;
+        }
+
+        fn ensureV3Ready(self: *@This()) Error!void {
+            if (self.config.version != .v3 or self.v3_ready) return;
+            if (self.config.md5_auth and self.config.password.len == 0) {
+                return error.InvalidParameter;
+            }
+            if (self.config.authoritative_engine_id.len == 0) {
+                const message_id = self.nextRequestId();
+                const probe = try encodeV3Probe(
+                    self.allocator,
+                    self.config,
+                    message_id,
+                );
+                defer self.allocator.free(probe);
+                if (self.config.display) {
+                    try self.displayWire(probe);
+                }
+                self.transport.send(probe) catch |send_error|
+                    return mapTransportError(send_error);
+                try self.discoverV3Engine(message_id);
+            }
+            self.v3_ready = true;
+        }
+
+        fn discoverV3Engine(
+            self: *@This(),
+            message_id: i64,
+        ) Error!void {
+            const deadline = makeDeadline(
+                self.io,
+                self.config.timeout_ms,
+            );
+            var buffer: [65536]u8 = undefined;
+            while (true) {
+                const remaining = remainingTimeout(self.io, deadline) orelse
+                    return error.Timeout;
+                const maybe_datagram = self.transport.receive(
+                    &buffer,
+                    remaining,
+                ) catch |receive_error| return mapTransportError(
+                    receive_error,
+                );
+                const datagram = maybe_datagram orelse return error.Timeout;
+                if (datagram.truncated) continue;
+                var message = decodeMessage(
+                    self.allocator,
+                    datagram.data,
+                ) catch |decode_error| switch (decode_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+                defer message.deinit();
+                if (message.version != .v3 or
+                    message.message_id != message_id)
+                {
+                    return error.Protocol;
+                }
+                if ((message.flags &
+                    (snmp3_flag_reportable | snmp3_flag_priv)) != 0)
+                {
+                    return error.Protocol;
+                }
+                if (message.security_model != snmp3_security_model_usm) {
+                    return error.Protocol;
+                }
+                const usm = message.usm orelse return error.Protocol;
+                if (usm.authoritative_engine_id.len == 0 or
+                    usm.authoritative_engine_id.len >
+                        snmp3_engine_id_max_len)
+                {
+                    return error.Protocol;
+                }
+                if (usm.authoritative_engine_boots < 0 or
+                    usm.authoritative_engine_boots > std.math.maxInt(u32) or
+                    usm.authoritative_engine_time < 0 or
+                    usm.authoritative_engine_time > std.math.maxInt(u32))
+                {
+                    return error.Protocol;
+                }
+                if (self.config.display) {
+                    try self.displayMessage(&message);
+                }
+                self.v3_engine_id_len =
+                    usm.authoritative_engine_id.len;
+                @memcpy(
+                    self.v3_engine_id[0..self.v3_engine_id_len],
+                    usm.authoritative_engine_id,
+                );
+                self.v3_engine_boots =
+                    @intCast(usm.authoritative_engine_boots);
+                self.v3_engine_time =
+                    @intCast(usm.authoritative_engine_time);
+                return;
+            }
+        }
+
+        fn decodeIncoming(
+            self: *@This(),
+            bytes: []const u8,
+        ) Error!DecodedMessage {
+            var message = try decodeMessage(self.allocator, bytes);
+            errdefer message.deinit();
+            if (self.config.version == .v3) {
+                if (message.security_model !=
+                    snmp3_security_model_usm)
+                {
+                    return error.Protocol;
+                }
+                if ((message.flags & snmp3_flag_priv) != 0) {
+                    return error.Protocol;
+                }
+                if (self.config.md5_auth and
+                    (message.flags & snmp3_flag_auth) == 0)
+                {
+                    return error.Protocol;
+                }
+                if ((message.flags & snmp3_flag_auth) != 0) {
+                    const usm = message.usm orelse
+                        return error.Protocol;
+                    if (self.config.password.len == 0 or
+                        !usmAuthValid(
+                            self.config.password,
+                            usm.authoritative_engine_id,
+                            bytes,
+                            usm,
+                        ))
+                    {
+                        return error.Protocol;
+                    }
+                }
+            }
+            return message;
+        }
+
         fn readMessage(
             self: *@This(),
             buffer: *[65536]u8,
@@ -1014,11 +1863,11 @@ pub fn Session(comptime Transport: type) type {
                 );
                 const datagram = maybe_datagram orelse return error.Timeout;
                 if (datagram.truncated) continue;
-                const message = decodeMessage(
-                    self.allocator,
+                const message = self.decodeIncoming(
                     datagram.data,
                 ) catch |decode_error| switch (decode_error) {
                     error.OutOfMemory => return error.OutOfMemory,
+                    error.Protocol => return error.Protocol,
                     else => continue,
                 };
                 return message;
@@ -1627,19 +2476,219 @@ test "snmp_display_off_by_default" {
     try std.testing.expectEqual(@as(usize, 0), trace.written().len);
 }
 
-test "snmp_v3_usm_not_implemented" {
+test "snmp_v3_usm_md5_vector" {
+    const password = "maplesyrup";
+    const engine_id = [_]u8{
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
+    };
+    const expected_kul = [_]u8{
+        0x52, 0x6f, 0x5e, 0xed, 0x9f, 0xcc, 0xe2, 0x6f,
+        0x89, 0x64, 0xc2, 0x93, 0x07, 0x87, 0xd8, 0x2b,
+    };
+    const expected_auth = [_]u8{
+        0x22, 0x1d, 0x0a, 0x47, 0x02, 0x4f,
+        0x2b, 0x0f, 0x20, 0x85, 0xe3, 0xd5,
+    };
+    const kul = try usmLocalizedKey(password, &engine_id);
+    try std.testing.expectEqualSlices(u8, &expected_kul, &kul);
+    const auth = try usmAuthDigest(password, &engine_id, "abc");
+    try std.testing.expectEqualSlices(u8, &expected_auth, &auth);
+}
+
+test "snmp_v3_md5auth_default_on" {
     const allocator = std.testing.allocator;
     var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
     defer oid.deinit();
     const config = Config{
         .version = .v3,
+        .username = "user",
         .password = "secret",
+        .authoritative_engine_id = "engine01",
+        .authoritative_engine_boots = 5,
+        .authoritative_engine_time = 9,
+        .request_id_seed = 0x1234,
     };
     try std.testing.expect(config.md5_auth);
-    try std.testing.expectError(
-        error.NotImplemented,
-        encodeGetRequest(allocator, config, oid, 1),
+    const payload = try encodeResponse(
+        allocator,
+        config,
+        0x1234,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x04, .data = "router" },
     );
+    defer allocator.free(payload);
+    const responses = [_]FakeResponse{.{
+        .source = try ipAddress(allocator, "192.0.2.1"),
+        .source_port = 161,
+        .payload = payload,
+    }};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        config,
+    );
+    var result = try session.get(oid);
+    defer result.deinit();
+    try std.testing.expectEqualStrings("'router'", result.value_text);
+    try std.testing.expectEqual(@as(usize, 1), transport.sent.items.len);
+
+    var request = try decodeMessage(allocator, transport.sent.items[0]);
+    defer request.deinit();
+    try std.testing.expectEqual(Version.v3, request.version);
+    try std.testing.expectEqual(@as(u8, snmp3_flag_auth), request.flags);
+    try std.testing.expectEqual(@as(i64, 0x1234), request.message_id);
+    const usm = request.usm.?;
+    try std.testing.expectEqualStrings("engine01", usm.authoritative_engine_id);
+    try std.testing.expectEqualStrings("user", usm.username);
+    try std.testing.expectEqual(
+        @as(usize, snmp3_auth_parameter_len),
+        usm.authentication_parameters.len,
+    );
+    try std.testing.expect(usmAuthValid(
+        config.password,
+        usm.authoritative_engine_id,
+        transport.sent.items[0],
+        usm,
+    ));
+}
+
+test "snmp_v3_engine_discovery_roundtrip" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer oid.deinit();
+    const client_config = Config{
+        .version = .v3,
+        .username = "user",
+        .password = "secret",
+        .context_name = "ctx",
+        .request_id_seed = 0x2000,
+    };
+    const probe_response = try encodeResponse(
+        allocator,
+        .{
+            .version = .v3,
+            .md5_auth = false,
+            .authoritative_engine_id = "engine01",
+            .authoritative_engine_boots = 7,
+            .authoritative_engine_time = 11,
+        },
+        0x2000,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x05, .data = &.{} },
+    );
+    defer allocator.free(probe_response);
+    const response = try encodeResponse(
+        allocator,
+        .{
+            .version = .v3,
+            .username = "user",
+            .password = "secret",
+            .authoritative_engine_id = "engine01",
+            .authoritative_engine_boots = 7,
+            .authoritative_engine_time = 11,
+            .context_name = "ctx",
+        },
+        0x2001,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x04, .data = "discovered" },
+    );
+    defer allocator.free(response);
+    const responses = [_]FakeResponse{
+        .{
+            .source = try ipAddress(allocator, "192.0.2.1"),
+            .source_port = 161,
+            .payload = probe_response,
+        },
+        .{
+            .source = try ipAddress(allocator, "192.0.2.1"),
+            .source_port = 161,
+            .payload = response,
+        },
+    };
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        client_config,
+    );
+    var result = try session.get(oid);
+    defer result.deinit();
+    try std.testing.expectEqualStrings("'discovered'", result.value_text);
+    try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
+
+    var probe = try decodeMessage(allocator, transport.sent.items[0]);
+    defer probe.deinit();
+    try std.testing.expectEqual(@as(u8, snmp3_flag_reportable), probe.flags);
+    try std.testing.expectEqual(@as(usize, 0), probe.varbinds.items.len);
+    const probe_usm = probe.usm.?;
+    try std.testing.expectEqual(@as(usize, 0), probe_usm.authoritative_engine_id.len);
+    try std.testing.expectEqual(@as(usize, 0), probe_usm.username.len);
+
+    var request = try decodeMessage(allocator, transport.sent.items[1]);
+    defer request.deinit();
+    try std.testing.expectEqual(@as(u8, snmp3_flag_auth), request.flags);
+    try std.testing.expectEqualStrings("engine01", request.usm.?.authoritative_engine_id);
+    try std.testing.expectEqual(@as(i64, 7), request.usm.?.authoritative_engine_boots);
+    try std.testing.expectEqual(@as(i64, 11), request.usm.?.authoritative_engine_time);
+    try std.testing.expectEqualStrings("user", request.usm.?.username);
+    try std.testing.expectEqualStrings("engine01", request.context_engine_id);
+    try std.testing.expectEqualStrings("ctx", request.context_name);
+}
+
+test "snmp_v3_rejects_bad_md5_digest" {
+    const allocator = std.testing.allocator;
+    var oid = try asn1.Oid.parse(allocator, ".1.3.6.1.2.1.1.1.0");
+    defer oid.deinit();
+    const config = Config{
+        .version = .v3,
+        .username = "user",
+        .password = "secret",
+        .authoritative_engine_id = "engine01",
+        .request_id_seed = 0x3000,
+    };
+    const valid = try encodeResponse(
+        allocator,
+        config,
+        0x3000,
+        0,
+        0,
+        oid,
+        .{ .tag = 0x04, .data = "bad" },
+    );
+    defer allocator.free(valid);
+    var decoded = try decodeMessage(allocator, valid);
+    const auth_offset = decoded.usm.?.authentication_parameters_offset;
+    decoded.deinit();
+    const tampered = try allocator.dupe(u8, valid);
+    defer allocator.free(tampered);
+    tampered[auth_offset] ^= 0x80;
+
+    const responses = [_]FakeResponse{.{
+        .source = try ipAddress(allocator, "192.0.2.1"),
+        .source_port = 161,
+        .payload = tampered,
+    }};
+    var transport = FakeUdpClient.init(allocator, &responses);
+    defer transport.deinit();
+    var session = Session(*FakeUdpClient).init(
+        allocator,
+        std.testing.io,
+        &transport,
+        config,
+    );
+    try std.testing.expectError(error.Protocol, session.get(oid));
 }
 
 fn ipAddress(

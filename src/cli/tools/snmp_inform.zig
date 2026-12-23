@@ -189,7 +189,7 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMPv3 USM");
+            snmp_common.setNotImplemented(failure, "SNMP operation");
             return error.NotImplemented;
         },
         error.Channel, error.Timeout => {
@@ -294,19 +294,75 @@ const DynamicInformUdp = struct {
         };
         var request = try snmp.decodeMessage(self.allocator, payload);
         defer request.deinit();
-        if (request.pdu_type != .inform_request or
-            request.varbinds.items.len != 3)
-        {
-            return error.InvalidParameter;
-        }
-        const response = try makeInformResponse(
-            self.allocator,
-            request.version,
-            request.community,
-            request.request_id,
-            self.mode,
-            request.varbinds.items[2].oid,
-        );
+        const response = if (request.version == .v3) blk: {
+            if (request.varbinds.items.len == 0) {
+                break :blk try snmp.encodeResponseVarbinds(
+                    self.allocator,
+                    .{
+                        .version = .v3,
+                        .md5_auth = false,
+                        .authoritative_engine_id = "engine01",
+                        .authoritative_engine_boots = 7,
+                        .authoritative_engine_time = 11,
+                    },
+                    request.request_id,
+                    0,
+                    0,
+                    &.{},
+                );
+            }
+            if (request.pdu_type != .inform_request or
+                request.varbinds.items.len != 3)
+            {
+                return error.InvalidParameter;
+            }
+            var wrong_oid: ?asn1.Oid = null;
+            defer if (wrong_oid) |*oid| oid.deinit();
+            const returned_oid = if (self.mode == .wrong_third_oid) oid_blk: {
+                wrong_oid = try asn1.Oid.parse(
+                    self.allocator,
+                    ".1.3.6.1.4.1.9.9",
+                );
+                break :oid_blk wrong_oid.?;
+            } else request.varbinds.items[2].oid;
+            const response_varbinds = [_]snmp.VarBind{
+                request.varbinds.items[0],
+                request.varbinds.items[1],
+                .{
+                    .oid = returned_oid,
+                    .value = .{ .tag = 0x04, .data = "ok" },
+                },
+            };
+            break :blk try snmp.encodeResponseVarbinds(
+                self.allocator,
+                .{
+                    .version = .v3,
+                    .username = "user",
+                    .password = "secret",
+                    .authoritative_engine_id = "engine01",
+                    .authoritative_engine_boots = 7,
+                    .authoritative_engine_time = 11,
+                },
+                request.request_id,
+                if (self.mode == .bad_status) 1 else 0,
+                0,
+                &response_varbinds,
+            );
+        } else blk: {
+            if (request.pdu_type != .inform_request or
+                request.varbinds.items.len != 3)
+            {
+                return error.InvalidParameter;
+            }
+            break :blk try makeInformResponse(
+                self.allocator,
+                request.version,
+                request.community,
+                request.request_id,
+                self.mode,
+                request.varbinds.items[2].oid,
+            );
+        };
         if (self.response) |old| self.allocator.free(old);
         self.response = response;
         self.response_taken = false;
@@ -529,23 +585,35 @@ test "t163_bad_reply_errors" {
     try std.testing.expect(std.mem.indexOf(u8, failure_text, "SNMP reply") != null);
 }
 
-test "t163_v3_usm_reports_not_implemented" {
+test "t163_v3_usm_session" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var fake = FakeUdpClient.init(t.ctx.allocator, &.{});
-    defer fake.deinit();
-    var failure: Fail = .none;
+    var transport = DynamicInformUdp.init(t.ctx.allocator, .valid);
+    defer transport.deinit();
     const args = v2_args ++ [_][]const u8{
         "--version",
         "3",
+        "--username",
+        "user",
         "--password",
         "secret",
     };
 
-    try std.testing.expectError(
-        SnmpInformError.NotImplemented,
-        runSnmpInformWith(&t.ctx, &args, &fake, &failure),
+    const output = try runSnmpInformWith(
+        &t.ctx,
+        &args,
+        &transport,
+        null,
     );
-    const failure_text = try failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, failure_text, "SNMPv3 USM") != null);
+    try std.testing.expectEqualStrings("", output);
+    try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
+    var probe = try snmp.decodeMessage(t.ctx.allocator, transport.sent.items[0]);
+    defer probe.deinit();
+    try std.testing.expectEqual(@as(usize, 0), probe.varbinds.items.len);
+    var request = try snmp.decodeMessage(t.ctx.allocator, transport.sent.items[1]);
+    defer request.deinit();
+    try std.testing.expectEqual(snmp.PduType.inform_request, request.pdu_type);
+    try std.testing.expectEqual(@as(usize, 3), request.varbinds.items.len);
+    try std.testing.expectEqualStrings("engine01", request.usm.?.authoritative_engine_id);
+    try std.testing.expectEqual(@as(usize, 12), request.usm.?.authentication_parameters.len);
 }

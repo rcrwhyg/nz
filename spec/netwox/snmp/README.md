@@ -14,5 +14,5 @@ CI 假通道，不对公网。
 | [164.md](164.md) | 164 | `snmp-set` |
 
 状态：159–164（`snmp-get`、`snmp-walk`、`snmp-trap`、`snmp-trap2`、
-`snmp-inform`、`snmp-set`）均为 `implemented`。SNMPv3 USM 与完整 array
-展示是 SNMP 族的共用后续缺口。
+`snmp-inform`、`snmp-set`）均为 `implemented`，含 SNMPv3 USM/MD5；完整
+array 展示仍是 SNMP 族的共用后续缺口。

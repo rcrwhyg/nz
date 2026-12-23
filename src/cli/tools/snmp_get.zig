@@ -147,7 +147,7 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMPv3 USM");
+            snmp_common.setNotImplemented(failure, "SNMP operation");
             return error.NotImplemented;
         },
         error.Channel => {
@@ -247,17 +247,54 @@ const DynamicSnmpUdp = struct {
 
         var request = try snmp.decodeMessage(self.allocator, payload);
         defer request.deinit();
-        if (request.varbinds.items.len != 1) return error.InvalidParameter;
-        const request_varbind = request.varbinds.items[0];
-        const response = try makeResponse(
-            self.allocator,
-            request.version,
-            request.community,
-            request.request_id,
-            self.response_status,
-            request_varbind.oid,
-            .{ .tag = 0x02, .data = &.{42} },
-        );
+        const response = if (request.version == .v3) blk: {
+            if (request.varbinds.items.len == 0) {
+                const probe_config = snmp.Config{
+                    .version = .v3,
+                    .md5_auth = false,
+                    .authoritative_engine_id = "engine01",
+                    .authoritative_engine_boots = 7,
+                    .authoritative_engine_time = 11,
+                };
+                break :blk try snmp.encodeResponseVarbinds(
+                    self.allocator,
+                    probe_config,
+                    request.request_id,
+                    0,
+                    0,
+                    &.{},
+                );
+            }
+            if (request.varbinds.items.len != 1) return error.InvalidParameter;
+            break :blk try snmp.encodeResponse(
+                self.allocator,
+                .{
+                    .version = .v3,
+                    .username = "user",
+                    .password = "secret",
+                    .authoritative_engine_id = "engine01",
+                    .authoritative_engine_boots = 7,
+                    .authoritative_engine_time = 11,
+                },
+                request.request_id,
+                self.response_status,
+                0,
+                request.varbinds.items[0].oid,
+                .{ .tag = 0x02, .data = &.{42} },
+            );
+        } else blk: {
+            if (request.varbinds.items.len != 1) return error.InvalidParameter;
+            const request_varbind = request.varbinds.items[0];
+            break :blk try makeResponse(
+                self.allocator,
+                request.version,
+                request.community,
+                request.request_id,
+                self.response_status,
+                request_varbind.oid,
+                .{ .tag = 0x02, .data = &.{42} },
+            );
+        };
         if (self.response) |old| self.allocator.free(old);
         self.response = response;
         self.response_taken = false;
@@ -425,32 +462,38 @@ test "t159_community_public_default" {
     try std.testing.expectEqualStrings("public", request.community);
 }
 
-test "t159_v3_usm_reports_not_implemented" {
+test "t159_v3_usm_session" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var fake = FakeUdpClient.init(t.ctx.allocator, &.{});
-    defer fake.deinit();
-    var failure: Fail = .none;
+    var transport = DynamicSnmpUdp.init(t.ctx.allocator, 0);
+    defer transport.deinit();
 
-    try std.testing.expectError(
-        SnmpGetError.NotImplemented,
-        runSnmpGetWith(
-            &t.ctx,
-            &.{
-                "-i",
-                "192.0.2.1",
-                "-q",
-                ".1.3.6.1.2.1.1.4.0",
-                "-v",
-                "3",
-                "-w",
-                "secret",
-            },
-            &fake,
-            &failure,
-        ),
+    const output = try runSnmpGetWith(
+        &t.ctx,
+        &.{
+            "--dst-ip",
+            "192.0.2.1",
+            "--oid",
+            ".1.3.6.1.2.1.1.4.0",
+            "--version",
+            "3",
+            "--username",
+            "user",
+            "--password",
+            "secret",
+        },
+        &transport,
+        null,
     );
-    const failure_text = try failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, failure_text, "SNMPv3 USM") != null);
-    try std.testing.expectEqual(@as(usize, 0), fake.sent.items.len);
+    try std.testing.expectEqualStrings("42", output);
+    try std.testing.expectEqual(@as(usize, 2), transport.sent.items.len);
+    var probe = try snmp.decodeMessage(t.ctx.allocator, transport.sent.items[0]);
+    defer probe.deinit();
+    try std.testing.expectEqual(snmp.Version.v3, probe.version);
+    try std.testing.expectEqual(@as(usize, 0), probe.varbinds.items.len);
+    var request = try snmp.decodeMessage(t.ctx.allocator, transport.sent.items[1]);
+    defer request.deinit();
+    try std.testing.expectEqual(snmp.Version.v3, request.version);
+    try std.testing.expectEqualStrings("engine01", request.usm.?.authoritative_engine_id);
+    try std.testing.expectEqual(@as(usize, 12), request.usm.?.authentication_parameters.len);
 }

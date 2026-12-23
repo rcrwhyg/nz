@@ -2,9 +2,9 @@
 
 - 模块：net / snmp + asn1
 - 对照：`modules/snmp/`、`modules/asn1/`；工具 159–164
-- 状态：partial（v1/v2c GET/GETNEXT/SET、v1 Trap、v2 Trap2 与 Inform 的 BER
-  编解码、类型化值、请求/发送封装、Walk 终止与可注入 UDP 会话已实现；
-  v3 USM 与完整 array 展示待续）
+- 状态：partial（v1/v2c/v3 USM/MD5 的 GET/GETNEXT/SET、v1 Trap、v2 Trap2
+  与 Inform 的 BER 编解码、类型化值、请求/发送封装、Walk 终止、engine
+  探测与可注入 UDP 会话已实现；完整 array 展示待续）
 
 ## 能力
 
@@ -22,11 +22,11 @@ SNMP over UDP 编解码与会话（v1 / v2c / v3 USM）：
 ## Zig 形状
 
 `dat.asn1` 提供 TLV/OID/基础值编解码与 synth 展示；`net.snmp.Session(Transport)`
-当前提供 `get`/`getNext`，`decodeMessage`/`encodeGetRequest`/
-`encodeGetNextRequest`/`encodeTrap`/`encodeTrap2`/`encodeInformRequest` 负责
-v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单向
-发送，`inform` 等待匹配 RESPONSE；`encodeSetRequest`/`set` 完成 SET 并复用
-唯一 varbind 结果校验。后续在同一会话形状上补 v3 USM MD5。
+提供 `get`/`getNext`/`set`，`decodeMessage`/`encodeGetRequest`/
+`encodeGetNextRequest`/`encodeSetRequest`/`encodeResponse`/
+`encodeResponseVarbinds`/`encodeTrap`/`encodeTrap2`/`encodeInformRequest`
+负责 v1/v2c/v3 报文与 PDU；v3 在缺少 engine ID 时先发 Reportable GET 探测
+并保存权威 engine/boots/time，USM 参数支持 MD5 认证与 12 字节 HMAC 截断。
 
 ## 非目标
 
@@ -37,7 +37,7 @@ v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单
 ## 验收
 
 - [x] `snmp_v1_community_public_default`
-- [ ] `snmp_v3_md5auth_default_on`
+- [x] `snmp_v3_md5auth_default_on`
 - [x] `snmp_get_prints_synth_value`
 - [x] `snmp_walk_getnext_until_dataend`
 - [x] `snmp_trap_v1_no_reply`
@@ -48,8 +48,7 @@ v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测；v3 USM 与完整 array
-展示仍待续。
+库代码目标 ≥ 95%。缺口：真 UDP 161/162 在 CI 不测；完整 array 展示仍待续。
 
 ## 落地记录
 
@@ -57,8 +56,7 @@ v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单
   INTEGER/OCTET STRING/NULL/SNMP application 值的 synth 展示。
 - `net/snmp.zig`：SNMPv1/v2c GET/GETNEXTREQUEST 编码、消息与 PDU 解码、基于
   注入传输的 `Session.get`/`getNext`；`getNext` 在非零 error-status 或返回 OID
-  等于当前 OID 时结束，否则返回独立持有的下一 OID 与 synth 值。v3 编码与解码
-  入口显式返回 `NotImplemented`。
+  等于当前 OID 时结束，否则返回独立持有的下一 OID 与 synth 值。
 - `asn1.encodeValue`：12 种 `oidtype` 字母到正确 ASN.1/SNMP application tag 的
   编码；`net/snmp.zig` 新增 v1 Trap 编码、Trap 字段解码/展示与不等待应答的
   `Session.sendTrap`。
@@ -71,6 +69,12 @@ v1/v2c 报文、v1 Trap、v2 Trap2 与 Inform，`sendTrap`/`sendTrap2` 完成单
 - `net/snmp.zig` 单 varbind 请求编码器新增 SET 值路径，新增
   `SetResult`/`encodeSetRequest`/`Session.set`；响应继续要求 error-status=0、
   唯一 varbind 且 OID 匹配，并打印返回值的 synth 文本。
+- SNMPv3 USM/MD5（`snmp_v3_md5auth_default_on`）：新增 RFC 3412 消息头/作用域
+  PDU 与 RFC 3414 USM 参数编解码，支持 1 MiB 密码扩展 Ku、engine 本地化 Kul
+  与 HMAC-MD5 12 字节认证；`Session` 自动执行 Reportable GET engine 探测、
+  boots/time 缓存、认证响应校验和篡改拒绝。`snmp_v3_usm_md5_vector` 覆盖
+  Ku/Kul/HMAC 向量，`snmp_v3_engine_discovery_roundtrip` 覆盖探测与正式请求，
+  `snmp_v3_rejects_bad_md5_digest` 覆盖坏摘要。
 
 ## 依赖
 

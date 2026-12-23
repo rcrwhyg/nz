@@ -795,6 +795,12 @@
     客户端读取路径。`smb_file_get_put_roundtrip` 覆盖写入 1500 字节、
     关闭后重新只读打开、分块读至 EOF 与关闭，断言客户端结果和服务端
     落盘文件均逐字节一致；`proto-smb` 未勾选验收由 1 降为 0。
+209. **SNMPv3 USM/MD5 落地**：`net/snmp.zig` 扩展 RFC 3412 v3 消息头、
+    scoped PDU、USM 参数、RESPONSE 编码和 12 字节 HMAC-MD5 认证，按 RFC 3414
+    实现 1 MiB 密码扩展与 engine 本地化；`Session` 增补 engine ID 探测、
+    boots/time 缓存、认证响应校验与篡改拒绝。新增 USM 向量、默认开启认证、
+    engine 探测往返与坏摘要四组库测试，并更新工具 159–164 的 v3 会话/发送
+    测试与 spec；`snmp_v3_md5auth_default_on` 勾选后库 spec 未勾选验收降为 0。
 
 ## 当前闸与状态
 

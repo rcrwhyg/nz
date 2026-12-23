@@ -189,7 +189,7 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMPv3 USM");
+            snmp_common.setNotImplemented(failure, "SNMP operation");
             return error.NotImplemented;
         },
         error.Channel, error.Timeout => {
@@ -360,29 +360,38 @@ test "t162_snmp_trap_oid_from_enterprise" {
     try std.testing.expect(value_oid.eql(expected));
 }
 
-test "t162_v3_usm_reports_not_implemented" {
+test "t162_v3_usm_trap2" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var fake = FakeUdpClient.init(t.ctx.allocator, &.{});
     defer fake.deinit();
-    var failure: Fail = .none;
     const args = base_args ++ [_][]const u8{
         "--version",
         "3",
+        "--username",
+        "user",
         "--password",
         "secret",
+        "--authoritativeengineid",
+        "engine01",
+        "--authoritativeengineboots",
+        "7",
+        "--authoritativeenginetime",
+        "11",
     };
 
-    try std.testing.expectError(
-        SnmpTrap2Error.NotImplemented,
-        runSnmpTrap2With(
-            &t.ctx,
-            &args,
-            &fake,
-            &failure,
-        ),
+    _ = try runSnmpTrap2With(
+        &t.ctx,
+        &args,
+        &fake,
+        null,
     );
-    const failure_text = try failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, failure_text, "SNMPv3 USM") != null);
-    try std.testing.expectEqual(@as(usize, 0), fake.sent.items.len);
+    try std.testing.expectEqual(@as(usize, 1), fake.sent.items.len);
+    var message = try snmp.decodeMessage(t.ctx.allocator, fake.sent.items[0]);
+    defer message.deinit();
+    try std.testing.expectEqual(snmp.Version.v3, message.version);
+    try std.testing.expectEqual(snmp.PduType.trap2, message.pdu_type);
+    try std.testing.expectEqual(@as(usize, 3), message.varbinds.items.len);
+    try std.testing.expectEqualStrings("engine01", message.usm.?.authoritative_engine_id);
+    try std.testing.expectEqual(@as(usize, 12), message.usm.?.authentication_parameters.len);
 }

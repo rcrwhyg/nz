@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 9,
-    "library_unchecked": 1
+    "library_unchecked": 0
   },
   "tools": [
     {
@@ -20124,7 +20124,7 @@
       "spec": {
         "path": "spec/netwox/snmp/159.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -20368,7 +20368,7 @@
       "spec": {
         "path": "spec/netwox/snmp/160.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -20677,7 +20677,7 @@
       "spec": {
         "path": "spec/netwox/snmp/161.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -20953,7 +20953,7 @@
       "spec": {
         "path": "spec/netwox/snmp/162.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -21229,7 +21229,7 @@
       "spec": {
         "path": "spec/netwox/snmp/163.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -21489,7 +21489,7 @@
       "spec": {
         "path": "spec/netwox/snmp/164.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -29950,11 +29950,9 @@
       "module": "proto-snmp",
       "path": "spec/netwib/proto-snmp.md",
       "status": "partial",
-      "checked": 8,
-      "unchecked": 1,
-      "unchecked_items": [
-        "`snmp_v3_md5auth_default_on`"
-      ]
+      "checked": 9,
+      "unchecked": 0,
+      "unchecked_items": []
     },
     {
       "module": "proto-telnet",
