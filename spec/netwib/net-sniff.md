@@ -3,7 +3,7 @@
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
 - 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
-  rawip 链路剥离；重组/重排读过滤器、过滤器扩展与降权待续）
+  rawip 链路剥离 + 可叠加 IP 重组/TCP 重排读过滤器；过滤器扩展与降权待续）
 
 ## 能力
 
@@ -25,6 +25,12 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 `openWithOptions(device, OpenOptions{ filter, rawip }) !Sniff` + `dlt()` + 读下一帧；
 旧 `open(device, filter)` 保持等价默认路径。重组/重排是可叠的读过滤器，不是
 每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
+
+读过滤 API 为 `ReadFilters(Source).init(allocator, io, source, ReadFilterOptions)`，
+保持 `dlt()`、`read(buffer, timeout_ms)`、`ended()` 形状；`ip_reassembly` 与
+`tcp_reorder` 可分别开启或叠加，顺序固定为先 IP 重组、再 TCP 重排（对照
+`netwib_io_init_sniff_ip`）。`deinit()` 只释放过滤器缓存，底层 `source` 仍由
+调用方关闭。
 
 ### 已实现（首期切片，2026-12-08）
 
@@ -48,9 +54,20 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   剥离 Ethernet 头，只交付 IPv4/IPv6 报文，非 IP 帧继续读下一帧；`dlt()`
   固定报告 `raw`。Linux/macOS 共用提取逻辑，未知 DLT 不伪装为 raw。
 
+### 读过滤管线（2026-12-10）
+
+- `ReadFilters(Source)` 可包装 `Sniff` 或 `FakeSniff` 等读源；`ReadFilterOptions`
+  控制 IPv4/IPv6 分片重组与 TCP 序号重排。未知/其它 DLT 下两者均透传。
+- 一次 `read` 的参数 `timeout_ms` 作为整次等待预算；分片未齐、乱序缓存、
+  窗口外或重复 TCP 包会继续向底层读取。`ended()` 在底层读尽但仍有可按序
+  交付的 TCP 缓存时返回 false。
+- 重组结果或重排缓存超过调用方 `buffer` 时返回 `InvalidParameter`，已分配
+  包均在返回前释放。TCP 窗口、30 秒过期与 SYN/FIN 占号语义由
+  [pkt.md](pkt.md) 的 `IpReassembler` / `TcpReorderer` 统一实现，不在嗅探层
+  复制协议逻辑。
+
 ### 待续
 
-- 重组/重排读过滤器
 - 过滤器扩展（IPv6 host/port、服务名、`len`/`byte` 表达式）
 - `--losepriv` 降权
 
@@ -80,6 +97,10 @@ DLT，`require-privileged-tests` 禁止把权限失败降级为 skip。真实抓
 后续分期：
 
 - [x] `sniff_fake_filter_host_predicate`：假后端使用编译后的 `host 1.2.3.4` 只交付匹配帧
+- [x] `sniff_ip_reassembly_filter`：乱序 IPv4 分片经读过滤器重组后完整交付
+- [x] `sniff_tcp_reorder_filter`：TCP 100/103/102/101 重排为 100/101/102/103，重复 100 丢弃
+- [x] `sniff_tcp_reorder_syn_and_wrap`：SYN 占序号、`0xffffffff -> 0` 回绕和缓存弹出
+- [x] `sniff_ip_reasm_tcp_reorder_stack`：IP 重组后接 TCP 重排，顺序固定为先进重组、再重排
 - [x] `sniff_real_privileged_probe`：优先选 Ethernet、其次回环，打开真实
   AF_PACKET/BPF 通道验证 DLT 并关闭；CI 开启 `require-privileged-tests`
   后权限不足直接失败，不再跳过
@@ -99,6 +120,10 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
 - `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
   拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放
   host 匹配、host 不匹配与 ARP 三帧，只交付目标 IPv4 帧。
+- 新增 `ReadFilters(Source)` 与 `ReadFilterOptions`，按 IP 重组→TCP 重排顺序
+  串接库层过滤器；`TcpReorderer` 独立实现首个包定基准、窗口内缓存、按序
+  弹出、重复/旧包丢弃、SYN/FIN +1 与 32 位回绕。四组 sniff 读过滤测试
+  使用 `FakeSniff` 回放，验证缓冲所有权与输出顺序。
 - `sniff_real_privileged_probe` 通过系统设备表优先选 Ethernet、否则回环；
   默认本地无权限时跳过；GitHub Actions 特权步骤使用
   `-Drequire-privileged-tests=true` 在 Linux/macOS 上以 sudo 真开 AF_PACKET /

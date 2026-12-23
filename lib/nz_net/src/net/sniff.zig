@@ -1,8 +1,8 @@
 //! 嗅探通道（对照 `spec/netwib/net-sniff.md`；首期切片）。
 //!
 //! 已实现：Linux AF_PACKET / macOS BPF 嗅探、BPF 子集过滤器、rawip
-//! 链路头剥离与 DLT 映射、带超时 `read()`；假后端（预置帧）供测试注入。
-//! 待续（见 spec）：重组/重排读过滤器、`--losepriv` 降权与过滤器扩展。
+//! 链路头剥离与 DLT 映射、带超时 `read()`、可叠加 IP 重组/TCP 重排读过滤器；
+//! 假后端（预置帧）供测试注入。待续（见 spec）：`--losepriv` 降权与过滤器扩展。
 //!
 //! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
 //! `require-privileged-tests` 禁止跳过。
@@ -15,6 +15,10 @@ const af_packet = @import("af_packet.zig");
 const bpf = @import("bpf.zig");
 const bpf_filter = @import("bpf_filter.zig");
 const system_inventory = @import("system_inventory.zig");
+const ipfrag = @import("../pkt/ipfrag.zig");
+const ipv4 = @import("../pkt/ipv4.zig");
+const reasm = @import("../pkt/reasm.zig");
+const tcp = @import("../pkt/tcp.zig");
 
 /// 通道链路层类型。
 pub const Dlt = enum {
@@ -223,6 +227,197 @@ fn rawIpSlice(source_dlt: Dlt, frame: []u8) ?[]u8 {
         },
         .other => null,
     };
+}
+
+/// 可叠加的读过滤器开关。
+pub const ReadFilterOptions = struct {
+    /// 先重组 IPv4/IPv6 分片；缺片允许丢失。
+    ip_reassembly: bool = false,
+    /// 再按 TCP 五元组与序号重排；窗口外或重复包允许丢弃。
+    tcp_reorder: bool = false,
+};
+
+/// 给 `Sniff` / `FakeSniff` 等读源叠加 IP 重组与 TCP 重排。
+///
+/// 顺序对照 `netwib_io_init_sniff_ip`：先 IP 重组，再 TCP 重排。
+/// `source` 按值保存，调用期间不要把同一源同时交给其他读者；底层关闭仍由
+/// 调用方负责。
+pub fn ReadFilters(comptime Source: type) type {
+    return struct {
+        const Self = @This();
+
+        source: Source,
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        dlt_type: Dlt,
+        ip_reassembler: ?reasm.IpReassembler = null,
+        tcp_reorderer: ?reasm.TcpReorderer = null,
+
+        /// 构造过滤包装器；不分配内存，内部缓存随读取增长。
+        pub fn init(
+            allocator: std.mem.Allocator,
+            io: std.Io,
+            source: Source,
+            options: ReadFilterOptions,
+        ) Self {
+            const dlt_type = source.dlt();
+            return .{
+                .source = source,
+                .allocator = allocator,
+                .io = io,
+                .dlt_type = dlt_type,
+                .ip_reassembler = if (options.ip_reassembly)
+                    reasm.IpReassembler.init(
+                        allocator,
+                        reassemblyDlt(dlt_type),
+                    )
+                else
+                    null,
+                .tcp_reorderer = if (options.tcp_reorder)
+                    reasm.TcpReorderer.init(allocator)
+                else
+                    null,
+            };
+        }
+
+        /// 释放过滤器拥有的缓存；不关闭底层 `source`。
+        pub fn deinit(self: *Self) void {
+            if (self.ip_reassembler) |*reassembler| reassembler.deinit();
+            if (self.tcp_reorderer) |*reorderer| reorderer.deinit();
+            self.ip_reassembler = null;
+            self.tcp_reorderer = null;
+        }
+
+        /// 通道 DLT，与底层源一致。
+        pub fn dlt(self: *const Self) Dlt {
+            return self.dlt_type;
+        }
+
+        /// 底层读尽且没有可按序交付的 TCP 缓存时返回 true。
+        pub fn ended(self: *const Self) bool {
+            if (!self.source.ended()) return false;
+            if (self.tcp_reorderer) |*reorderer| {
+                return !reorderer.hasPending();
+            }
+            return true;
+        }
+
+        /// 读下一个过滤后的完整包；`timeout_ms` 覆盖整次调用的等待预算。
+        ///
+        /// 重组结果或重排缓存大于 `buffer` 时返回参数错误。分片未齐、乱序缓存
+        /// 和窗口外重复包不会交付，调用方会继续向底层读取。
+        pub fn read(
+            self: *Self,
+            buffer: []u8,
+            timeout_ms: u32,
+        ) err.Error!?[]u8 {
+            const deadline_ns: ?i96 = if (timeout_ms == 0)
+                null
+            else
+                monotonicNanoseconds(self.io) +
+                    @as(i96, timeout_ms) * std.time.ns_per_ms;
+            var wait_ms = timeout_ms;
+
+            while (true) {
+                if (self.tcp_reorderer) |*reorderer| {
+                    if (try reorderer.popPending()) |packet| {
+                        defer self.allocator.free(packet);
+                        return try copyToBuffer(buffer, packet);
+                    }
+                }
+
+                const raw = (try self.source.read(buffer, wait_ms)) orelse
+                    return null;
+                var packet_len = raw.len;
+                if (self.ip_reassembler) |*reassembler| {
+                    switch (try reassembler.push(raw)) {
+                        .passthrough => {},
+                        .pending => {
+                            wait_ms = remainingWaitMs(
+                                deadline_ns,
+                                self.io,
+                                wait_ms,
+                            ) orelse return null;
+                            continue;
+                        },
+                        .packet => |assembled| {
+                            defer self.allocator.free(assembled);
+                            if (assembled.len > buffer.len) {
+                                return err.Error.InvalidParameter;
+                            }
+                            @memcpy(buffer[0..assembled.len], assembled);
+                            packet_len = assembled.len;
+                        },
+                    }
+                }
+
+                if (self.tcp_reorderer) |*reorderer| {
+                    const result = try reorderer.push(
+                        reassemblyDlt(self.dlt_type),
+                        buffer[0..packet_len],
+                        monotonicMilliseconds(self.io),
+                    );
+                    switch (result) {
+                        .passthrough, .deliver => return buffer[0..packet_len],
+                        .pending, .dropped => {
+                            wait_ms = remainingWaitMs(
+                                deadline_ns,
+                                self.io,
+                                wait_ms,
+                            ) orelse return null;
+                            continue;
+                        },
+                    }
+                }
+                return buffer[0..packet_len];
+            }
+        }
+    };
+}
+
+fn reassemblyDlt(dlt: Dlt) ?reasm.Dlt {
+    return switch (dlt) {
+        .ether => reasm.Dlt.ether,
+        .raw => reasm.Dlt.raw,
+        .other => null,
+    };
+}
+
+fn copyToBuffer(buffer: []u8, packet: []const u8) err.Error![]u8 {
+    if (packet.len > buffer.len) return err.Error.InvalidParameter;
+    @memcpy(buffer[0..packet.len], packet);
+    return buffer[0..packet.len];
+}
+
+fn remainingWaitMs(
+    deadline_ns: ?i96,
+    io: std.Io,
+    fallback_ms: u32,
+) ?u32 {
+    const deadline = deadline_ns orelse return fallback_ms;
+    const remaining_ns = deadline - monotonicNanoseconds(io);
+    if (remaining_ns <= 0) return null;
+    const remaining_ms = @divCeil(
+        remaining_ns,
+        @as(i96, std.time.ns_per_ms),
+    );
+    return @intCast(@min(
+        remaining_ms,
+        @as(i96, std.math.maxInt(u32)),
+    ));
+}
+
+fn monotonicNanoseconds(io: std.Io) i96 {
+    return std.Io.Timestamp.now(io, .awake).nanoseconds;
+}
+
+fn monotonicMilliseconds(io: std.Io) u64 {
+    const nanoseconds = monotonicNanoseconds(io);
+    if (nanoseconds <= 0) return 0;
+    return @intCast(@min(
+        @divTrunc(nanoseconds, std.time.ns_per_ms),
+        @as(i96, std.math.maxInt(u64)),
+    ));
 }
 
 /// macOS BPF 读缓冲与游标。
@@ -463,4 +658,267 @@ test "sniff_fake_filter_host_predicate" {
     try std.testing.expect(!fake.ended());
     try std.testing.expectEqual(@as(?[]u8, null), try fake.read(&buffer, 0));
     try std.testing.expect(fake.ended());
+}
+
+fn testTcpIpv4Packet(
+    allocator: std.mem.Allocator,
+    sequence_number: u32,
+    payload: []const u8,
+) err.Error![]u8 {
+    return testTcpIpv4PacketWithSyn(
+        allocator,
+        sequence_number,
+        payload,
+        false,
+    );
+}
+
+fn testTcpIpv4PacketWithSyn(
+    allocator: std.mem.Allocator,
+    sequence_number: u32,
+    payload: []const u8,
+    syn: bool,
+) err.Error![]u8 {
+    const source = ipv4.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const destination = ipv4.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 });
+    var tcp_header = tcp.TcpHeader{
+        .source_port = 40000,
+        .destination_port = 80,
+        .sequence_number = sequence_number,
+        .acknowledgement_number = 0,
+        .data_offset = null,
+        .cwr = false,
+        .ece = false,
+        .fin = false,
+        .syn = syn,
+        .rst = false,
+        .psh = false,
+        .ack = false,
+        .urg = false,
+        .window = 64240,
+        .checksum = null,
+        .urgent_pointer = 0,
+        .options = &.{},
+    };
+    const tcp_bytes = try tcp_header.encodeWithIpv4Pseudo(
+        allocator,
+        source,
+        destination,
+        .tcp,
+        payload,
+    );
+    defer allocator.free(tcp_bytes);
+
+    var ip_header = ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x4242,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .tcp,
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    };
+    return ip_header.encodeWithPayload(allocator, tcp_bytes);
+}
+
+// spec `sniff_ip_reassembly_filter`
+test "sniff_ip_reassembly_filter" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    const original = try testTcpIpv4Packet(
+        allocator,
+        100,
+        "0123456789abcdef",
+    );
+    defer allocator.free(original);
+    const fragments = try ipfrag.split(allocator, original, 12, 0);
+    defer ipfrag.freeFragments(allocator, fragments);
+    try std.testing.expectEqual(@as(usize, 3), fragments.len);
+
+    const frames = [_][]const u8{
+        fragments[2],
+        fragments[0],
+        fragments[1],
+    };
+    var filtered = ReadFilters(FakeSniff).init(
+        allocator,
+        threaded.io(),
+        FakeSniff.withDlt(&frames, .raw),
+        .{ .ip_reassembly = true },
+    );
+    defer filtered.deinit();
+
+    var buffer: [128]u8 = undefined;
+    const result = (try filtered.read(&buffer, 0)).?;
+    try std.testing.expectEqual(Dlt.raw, filtered.dlt());
+    try std.testing.expectEqualSlices(u8, original, result);
+    try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
+    try std.testing.expect(filtered.ended());
+}
+
+// spec `sniff_tcp_reorder_filter`
+test "sniff_tcp_reorder_filter" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    const a = try testTcpIpv4Packet(allocator, 100, "A");
+    defer allocator.free(a);
+    const b = try testTcpIpv4Packet(allocator, 101, "B");
+    defer allocator.free(b);
+    const c = try testTcpIpv4Packet(allocator, 102, "C");
+    defer allocator.free(c);
+    const d = try testTcpIpv4Packet(allocator, 103, "D");
+    defer allocator.free(d);
+
+    const frames = [_][]const u8{ a, a, d, c, b };
+    var filtered = ReadFilters(FakeSniff).init(
+        allocator,
+        threaded.io(),
+        FakeSniff.withDlt(&frames, .raw),
+        .{ .tcp_reorder = true },
+    );
+    defer filtered.deinit();
+
+    var buffer: [128]u8 = undefined;
+    try std.testing.expectEqualSlices(
+        u8,
+        a,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        b,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expect(!filtered.ended());
+    try std.testing.expectEqualSlices(
+        u8,
+        c,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        d,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
+    try std.testing.expect(filtered.ended());
+}
+
+// spec `sniff_tcp_reorder_syn_and_wrap`
+test "sniff_tcp_reorder_syn_and_wrap" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    const syn_packet = try testTcpIpv4PacketWithSyn(
+        allocator,
+        0xFFFF_FFFE,
+        "",
+        true,
+    );
+    defer allocator.free(syn_packet);
+    const before_wrap = try testTcpIpv4Packet(
+        allocator,
+        0xFFFF_FFFF,
+        "a",
+    );
+    defer allocator.free(before_wrap);
+    const after_wrap = try testTcpIpv4Packet(allocator, 0, "b");
+    defer allocator.free(after_wrap);
+
+    const frames = [_][]const u8{ syn_packet, after_wrap, before_wrap };
+    var filtered = ReadFilters(FakeSniff).init(
+        allocator,
+        threaded.io(),
+        FakeSniff.withDlt(&frames, .raw),
+        .{ .tcp_reorder = true },
+    );
+    defer filtered.deinit();
+
+    var buffer: [128]u8 = undefined;
+    try std.testing.expectEqualSlices(
+        u8,
+        syn_packet,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        before_wrap,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        after_wrap,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
+}
+
+// spec `sniff_ip_reasm_tcp_reorder_stack`
+test "sniff_ip_reasm_tcp_reorder_stack" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+
+    const first = try testTcpIpv4Packet(allocator, 100, "a");
+    defer allocator.free(first);
+    const middle = try testTcpIpv4Packet(allocator, 101, "b");
+    defer allocator.free(middle);
+    const late = try testTcpIpv4Packet(allocator, 102, "c");
+    defer allocator.free(late);
+
+    const first_fragments = try ipfrag.split(allocator, first, 12, 0);
+    defer ipfrag.freeFragments(allocator, first_fragments);
+    const middle_fragments = try ipfrag.split(allocator, middle, 12, 0);
+    defer ipfrag.freeFragments(allocator, middle_fragments);
+    const late_fragments = try ipfrag.split(allocator, late, 12, 0);
+    defer ipfrag.freeFragments(allocator, late_fragments);
+    try std.testing.expectEqual(@as(usize, 2), first_fragments.len);
+    try std.testing.expectEqual(@as(usize, 2), middle_fragments.len);
+    try std.testing.expectEqual(@as(usize, 2), late_fragments.len);
+
+    const frames = [_][]const u8{
+        first_fragments[1],
+        first_fragments[0],
+        late_fragments[1],
+        late_fragments[0],
+        middle_fragments[1],
+        middle_fragments[0],
+    };
+    var filtered = ReadFilters(FakeSniff).init(
+        allocator,
+        threaded.io(),
+        FakeSniff.withDlt(&frames, .raw),
+        .{ .ip_reassembly = true, .tcp_reorder = true },
+    );
+    defer filtered.deinit();
+
+    var buffer: [128]u8 = undefined;
+    try std.testing.expectEqualSlices(
+        u8,
+        first,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        middle,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        late,
+        (try filtered.read(&buffer, 0)).?,
+    );
+    try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
+    try std.testing.expect(filtered.ended());
 }

@@ -175,6 +175,21 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - `ipfrag.split` 与重组现均覆盖 IPv4/IPv6；重叠片冲突策略、IPv6 原子分片
   规范化处理与完整 TCP 流重组仍是后续工作。
 
+## 流式 TCP 重排器（2026-12-10）
+
+- 新增 `TcpReorderer`：按 TCP 五元组维护期望序号；首包交付并建立基准；
+  `push` 返回 `passthrough` / `deliver` / `pending` / `dropped`，乱序但落在
+  100000 窗口内的包复制缓存，窗口外旧包和重复包丢弃。
+- `popPending` 按当前期望序号连续弹出缓存；`hasPending` 供上游读过滤器在
+  `ended()` 中判断是否仍有可交付包。SYN/FIN 在载荷长度外额外占 1 个序号，
+  序号加法和窗口判断均按 `u32` 回绕；30 秒未按序交付的流在后续 `push`
+  时清理，`deinit` 释放所有剩余缓存。
+- TCP 解析同时覆盖 IPv4、IPv6 固定头及 IPv6 扩展链；含 Fragment 头或非 TCP
+  的输入不参与重排。`reorderTcpPackets` 与新流式重排共用该解析。
+- [x] `sniff_tcp_reorder_filter`：乱序缓存、连续弹出与重复包丢弃
+- [x] `sniff_tcp_reorder_syn_and_wrap`：SYN 占号与 `0xffffffff -> 0` 回绕
+- [x] `sniff_ip_reasm_tcp_reorder_stack`：IP 重组输出可继续送入 TCP 重排
+
 ## IPv4 分片首期
 
 - 新增 `pkt/ipfrag.zig`：按载荷上限或含头总长上限拆分 IPv4 报文；

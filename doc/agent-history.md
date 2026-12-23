@@ -815,6 +815,17 @@
      `IP_HDRINCL` 后端；`sniff_real_privileged_probe` 与
      `spoof_real_privileged_probe` 优先选择 Ethernet、否则回环，并在特权
      Actions 中真实打开/关闭 AF_PACKET/BPF/raw 后端（不发送帧、不访问公网）。
+212. **`net-sniff` 可叠加读过滤管线**：新增 `ReadFilters(Source)` 与
+     `ReadFilterOptions`，按 `netwib_io_init_sniff_ip` 顺序先接
+     `IpReassembler`、再接 `TcpReorderer`，可包装 `Sniff` / `FakeSniff` 并
+     保持 `dlt()`、`read(buffer, timeout_ms)`、`ended()` 形状；一次超时预算
+     覆盖多轮底层读取，缓存与重组包均按调用方缓冲检查后释放。`pkt/reasm.zig`
+     新增流式 `TcpReorderer`：首个包定基准、5 元组维护期望序号、100000
+     窗口内乱序缓存、连续弹出、重复/旧包丢弃、SYN/FIN 额外占 1、32 位回绕、
+     30 秒流清理，并统一 IPv4/IPv6 扩展链 TCP 解析。四组 sniff 过滤测试
+     覆盖 IP 重组、TCP 100/103/102/101 重排与重复丢弃、SYN/回绕及两段叠加；
+     `net-sniff` 与 `pkt` 仍为 partial，剩余过滤器扩展/降权与完整 TCP 字节流
+     重组。
 
 ## 当前闸与状态
 

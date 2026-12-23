@@ -490,6 +490,14 @@ const TcpFlowInfo = struct {
     sequence: u32,
 };
 
+const TcpStreamInfo = struct {
+    key: TcpFlowKey,
+    sequence: u32,
+    next_sequence: u32,
+};
+
+const tcp_sync_window: u32 = 100_000;
+
 const FlowGroup = struct {
     key: TcpFlowKey,
     slots: std.ArrayList(usize) = .empty,
@@ -498,6 +506,159 @@ const FlowGroup = struct {
 const SeqSlot = struct {
     sequence: u32,
     slot: usize,
+};
+
+/// 单包送入流式 TCP 重排器后的处理结果。
+pub const TcpReorderResult = enum {
+    /// 非 TCP 或无法解析，调用方原样交付。
+    passthrough,
+    /// 当前包按序，调用方交付当前包。
+    deliver,
+    /// 乱序包已缓存，调用方继续读取下一包。
+    pending,
+    /// 旧包、重复包或窗口外，调用方丢弃并继续读取。
+    dropped,
+};
+
+const BufferedTcpSegment = struct {
+    sequence: u32,
+    next_sequence: u32,
+    packet: []u8,
+};
+
+const TcpReorderFlow = struct {
+    key: TcpFlowKey,
+    expected_sequence: u32,
+    last_seen_ms: u64,
+    segments: std.ArrayList(BufferedTcpSegment) = .empty,
+};
+
+/// 流式 TCP 序号重排器；供 `net/sniff` 读过滤管线逐包驱动。
+///
+/// 语义对照 `pieces/iosniff_tcpreord.c`：首包直接交付并建立期望序号；
+/// 乱序但落在 100000 窗口内的包缓存；按序包交付后，`popPending` 依次取出
+/// 已连续的缓存包；窗口外旧包/重复包丢弃。流 30 秒未按序交付时清理。
+pub const TcpReorderer = struct {
+    allocator: std.mem.Allocator,
+    flows: std.ArrayList(TcpReorderFlow) = .empty,
+    active_flow: ?usize = null,
+    idle_window_ms: u64 = 30_000,
+
+    /// 构造重排器。
+    pub fn init(allocator: std.mem.Allocator) TcpReorderer {
+        return .{ .allocator = allocator };
+    }
+
+    /// 释放所有缓存的乱序包。
+    pub fn deinit(self: *TcpReorderer) void {
+        for (self.flows.items) |*flow| self.freeFlow(flow);
+        self.flows.deinit(self.allocator);
+        self.flows = .empty;
+        self.active_flow = null;
+    }
+
+    /// 送入一包；`now_ms` 为调用方单调/墙钟毫秒时间，用于流过期清理。
+    pub fn push(
+        self: *TcpReorderer,
+        dlt: ?Dlt,
+        packet: []const u8,
+        now_ms: u64,
+    ) err.Error!TcpReorderResult {
+        const info = tcpStreamInfo(dlt, packet) orelse return .passthrough;
+        self.pruneExpired(now_ms);
+
+        for (self.flows.items, 0..) |*flow, index| {
+            if (!flow.key.eql(info.key)) continue;
+            if (info.sequence == flow.expected_sequence) {
+                flow.last_seen_ms = now_ms;
+                flow.expected_sequence = info.next_sequence;
+                self.active_flow = if (flow.segments.items.len == 0)
+                    null
+                else
+                    index;
+                return .deliver;
+            }
+            if (!inSyncWindow(info.sequence, flow.expected_sequence)) {
+                return .dropped;
+            }
+            const copied = self.allocator.dupe(
+                u8,
+                packet,
+            ) catch return err.Error.OutOfMemory;
+            flow.segments.append(self.allocator, .{
+                .sequence = info.sequence,
+                .next_sequence = info.next_sequence,
+                .packet = copied,
+            }) catch {
+                self.allocator.free(copied);
+                return err.Error.OutOfMemory;
+            };
+            return .pending;
+        }
+
+        self.flows.append(self.allocator, .{
+            .key = info.key,
+            .expected_sequence = info.next_sequence,
+            .last_seen_ms = now_ms,
+        }) catch return err.Error.OutOfMemory;
+        return .deliver;
+    }
+
+    /// 取出一包已连续的缓存包；返回切片由调用方释放。
+    pub fn popPending(self: *TcpReorderer) err.Error!?[]u8 {
+        const active_index = self.active_flow orelse return null;
+        const flow = &self.flows.items[active_index];
+        var index: usize = 0;
+        while (index < flow.segments.items.len) {
+            const segment = flow.segments.items[index];
+            if (segment.sequence == flow.expected_sequence) {
+                _ = flow.segments.orderedRemove(index);
+                flow.expected_sequence = segment.next_sequence;
+                if (flow.segments.items.len == 0) self.active_flow = null;
+                return segment.packet;
+            }
+            if (!inSyncWindow(segment.sequence, flow.expected_sequence)) {
+                self.allocator.free(segment.packet);
+                _ = flow.segments.orderedRemove(index);
+                continue;
+            }
+            index += 1;
+        }
+        self.active_flow = null;
+        return null;
+    }
+
+    /// 是否有已可按序交付的缓存包。
+    pub fn hasPending(self: *const TcpReorderer) bool {
+        return self.active_flow != null;
+    }
+
+    fn pruneExpired(self: *TcpReorderer, now_ms: u64) void {
+        var index: usize = 0;
+        while (index < self.flows.items.len) {
+            const flow = &self.flows.items[index];
+            const expired = self.active_flow != index and
+                now_ms > flow.last_seen_ms and
+                now_ms - flow.last_seen_ms > self.idle_window_ms;
+            if (!expired) {
+                index += 1;
+                continue;
+            }
+            self.freeFlow(flow);
+            _ = self.flows.orderedRemove(index);
+            if (self.active_flow) |*active| {
+                if (active.* > index) active.* -= 1;
+            }
+        }
+    }
+
+    fn freeFlow(self: *TcpReorderer, flow: *TcpReorderFlow) void {
+        for (flow.segments.items) |segment| {
+            self.allocator.free(segment.packet);
+        }
+        flow.segments.deinit(self.allocator);
+        flow.segments = .empty;
+    }
 };
 
 /// 按同一 TCP 五元组的序号重排记录槽位；非 TCP 和无法解析的包保持原位。
@@ -572,9 +733,15 @@ fn seqSlotLessThan(_: void, left: SeqSlot, right: SeqSlot) bool {
 }
 
 fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
+    const info = tcpStreamInfo(dlt, packet) orelse return null;
+    return .{ .key = info.key, .sequence = info.sequence };
+}
+
+fn tcpStreamInfo(dlt: ?Dlt, packet: []const u8) ?TcpStreamInfo {
+    const dlt_type = dlt orelse return null;
     var ip_bytes: []const u8 = packet;
     var version: u8 = 0;
-    if (dlt == .ether) {
+    if (dlt_type == .ether) {
         const decoded_eth = ethernet.EthernetFrame.decode(packet) catch return null;
         const ether_type = decoded_eth.frame.resolvedEtherType();
         if (ether_type.eql(.ipv4)) {
@@ -585,7 +752,7 @@ fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
             return null;
         }
         ip_bytes = decoded_eth.payload;
-    } else if (dlt == .raw) {
+    } else if (dlt_type == .raw) {
         if (packet.len == 0) return null;
         version = packet[0] >> 4;
     } else return null;
@@ -595,7 +762,10 @@ fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
             const decoded_ip = ipv4.Ipv4Packet.decode(ip_bytes) catch return null;
             if (decoded_ip.packet.fragment_offset != 0 or decoded_ip.packet.more_fragments) return null;
             if (decoded_ip.packet.resolvedProtocol().asU8() != 6) return null;
-            const header = tcp.TcpHeader.decode(decoded_ip.payload) catch return null;
+            const tcp_bytes = decoded_ip.payload;
+            const header = tcp.TcpHeader.decode(tcp_bytes) catch return null;
+            const header_len = @as(usize, header.data_offset orelse 5) * 4;
+            if (header_len > tcp_bytes.len) return null;
             var key = TcpFlowKey{
                 .family = 4,
                 .source = @splat(0),
@@ -605,12 +775,26 @@ fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
             };
             @memcpy(key.source[0..4], &decoded_ip.packet.source.octets);
             @memcpy(key.destination[0..4], &decoded_ip.packet.destination.octets);
-            return .{ .key = key, .sequence = header.sequence_number };
+            return .{
+                .key = key,
+                .sequence = header.sequence_number,
+                .next_sequence = nextTcpSequence(
+                    &header,
+                    tcp_bytes.len - header_len,
+                ),
+            };
         },
         6 => {
             const decoded_ip = ipv6.Ipv6Packet.decode(ip_bytes) catch return null;
-            if (decoded_ip.packet.next_header != 6) return null;
-            const header = tcp.TcpHeader.decode(decoded_ip.payload) catch return null;
+            const scan = ipv6.locateUpperLayer(
+                decoded_ip.packet.next_header,
+                decoded_ip.packet.payload,
+            ) catch return null;
+            if (scan.has_fragment_header or scan.next_protocol != 6) return null;
+            const tcp_bytes = decoded_ip.packet.payload[scan.payload_offset..];
+            const header = tcp.TcpHeader.decode(tcp_bytes) catch return null;
+            const header_len = @as(usize, header.data_offset orelse 5) * 4;
+            if (header_len > tcp_bytes.len) return null;
             return .{
                 .key = .{
                     .family = 6,
@@ -620,10 +804,25 @@ fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
                     .destination_port = header.destination_port,
                 },
                 .sequence = header.sequence_number,
+                .next_sequence = nextTcpSequence(
+                    &header,
+                    tcp_bytes.len - header_len,
+                ),
             };
         },
         else => return null,
     }
+}
+
+fn nextTcpSequence(header: *const tcp.TcpHeader, payload_len: usize) u32 {
+    var next = header.sequence_number +%
+        @as(u32, @intCast(payload_len));
+    if (header.syn or header.fin) next +%= 1;
+    return next;
+}
+
+fn inSyncWindow(sequence: u32, expected: u32) bool {
+    return sequence -% expected <= tcp_sync_window;
 }
 
 test "ipfrag_reassemble_two_frags" {
