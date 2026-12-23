@@ -8,7 +8,7 @@
 //! - 暂停：`-p` 时 `p/P` 切换屏幕、`q/Q` 退出、其它键提示。
 //!
 //! 显式拒绝（返回 NotImplemented，不静默忽略）：`--rawip`、`--ipreas`、
-//! `--tcpreord`、`--losepriv`、非空过滤串（真 BPF 待续）。
+//! `--tcpreord`、非空过滤串（真 BPF 待续）。
 //! v1 键盘按行读取（需回车且终端回显）；终端 raw 模式待续。
 
 const std = @import("std");
@@ -176,7 +176,6 @@ pub fn runSniffWith(
             if (options.rawip) return notImplemented(failure, "rawip");
             if (options.ipreas) return notImplemented(failure, "ipreas");
             if (options.tcpreord) return notImplemented(failure, "tcpreord");
-            if (options.lose_priv) return notImplemented(failure, "losepriv");
 
             var channel = channel_factory.open(options.device, options.filter) catch |e| switch (e) {
                 error.NotImplemented => {
@@ -207,6 +206,12 @@ pub fn runSniffWith(
                 },
             };
             defer channel.close();
+            if (options.lose_priv) {
+                channel_factory.dropPrivileges() catch {
+                    if (failure) |f| f.* = .{ .operation_failed = "drop privileges" };
+                    return SniffToolError.Channel;
+                };
+            }
             try runLoop(ctx, options, &channel, keys, failure);
             // 屏幕输出已流式写出；返回空串避免外层再补换行。
             return ctx.allocator.dupe(u8, "");
@@ -600,6 +605,32 @@ test "t007_deferred_flags_rejected" {
     );
     const rawip_message = try failure.renderAlloc(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, rawip_message, "rawip") != null);
+}
+
+test "t007_losepriv_invokes_dropper" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var factory = FakeChannelFactory{ .frames = &.{} };
+    var keys = FakeKeySource{ .events = &.{} };
+    _ = try runSniffWith(&t.ctx, &.{"-Q"}, &factory, &keys, null);
+    try std.testing.expectEqual(@as(u32, 1), factory.privilege_drop_calls);
+}
+
+test "t007_losepriv_failure" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var factory = FakeChannelFactory{
+        .frames = &.{},
+        .privilege_drop_fails = true,
+    };
+    var keys = FakeKeySource{ .events = &.{} };
+    var failure: cli_mod.Fail = .none;
+    try std.testing.expectError(
+        SniffToolError.Channel,
+        runSniffWith(&t.ctx, &.{"-Q"}, &factory, &keys, &failure),
+    );
+    const message = try failure.renderAlloc(t.ctx.allocator);
+    try std.testing.expect(std.mem.indexOf(u8, message, "drop privileges failed") != null);
 }
 
 // 非法编码报参数错误

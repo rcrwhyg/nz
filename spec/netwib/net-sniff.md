@@ -4,7 +4,7 @@
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
 - 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
   IPv4/IPv6 地址与固定头端口/服务名过滤 + rawip 链路剥离 + 可叠加 IP 重组/
-  TCP 重排读过滤器；IPv6 扩展头链、表达式与降权待续）
+  TCP 重排读过滤器 + Linux 打开后降权；IPv6 扩展头链与表达式待续）
 
 ## 能力
 
@@ -78,7 +78,6 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 ### 待续
 
 - 过滤器扩展（IPv6 扩展头链端口追踪、`len`/`byte` 表达式）
-- `--losepriv` 降权
 
 ## 非目标
 
@@ -116,6 +115,8 @@ DLT，`require-privileged-tests` 禁止把权限失败降级为 skip。真实抓
 - [x] `sniff_tcp_reorder_filter`：TCP 100/103/102/101 重排为 100/101/102/103，重复 100 丢弃
 - [x] `sniff_tcp_reorder_syn_and_wrap`：SYN 占序号、`0xffffffff -> 0` 回绕和缓存弹出
 - [x] `sniff_ip_reasm_tcp_reorder_stack`：IP 重组后接 TCP 重排，顺序固定为先进重组、再重排
+- [x] `sniff_drop_privileges_sequence`：从 `/etc/passwd` 解析 `nobody`，按
+  `setgid → setgroups(0) → setuid` 顺序执行；任一步失败立即停止并报错
 - [x] `sniff_real_privileged_probe`：优先选 Ethernet、其次回环，打开真实
   AF_PACKET/BPF 通道验证 DLT 并关闭；CI 开启 `require-privileged-tests`
   后权限不足直接失败，不再跳过
@@ -152,6 +153,10 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
   串接库层过滤器；`TcpReorderer` 独立实现首个包定基准、窗口内缓存、按序
   弹出、重复/旧包丢弃、SYN/FIN +1 与 32 位回绕。四组 sniff 读过滤测试
   使用 `FakeSniff` 回放，验证缓冲所有权与输出顺序。
+- 新增 `dropPrivilegesToNobody`：Linux 读取 `/etc/passwd` 的 `nobody`
+  uid/gid，经注入操作抽象完成 `setgid`、清空附加组、`setuid`；真实路径只用
+  `std.os.linux` 裸 syscall，非 Linux 与上游同为无操作。测试注入假操作验证
+  调用顺序与逐步失败，不真实修改测试进程凭据。
 - `sniff_real_privileged_probe` 通过系统设备表优先选 Ethernet、否则回环；
   默认本地无权限时跳过；GitHub Actions 特权步骤使用
   `-Drequire-privileged-tests=true` 在 Linux/macOS 上以 sudo 真开 AF_PACKET /

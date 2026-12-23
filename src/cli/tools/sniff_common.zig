@@ -13,6 +13,10 @@ pub const FakeChannelFactory = struct {
     frames: []const []const u8,
     /// 通道 DLT（缺省以太网）。
     dlt_type: nz_net.net.sniff.Dlt = .ether,
+    /// 注入的降权调用次数。
+    privilege_drop_calls: u32 = 0,
+    /// 为 true 时模拟降权失败。
+    privilege_drop_fails: bool = false,
 
     /// 忽略设备/过滤参数，返回按序交出帧的假通道。
     pub fn open(
@@ -23,6 +27,12 @@ pub const FakeChannelFactory = struct {
         _ = device;
         _ = filter;
         return nz_net.net.sniff.FakeSniff.withDlt(self.frames, self.dlt_type);
+    }
+
+    /// 记录降权调用，不修改测试进程凭据。
+    pub fn dropPrivileges(self: *FakeChannelFactory) nz_net.err.Error!void {
+        self.privilege_drop_calls += 1;
+        if (self.privilege_drop_fails) return nz_net.err.Error.System;
     }
 };
 
@@ -38,6 +48,14 @@ pub const SystemChannelFactory = struct {
     ) nz_net.err.Error!nz_net.net.sniff.Sniff {
         const name = device orelse try defaultDevice(self.ctx);
         return nz_net.net.sniff.Sniff.open(self.ctx.io, self.ctx.allocator, name, filter);
+    }
+
+    /// 打开通道后降到 Linux `nobody`。
+    pub fn dropPrivileges(self: *SystemChannelFactory) nz_net.err.Error!void {
+        return nz_net.net.sniff.dropPrivilegesToNobody(
+            self.ctx.io,
+            self.ctx.allocator,
+        );
     }
 };
 

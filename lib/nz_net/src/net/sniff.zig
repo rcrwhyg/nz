@@ -74,6 +74,92 @@ fn compileFilter(
     };
 }
 
+const PrivilegeTarget = struct {
+    uid: u32,
+    gid: u32,
+};
+
+const PrivilegeDropOps = struct {
+    context: *anyopaque,
+    set_gid: *const fn (*anyopaque, u32) bool,
+    clear_groups: *const fn (*anyopaque) bool,
+    set_uid: *const fn (*anyopaque, u32) bool,
+};
+
+/// Linux 打开 sniff/spoof 通道后降到 `nobody`。
+///
+/// 顺序对照 `netwox_losepriv`：`setgid`、清空附加组、`setuid`。任一系统调用
+/// 失败即返回 `System`；非 Linux 与上游一致为无操作。
+pub fn dropPrivilegesToNobody(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+) err.Error!void {
+    if (comptime builtin.target.os.tag != .linux) {
+        return;
+    }
+    const passwd = std.Io.Dir.cwd().readFileAlloc(
+        io,
+        "/etc/passwd",
+        allocator,
+        .limited(1 << 20),
+    ) catch |read_error| switch (read_error) {
+        error.OutOfMemory => return err.Error.OutOfMemory,
+        else => return err.Error.System,
+    };
+    defer allocator.free(passwd);
+    const target = parseNobodyIdentity(passwd) orelse return err.Error.NotAvailable;
+    var context: u8 = 0;
+    try applyPrivilegeDrop(target, .{
+        .context = &context,
+        .set_gid = linuxDropSetgid,
+        .clear_groups = linuxDropClearGroups,
+        .set_uid = linuxDropSetuid,
+    });
+}
+
+fn parseNobodyIdentity(passwd: []const u8) ?PrivilegeTarget {
+    var lines = std.mem.splitScalar(u8, passwd, '\n');
+    while (lines.next()) |raw_line| {
+        const line = std.mem.trim(u8, raw_line, " \t\r");
+        if (line.len == 0 or line[0] == '#') continue;
+        var fields = std.mem.splitScalar(u8, line, ':');
+        const name = fields.next() orelse continue;
+        if (!std.mem.eql(u8, name, "nobody")) continue;
+        _ = fields.next() orelse return null;
+        const uid_text = fields.next() orelse return null;
+        const gid_text = fields.next() orelse return null;
+        const uid = std.fmt.parseInt(u32, uid_text, 10) catch return null;
+        const gid = std.fmt.parseInt(u32, gid_text, 10) catch return null;
+        return .{ .uid = uid, .gid = gid };
+    }
+    return null;
+}
+
+fn applyPrivilegeDrop(
+    target: PrivilegeTarget,
+    ops: PrivilegeDropOps,
+) err.Error!void {
+    if (!ops.set_gid(ops.context, target.gid)) return err.Error.System;
+    if (!ops.clear_groups(ops.context)) return err.Error.System;
+    if (!ops.set_uid(ops.context, target.uid)) return err.Error.System;
+}
+
+fn linuxDropSetgid(_: *anyopaque, gid: u32) bool {
+    const result = std.os.linux.setgid(gid);
+    return std.os.linux.errno(result) == .SUCCESS;
+}
+
+fn linuxDropClearGroups(_: *anyopaque) bool {
+    const empty: [0]std.os.linux.gid_t = .{};
+    const result = std.os.linux.setgroups(0, &empty);
+    return std.os.linux.errno(result) == .SUCCESS;
+}
+
+fn linuxDropSetuid(_: *anyopaque, uid: u32) bool {
+    const result = std.os.linux.setuid(uid);
+    return std.os.linux.errno(result) == .SUCCESS;
+}
+
 /// 真嗅探通道（Linux AF_PACKET / macOS BPF）。
 pub const Sniff = struct {
     fd: i32,
@@ -948,4 +1034,75 @@ test "sniff_ip_reasm_tcp_reorder_stack" {
     );
     try std.testing.expectEqual(@as(?[]u8, null), try filtered.read(&buffer, 0));
     try std.testing.expect(filtered.ended());
+}
+
+const DropStep = enum { set_gid, clear_groups, set_uid };
+
+const FakePrivilegeDrop = struct {
+    calls: [3]DropStep = undefined,
+    len: usize = 0,
+    gid: u32 = 0,
+    uid: u32 = 0,
+    fail_call: ?usize = null,
+
+    fn record(self: *FakePrivilegeDrop, step: DropStep) bool {
+        self.calls[self.len] = step;
+        const failed = self.fail_call != null and self.fail_call.? == self.len;
+        self.len += 1;
+        return !failed;
+    }
+
+    fn setGid(context: *anyopaque, gid: u32) bool {
+        const self: *FakePrivilegeDrop = @ptrCast(@alignCast(context));
+        self.gid = gid;
+        return self.record(.set_gid);
+    }
+
+    fn clearGroups(context: *anyopaque) bool {
+        const self: *FakePrivilegeDrop = @ptrCast(@alignCast(context));
+        return self.record(.clear_groups);
+    }
+
+    fn setUid(context: *anyopaque, uid: u32) bool {
+        const self: *FakePrivilegeDrop = @ptrCast(@alignCast(context));
+        self.uid = uid;
+        return self.record(.set_uid);
+    }
+
+    fn ops(self: *FakePrivilegeDrop) PrivilegeDropOps {
+        return .{
+            .context = self,
+            .set_gid = FakePrivilegeDrop.setGid,
+            .clear_groups = FakePrivilegeDrop.clearGroups,
+            .set_uid = FakePrivilegeDrop.setUid,
+        };
+    }
+};
+
+test "sniff_drop_privileges_sequence" {
+    const passwd =
+        "root:x:0:0:root:/root:/bin/sh\n" ++
+        "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n";
+    const target = parseNobodyIdentity(passwd).?;
+    try std.testing.expectEqual(@as(u32, 65534), target.uid);
+    try std.testing.expectEqual(@as(u32, 65534), target.gid);
+    try std.testing.expect(parseNobodyIdentity("root:x:0:0:root:/root:/bin/sh\n") == null);
+
+    var fake = FakePrivilegeDrop{};
+    try applyPrivilegeDrop(target, fake.ops());
+    try std.testing.expectEqual(@as(usize, 3), fake.len);
+    try std.testing.expectEqual(DropStep.set_gid, fake.calls[0]);
+    try std.testing.expectEqual(DropStep.clear_groups, fake.calls[1]);
+    try std.testing.expectEqual(DropStep.set_uid, fake.calls[2]);
+    try std.testing.expectEqual(@as(u32, 65534), fake.gid);
+    try std.testing.expectEqual(@as(u32, 65534), fake.uid);
+
+    for (0..3) |fail_index| {
+        var failing = FakePrivilegeDrop{ .fail_call = fail_index };
+        try std.testing.expectError(
+            err.Error.System,
+            applyPrivilegeDrop(target, failing.ops()),
+        );
+        try std.testing.expectEqual(fail_index + 1, failing.len);
+    }
 }

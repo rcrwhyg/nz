@@ -736,7 +736,7 @@
       "spec": {
         "path": "spec/netwox/sniff/007.md",
         "status": "implemented",
-        "checked": 10,
+        "checked": 12,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -29902,7 +29902,7 @@
       "module": "net-sniff",
       "path": "spec/netwib/net-sniff.md",
       "status": "partial",
-      "checked": 16,
+      "checked": 17,
       "unchecked": 0,
       "unchecked_items": []
     },

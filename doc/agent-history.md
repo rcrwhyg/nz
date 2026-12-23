@@ -847,6 +847,14 @@
      协议冲突或同名多端口显式失败。新增 `bpf_filter_service_names` 覆盖双栈、
      别名、自定义服务文本、冲突与未知服务；剩余 IPv6 扩展头链、`len`/`byte`
      表达式与降权。
+216. **`net-sniff`/工具 7 降权**：新增 `dropPrivilegesToNobody`，Linux 从
+     `/etc/passwd` 解析 `nobody` 的 uid/gid，经可注入操作按
+     `setgid → setgroups(0) → setuid` 顺序执行裸 syscall，任一步失败即返回
+     `System`；非 Linux 与上游一致为无操作。工具 7 `-Q` 在通道打开后触发
+     通道工厂降权，失败关闭通道并输出 `drop privileges failed`；假工厂只
+     记录调用或注入失败。新增 `sniff_drop_privileges_sequence`、
+     `t007_losepriv_invokes_dropper` 与 `t007_losepriv_failure`，不真实修改
+     测试进程凭据。`net-sniff` 仍余 IPv6 扩展头链与 `len`/`byte` 表达式。
 
 ## 当前闸与状态
 
