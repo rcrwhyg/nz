@@ -764,6 +764,11 @@
     rootdispersion 定点秒与纳秒/皮秒、refid 的 hex/ASCII/IPv4、四个时间戳
     及 `extsauth` 十六进制摘要；扩展/认证保持上游不透明语义。
     `pkt-ntp` 从 partial 转为 implemented，partial 库 spec 由 10 降为 9。
+203. **`pkt` IPv6 分片落地**：`ipfrag.split` 支持 IPv6，按 8 字节粒度切片，
+    保留 Hop-by-Hop/Destination/Routing 不可分片前缀，在 Routing 后插入
+    8 字节 Fragment 头，并让全部分片使用同一确定性 identification；
+    已含 Fragment 头的输入显式拒绝。补充普通报文、扩展链与既有分片拒绝
+    三组验收；`pkt` 的剩余缺口收缩为 IPv6 重组、扩展头展示与 ND options 等。
 
 ## 当前闸与状态
 

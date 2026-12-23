@@ -281,7 +281,7 @@
 | `net-sniff` | partial | 9 | 0 | `spec/netwib/net-sniff.md` |
 | `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
 | `net-spoof` | partial | 7 | 0 | `spec/netwib/net-spoof.md` |
-| `pkt` | partial | 39 | 0 | `spec/netwib/pkt.md` |
+| `pkt` | partial | 42 | 0 | `spec/netwib/pkt.md` |
 | `proto-smb` | partial | 15 | 1 | `spec/netwib/proto-smb.md` |
 | `proto-snmp` | partial | 8 | 1 | `spec/netwib/proto-snmp.md` |
 | `proto-telnet` | partial | 3 | 0 | `spec/netwib/proto-telnet.md` |

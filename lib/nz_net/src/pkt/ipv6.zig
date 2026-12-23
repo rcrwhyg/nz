@@ -179,7 +179,8 @@ fn isExtensionHeader(protocol: u8) bool {
         protocol == 51 or protocol == 60;
 }
 
-fn extensionHeaderLength(protocol: u8, bytes: []const u8) err.Error!usize {
+/// 校验扩展头并返回其字节长度。
+pub fn extensionHeaderLength(protocol: u8, bytes: []const u8) err.Error!usize {
     if (bytes.len < 2) return err.Error.InvalidParameter;
     switch (protocol) {
         44 => {

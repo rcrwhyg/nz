@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型 + IPv6 固定头与扩展链扫描 + conv ether↔raw + checksum 重算 + IPv4 分片与重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6 邻居发现选项细分、conv 其它 DLT、IPv6 分片与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型 + IPv6 固定头/扩展链扫描/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与 IPv4 重组/TCP 序号重排首期已实现；IPv6 扩展头展示、ICMPv6 邻居发现选项细分、conv 其它 DLT、IPv6 重组与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -22,7 +22,7 @@
 
 - **layer / packet**：按 DLT 从链路或 IP 起解。组包时自动填：以太网 type、IP protocol、IPv4 ihl/totlen/checksum、IPv6 payload length、UDP len/checksum、TCP doff/checksum、ICMP checksum。
 - **conv**：DLT 之间转换（工具 16）。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
-- **ipfrag**：IPv4 **分片**已实现（对照 `ipfrag.h`），IPv6 分片待续。片载荷大小向上取整到 8 字节；首片可因 options/ext 更大；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；重组允许丢包。
+- **ipfrag**：IPv4/IPv6 **分片**均已实现（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；IPv4 首片可因 options 更大，IPv6 在 Hop-by-Hop / Destination / Routing 不可分片链后插入 Fragment 头；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；当前重组覆盖 IPv4，允许丢包。
 
 校验和策略见 `nz-packet-codec`：未指定高级字段则算；指定则字面写入（不必先组包再改字节）。`ip4-id`、TCP seq 未指定则随机（随机可注入 RNG 以便测）。
 
@@ -108,6 +108,9 @@ ICMPv6（工具 143/147 用）已覆盖：
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
 - [x] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
 - [x] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
+- [x] `ipfrag_ipv6_split_rounds_to_8`：IPv6 Fragment 头、8 字节粒度、offset/MF 与同一 identification
+- [x] `ipfrag_ipv6_unfragmentable_extensions_and_fragment_id`：Routing 后插入 Fragment 头，扩展链前缀保留且分片数据正确
+- [x] `ipfrag_ipv6_rejects_existing_fragment`：已含 Fragment 头的输入显式拒绝
 
 ## conv 首期（2026-12-16）
 
@@ -131,7 +134,8 @@ ICMPv6（工具 143/147 用）已覆盖：
   首片头部重建 IP 头并重算校验和，缺片或未覆盖完整区间时丢弃。
 - `reorderTcpPackets` 按同五元组 TCP 序号重排原有记录槽位，不创建字节流；
   序号按数值升序，暂不处理回绕窗口。
-- 首期只覆盖 IPv4 分片；IPv6 分片、重叠片冲突策略、完整 TCP 流重组仍是后续工作。
+- `ipfrag.split` 现同时覆盖 IPv4/IPv6 分片；IPv6 重组、重叠片冲突策略、
+  完整 TCP 流重组仍是后续工作。
 
 ## IPv4 分片首期
 
@@ -140,18 +144,22 @@ ICMPv6（工具 143/147 用）已覆盖：
 - 首片保留完整 IPv4 options；后续片只复制 RFC 791 可复制选项，并在长度
   未对齐时补一个 END。各片重建头长度、总长与 IP 校验和。
 - 总长上限无法容纳 IP 头或分片粒度为 0 时返回 `InvalidParameter`；
-  IPv6 输入返回 `NotImplemented`，待续。
+  IPv6 保留不可分片扩展前缀，在 Routing 后插入 8 字节 Fragment 头并
+  为全部分片复用同一确定性 identification；已含 Fragment 头时拒绝。
 - `ipfrag_split_rounds_to_8`、`ipfrag_total_size_limit_and_no_fragment_passthrough`、
   `ipfrag_copies_only_fragmentable_options` 与
-  `ipfrag_rejects_impossible_limit_and_ipv6` 覆盖上述契约。
+  `ipfrag_rejects_impossible_limit_and_ipv6` 覆盖首期契约；
+  `ipfrag_ipv6_split_rounds_to_8`、
+  `ipfrag_ipv6_unfragmentable_extensions_and_fragment_id` 与
+  `ipfrag_ipv6_rejects_existing_fragment` 覆盖 IPv6 分片。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位与协议改写，
-尚未提供逐扩展结构化展示或完整选项解析；ICMPv6 已覆盖 netwib 的 11
-种报文，但邻居发现 options 仍按原始字节保留，未做 option 级细分校验；
-IPv6 分片未实现；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
-稀有 DLT、全部 ICMP 码点后续列出。
+库代码目标 ≥ 95%。缺口与理由：IPv6 扩展头仅实现扫描、定位、协议改写与
+分片插入，尚未提供逐扩展结构化展示或完整选项解析；ICMPv6 已覆盖 netwib
+的 11 种报文，但邻居发现 options 仍按原始字节保留，未做 option 级细分
+校验；IPv6 重组未实现；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype
+显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
 
 ## 依赖
 
