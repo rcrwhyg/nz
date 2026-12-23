@@ -826,6 +826,12 @@
      覆盖 IP 重组、TCP 100/103/102/101 重排与重复丢弃、SYN/回绕及两段叠加；
      `net-sniff` 与 `pkt` 仍为 partial，剩余过滤器扩展/降权与完整 TCP 字节流
      重组。
+213. **BPF 过滤器 IPv6 地址谓词**：`bpf_filter.zig` 支持 IPv6 `host` 与
+     `net` CIDR（含 `::` 压缩、0–128 位非整字掩码、src/dst 方向），并对
+     IPv4 / IPv6 地址谓词补齐 EtherType 约束；`ip6 port`、IPv4/IPv6 协议
+     冲突等未支持组合显式返回 `Unsupported`，不再按 IPv4 偏移静默误判。
+     新增 `bpf_filter_ipv6_host_and_net` 覆盖正反例、源/目的方向与 `/33`
+     掩码；`net-sniff` 仍有 IPv6 端口/扩展头链、服务名、表达式与降权待续。
 
 ## 当前闸与状态
 

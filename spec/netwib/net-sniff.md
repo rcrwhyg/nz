@@ -3,7 +3,8 @@
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
 - 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
-  rawip 链路剥离 + 可叠加 IP 重组/TCP 重排读过滤器；过滤器扩展与降权待续）
+  IPv4/IPv6 地址过滤 + rawip 链路剥离 + 可叠加 IP 重组/TCP 重排读过滤器；
+  IPv6 端口、服务名、表达式与降权待续）
 
 ## 能力
 
@@ -14,7 +15,11 @@
 `lib/nz_net` 测试并传 `-Drequire-privileged-tests=true`；真实 AF_PACKET /
 BPF 探测权限不足会失败而不会跳过，仍不对公网。
 
-过滤语义对齐 libpcap BPF 的常用子集（`host`/`net`/`port`/`portrange`/`tcp`/`udp`/`icmp`/`arp`、`and/or/not`、括号）。**决策（2026-12-09，方案 A）**：自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF` 共用字节码），不链 libpcap；超出子集显式报错。假后端可用预过滤夹具代替。
+过滤语义对齐 libpcap BPF 的常用子集（IPv4/IPv6 `host`/`net`、
+IPv4 TCP/UDP `port`/`portrange`、`tcp`/`udp`/`icmp`/`icmp6`/`arp`/`rarp`、
+`ip`/`ip6`、`ether host`、`and/or/not`、括号）。**决策（2026-12-09，方案 A）**：
+自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF`
+共用字节码），不链 libpcap；IPv6 端口等超出子集显式报错。假后端可用预过滤夹具代替。
 
 `--rawip` 时通道 DLT 为 `raw`（从 IP 头起）；否则为该网卡 sniff DLT（工具 13）。
 
@@ -39,9 +44,10 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
   （`BIOCSBLEN/BIOCSETIF/BIOCIMMEDIATE/BIOCGDLT`，libc 触点已登记
   `doc/syscall-surface.md`），一读多帧由 `bpf.FrameIterator` 切分，DLT 按
   `BIOCGDLT` 映射 ether/raw/other。`filter` 经 `bpf_filter.compile` 编为经典
-  BPF（方案 A 子集：host/net/port/portrange/tcp/udp/icmp/icmp6/arp/rarp/ip/ip6/
-  ether host + and/or/not/括号），Linux `SO_ATTACH_FILTER`、macOS `BIOCSETF`
-  共用字节码；超出子集返回参数错误。
+  BPF（方案 A 子集：IPv4/IPv6 host/net、IPv4 port/portrange、tcp/udp/icmp/
+  icmp6/arp/rarp/ip/ip6、ether host + and/or/not/括号），IPv6 地址支持
+  128 位 host 与 0–128 位任意前缀 CIDR；Linux `SO_ATTACH_FILTER`、macOS
+  `BIOCSETF` 共用字节码；超出子集返回参数错误。
 - `dlt()` 返回通道 DLT（Linux 恒 ether；macOS 按 `BIOCGDLT` 映射
   ether/raw/other；`Dlt.asText` 供工具 13 展示）；`read(buffer, timeout_ms)`
   带 poll 超时，超时返回 null。
@@ -68,7 +74,7 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ### 待续
 
-- 过滤器扩展（IPv6 host/port、服务名、`len`/`byte` 表达式）
+- 过滤器扩展（IPv6 端口与扩展头链、服务名、`len`/`byte` 表达式）
 - `--losepriv` 降权
 
 ## 非目标
@@ -86,6 +92,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `sniff_filter_compiles_and_attaches_on_real_path`：非法过滤器在打开通道前报参数错误
 - [x] `sniff_filter_host_predicate`：`host 1.2.3.4` 的 BPF 语义（解释器求值）
 - [x] `bpf_filter_*`：端口/裸端口/host/net/ether host/portrange/否定/组合/拒绝子集外语法
+- [x] `bpf_filter_ipv6_host_and_net`：IPv6 128 位 host、src/dst、非整字 `/33` CIDR；
+  IPv6 port 与 IPv4/IPv6 协议混用显式返回子集外错误
 - [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
 - [x] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`；Ethernet IPv4/IPv6 帧剥链后交付 IP 包，非 IP 帧跳过
 
@@ -120,6 +128,10 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
 - `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
   拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放
   host 匹配、host 不匹配与 ARP 三帧，只交付目标 IPv4 帧。
+- BPF 编译器扩展 IPv6 `host`/`net`：解析完整或 `::` 压缩地址及 0–128 位
+  前缀，在 Ethernet 帧偏移 22/38 对源/目的地址做分字掩码比较；IPv4 地址
+  谓词同步补 EtherType 约束。IPv6 端口、IPv4/IPv6 协议组合冲突显式报
+  `Unsupported`，避免按 IPv4 偏移误判。
 - 新增 `ReadFilters(Source)` 与 `ReadFilterOptions`，按 IP 重组→TCP 重排顺序
   串接库层过滤器；`TcpReorderer` 独立实现首个包定基准、窗口内缓存、按序
   弹出、重复/旧包丢弃、SYN/FIN +1 与 32 位回绕。四组 sniff 读过滤测试

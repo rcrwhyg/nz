@@ -2,13 +2,14 @@
 //!
 //! 语法子集（大小写不敏感）：
 //! - 协议：`ip`、`ip6`、`arp`、`rarp`、`tcp`、`udp`、`icmp`、`icmp6`
-//! - 地址：`[src|dst] host A.B.C.D`、`[src|dst] net A.B.C.D/n`
+//! - 地址：`[src|dst] host A.B.C.D` / IPv6、`[src|dst] net A.B.C.D/n` /
+//!   IPv6 CIDR
 //! - 端口：`[src|dst] port N`、`[src|dst] portrange A-B`（IPv4 TCP/UDP）
 //! - 以太网：`ether [src|dst] host aa:bb:cc:dd:ee:ff`
 //! - 组合：`and`/`&&`、`or`/`||`、`not`/`!`、括号
 //!
 //! 编译为经典 BPF 指令（Linux `SO_ATTACH_FILTER` / macOS `BIOCSETF` 共用）。
-//! 超出子集（IPv6 host/port、服务名、len/byte 表达式等）返回 `Unsupported`，
+//! 超出子集（IPv6 port、服务名、len/byte 表达式等）返回 `Unsupported`，
 //! 显式报错而非静默降级。`matches` 为解释器，供测试与假通道预过滤使用。
 
 const std = @import("std");
@@ -78,6 +79,12 @@ const MacValue = struct {
     low: u16, // 后 2 字节
 };
 
+const Ipv6Match = struct {
+    address: ip.Ipv6Address,
+    prefix_len: u8,
+    dir: Dir,
+};
+
 const Pred = struct {
     ether_type: ?u16 = null,
     ip_proto: ?u8 = null,
@@ -85,6 +92,8 @@ const Pred = struct {
     icmp6: bool = false,
     host: ?struct { value: u32, dir: Dir } = null,
     net: ?struct { network: u32, mask: u32, dir: Dir } = null,
+    ipv6_host: ?Ipv6Match = null,
+    ipv6_net: ?Ipv6Match = null,
     mac: ?struct { value: MacValue, dir: Dir } = null,
     port: ?struct { value: u16, dir: Dir } = null,
     port_range: ?struct { low: u16, high: u16, dir: Dir } = null,
@@ -252,27 +261,27 @@ const Parser = struct {
             } else if (std.ascii.eqlIgnoreCase(current, "ether")) {
                 ether_mode = true;
             } else if (std.ascii.eqlIgnoreCase(current, "ip")) {
-                pred.ether_type = ethertype_ip4;
+                try setEtherType(&pred, ethertype_ip4);
             } else if (std.ascii.eqlIgnoreCase(current, "ip6")) {
-                pred.ether_type = ethertype_ip6;
+                try setEtherType(&pred, ethertype_ip6);
             } else if (std.ascii.eqlIgnoreCase(current, "arp")) {
-                pred.ether_type = ethertype_arp;
+                try setEtherType(&pred, ethertype_arp);
             } else if (std.ascii.eqlIgnoreCase(current, "rarp")) {
-                pred.ether_type = ethertype_rarp;
+                try setEtherType(&pred, ethertype_rarp);
             } else if (std.ascii.eqlIgnoreCase(current, "tcp")) {
-                pred.ether_type = pred.ether_type orelse ethertype_ip4;
-                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                try setIpv4Protocol(&pred, 6);
                 pred.ip_proto = 6;
             } else if (std.ascii.eqlIgnoreCase(current, "udp")) {
-                pred.ether_type = pred.ether_type orelse ethertype_ip4;
-                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                try setIpv4Protocol(&pred, 17);
                 pred.ip_proto = 17;
             } else if (std.ascii.eqlIgnoreCase(current, "icmp")) {
-                pred.ether_type = pred.ether_type orelse ethertype_ip4;
-                if (pred.ether_type != ethertype_ip4) return error.Unsupported;
+                try setIpv4Protocol(&pred, 1);
                 pred.ip_proto = 1;
             } else if (std.ascii.eqlIgnoreCase(current, "icmp6")) {
-                pred.ether_type = ethertype_ip6;
+                if (pred.ip_proto != null or pred.icmp6) {
+                    return error.Unsupported;
+                }
+                try setEtherType(&pred, ethertype_ip6);
                 pred.icmp6 = true;
             } else if (std.ascii.eqlIgnoreCase(current, "host")) {
                 const value = self.next() orelse return error.InvalidFilter;
@@ -282,9 +291,16 @@ const Parser = struct {
                         return error.InvalidFilter;
                     pred.mac = .{ .value = macValue(mac), .dir = direction };
                 } else if (std.mem.indexOfScalar(u8, value.text, ':') != null) {
-                    // IPv6 host 超出子集，显式拒绝。
-                    return error.Unsupported;
+                    try setEtherType(&pred, ethertype_ip6);
+                    const address = ip.Ipv6Address.parse(value.text) catch
+                        return error.InvalidFilter;
+                    pred.ipv6_host = .{
+                        .address = address,
+                        .prefix_len = 128,
+                        .dir = direction,
+                    };
                 } else {
+                    try setEtherType(&pred, ethertype_ip4);
                     const address = ip.Ipv4Address.parse(value.text) catch
                         return error.InvalidFilter;
                     pred.host = .{ .value = address.toU32(), .dir = direction };
@@ -292,9 +308,19 @@ const Parser = struct {
             } else if (std.ascii.eqlIgnoreCase(current, "net")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
-                if (std.mem.indexOfScalar(u8, value.text, ':') != null) return error.Unsupported;
-                const net = try parseNet(value.text);
-                pred.net = .{ .network = net.network, .mask = net.mask, .dir = direction };
+                if (std.mem.indexOfScalar(u8, value.text, ':') != null) {
+                    try setEtherType(&pred, ethertype_ip6);
+                    const net = try parseIpv6Net(value.text);
+                    pred.ipv6_net = .{
+                        .address = net.address,
+                        .prefix_len = net.prefix_len,
+                        .dir = direction,
+                    };
+                } else {
+                    try setEtherType(&pred, ethertype_ip4);
+                    const net = try parseNet(value.text);
+                    pred.net = .{ .network = net.network, .mask = net.mask, .dir = direction };
+                }
             } else if (std.ascii.eqlIgnoreCase(current, "port")) {
                 const value = self.next() orelse return error.InvalidFilter;
                 if (value.kind != .word) return error.InvalidFilter;
@@ -319,7 +345,13 @@ const Parser = struct {
             current = token.text;
             _ = self.next();
         }
+        if ((pred.port != null or pred.port_range != null) and
+            pred.ether_type == ethertype_ip6)
+        {
+            return error.Unsupported;
+        }
         if (pred.host == null and pred.net == null and pred.mac == null and
+            pred.ipv6_host == null and pred.ipv6_net == null and
             pred.port == null and pred.port_range == null and pred.ip_proto == null and
             !pred.icmp6 and pred.ether_type == null)
         {
@@ -328,6 +360,21 @@ const Parser = struct {
         return pred;
     }
 };
+
+fn setEtherType(pred: *Pred, value: u16) CompileError!void {
+    if (pred.ether_type) |existing| {
+        if (existing != value) return error.Unsupported;
+    }
+    pred.ether_type = value;
+}
+
+fn setIpv4Protocol(pred: *Pred, protocol: u8) CompileError!void {
+    if (pred.ip_proto) |existing| {
+        if (existing != protocol) return error.Unsupported;
+    }
+    if (pred.icmp6) return error.Unsupported;
+    try setEtherType(pred, ethertype_ip4);
+}
 
 fn isUnsupportedKeyword(word: []const u8) bool {
     const keywords = [_][]const u8{
@@ -359,6 +406,19 @@ fn parseNet(text: []const u8) CompileError!struct { network: u32, mask: u32 } {
         break :blk @as(u32, 0xFFFFFFFF) << shift;
     };
     return .{ .network = address.toU32() & mask, .mask = mask };
+}
+
+fn parseIpv6Net(text: []const u8) CompileError!struct {
+    address: ip.Ipv6Address,
+    prefix_len: u8,
+} {
+    const slash = std.mem.indexOfScalar(u8, text, '/') orelse return error.InvalidFilter;
+    const address_text = text[0..slash];
+    const prefix_text = text[slash + 1 ..];
+    const address = ip.Ipv6Address.parse(address_text) catch return error.InvalidFilter;
+    const prefix = std.fmt.parseInt(u8, prefix_text, 10) catch return error.InvalidFilter;
+    if (prefix > 128) return error.InvalidFilter;
+    return .{ .address = address, .prefix_len = prefix };
 }
 
 fn parsePort(text: []const u8) CompileError!u16 {
@@ -492,6 +552,26 @@ fn compilePred(e: *Emitter, pred: Pred, true_label: usize, false_label: usize) C
     if (pred.net) |net| {
         try compileNet(e, true_label, false_label, net.network, net.mask, net.dir);
     }
+    if (pred.ipv6_host) |host| {
+        try compileIpv6Match(
+            e,
+            true_label,
+            false_label,
+            host.address,
+            host.prefix_len,
+            host.dir,
+        );
+    }
+    if (pred.ipv6_net) |net| {
+        try compileIpv6Match(
+            e,
+            true_label,
+            false_label,
+            net.address,
+            net.prefix_len,
+            net.dir,
+        );
+    }
     if (pred.mac) |mac| {
         try compileMac(e, true_label, false_label, mac.value, mac.dir);
     }
@@ -576,6 +656,106 @@ fn compileNet(
             try checkNetWord(e, true_label, false_label, 30, network, mask);
         },
     }
+}
+
+fn compileIpv6Match(
+    e: *Emitter,
+    true_label: usize,
+    false_label: usize,
+    address: ip.Ipv6Address,
+    prefix_len: u8,
+    dir: Dir,
+) CompileError!void {
+    if (prefix_len == 0) {
+        try e.jumpA(true_label);
+        return;
+    }
+    const words = ipv6AddressWords(address);
+    const masks = ipv6PrefixMasks(prefix_len);
+    switch (dir) {
+        .src => try checkIpv6Words(e, true_label, false_label, 22, words, masks),
+        .dst => try checkIpv6Words(e, true_label, false_label, 38, words, masks),
+        .any => {
+            const destination_label = try e.newLabel();
+            try checkIpv6Words(
+                e,
+                true_label,
+                destination_label,
+                22,
+                words,
+                masks,
+            );
+            e.place(destination_label);
+            try checkIpv6Words(
+                e,
+                true_label,
+                false_label,
+                38,
+                words,
+                masks,
+            );
+        },
+    }
+}
+
+fn checkIpv6Words(
+    e: *Emitter,
+    match_label: usize,
+    false_label: usize,
+    base_offset: u32,
+    words: [4]u32,
+    masks: [4]u32,
+) CompileError!void {
+    for (words, masks, 0..) |word, mask, index| {
+        if (mask == 0) continue;
+        const next = try e.newLabel();
+        _ = try e.emit(.{
+            .code = BPF_LD | BPF_W | BPF_ABS,
+            .jt = 0,
+            .jf = 0,
+            .k = base_offset + @as(u32, @intCast(index * 4)),
+        });
+        if (mask != std.math.maxInt(u32)) {
+            _ = try e.emit(.{
+                .code = BPF_ALU | BPF_AND | BPF_K,
+                .jt = 0,
+                .jf = 0,
+                .k = mask,
+            });
+        }
+        try e.jumpTo(BPF_JMP | BPF_JEQ | BPF_K, word & mask, next, false_label);
+        e.place(next);
+    }
+    try e.jumpA(match_label);
+}
+
+fn ipv6AddressWords(address: ip.Ipv6Address) [4]u32 {
+    var words: [4]u32 = undefined;
+    inline for (0..4) |index| {
+        words[index] = std.mem.readInt(
+            u32,
+            address.octets[index * 4 ..][0..4],
+            .big,
+        );
+    }
+    return words;
+}
+
+fn ipv6PrefixMasks(prefix_len: u8) [4]u32 {
+    var masks: [4]u32 = @splat(0);
+    var remaining: usize = prefix_len;
+    var index: usize = 0;
+    while (index < masks.len and remaining != 0) : (index += 1) {
+        if (remaining >= 32) {
+            masks[index] = std.math.maxInt(u32);
+            remaining -= 32;
+        } else {
+            const shift: u5 = @intCast(32 - remaining);
+            masks[index] = @as(u32, std.math.maxInt(u32)) << shift;
+            remaining = 0;
+        }
+    }
+    return masks;
 }
 
 fn checkMacWord(
@@ -772,6 +952,20 @@ fn ipv4Frame(proto: u8, source: [4]u8, destination: [4]u8, source_port: u16, des
     return frame;
 }
 
+fn ipv6Frame(
+    source: ip.Ipv6Address,
+    destination: ip.Ipv6Address,
+) [14 + 40]u8 {
+    var frame: [14 + 40]u8 = @splat(0);
+    frame[12] = 0x86;
+    frame[13] = 0xdd;
+    frame[14] = 0x60;
+    frame[20] = 6;
+    @memcpy(frame[22..38], &source.octets);
+    @memcpy(frame[38..54], &destination.octets);
+    return frame;
+}
+
 fn arpFrame() [42]u8 {
     var frame: [42]u8 = @splat(0);
     frame[12] = 0x08;
@@ -852,6 +1046,49 @@ test "bpf_filter_ether_host" {
     try std.testing.expect(!matches(&program, &miss));
 }
 
+test "bpf_filter_ipv6_host_and_net" {
+    const allocator = std.testing.allocator;
+    const target = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 1,
+    });
+    const other = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0, 0, 0, 0, 0, 2,
+    });
+    const source_hit = ipv6Frame(target, other);
+    const destination_hit = ipv6Frame(other, target);
+    const miss = ipv6Frame(other, other);
+    const ipv4 = ipv4Frame(17, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, 1, 2, 0);
+
+    var host = try compile(allocator, "ip6 host 2001:db8::1");
+    defer host.deinit();
+    try std.testing.expect(matches(&host, &source_hit));
+    try std.testing.expect(matches(&host, &destination_hit));
+    try std.testing.expect(!matches(&host, &miss));
+    try std.testing.expect(!matches(&host, &ipv4));
+
+    var source_only = try compile(allocator, "src host 2001:db8::1");
+    defer source_only.deinit();
+    try std.testing.expect(matches(&source_only, &source_hit));
+    try std.testing.expect(!matches(&source_only, &destination_hit));
+
+    const net_hit = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0xffff, 0, 0, 0, 0, 1,
+    });
+    const net_miss = ip.Ipv6Address.fromGroups(.{
+        0x2001, 0xdb8, 0x7fff, 0, 0, 0, 0, 1,
+    });
+    var network = try compile(allocator, "ip6 net 2001:db8:8000::/33");
+    defer network.deinit();
+    try std.testing.expect(matches(&network, &ipv6Frame(net_hit, other)));
+    try std.testing.expect(matches(&network, &ipv6Frame(other, net_hit)));
+    try std.testing.expect(!matches(&network, &ipv6Frame(net_miss, other)));
+
+    var all_ipv6 = try compile(allocator, "ip6 net ::/0");
+    defer all_ipv6.deinit();
+    try std.testing.expect(matches(&all_ipv6, &source_hit));
+    try std.testing.expect(!matches(&all_ipv6, &ipv4));
+}
+
 test "bpf_filter_portrange" {
     const allocator = std.testing.allocator;
     var program = try compile(allocator, "tcp portrange 80-90");
@@ -877,9 +1114,11 @@ test "bpf_filter_official_ip_or_not_ip" {
 
 test "bpf_filter_rejects_unsupported_and_invalid" {
     const allocator = std.testing.allocator;
-    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 host 2001:db8::1"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 port 80"));
     try std.testing.expectError(error.Unsupported, compile(allocator, "port http"));
+    try std.testing.expectError(error.Unsupported, compile(allocator, "ip6 tcp"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "host"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "net 1.2.3.0/33"));
+    try std.testing.expectError(error.InvalidFilter, compile(allocator, "ip6 host 2001:db8::1::2"));
     try std.testing.expectError(error.InvalidFilter, compile(allocator, "tcp or"));
 }
