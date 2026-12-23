@@ -20,10 +20,10 @@
     "spec_missing_tools": 0,
     "spec_unchecked_tools": 0,
     "not_implemented_evidence_tools": 101,
-    "not_implemented_returns": 255,
+    "not_implemented_returns": 243,
     "not_implemented_unique_files": 101,
-    "not_implemented_unique_returns": 255,
-    "library_partial": 4,
+    "not_implemented_unique_returns": 243,
+    "library_partial": 0,
     "library_unchecked": 0
   },
   "tools": [
@@ -9195,7 +9195,7 @@
       },
       "code": {
         "file": "src/cli/tools/tcp_client.zig",
-        "not_implemented_returns": 4
+        "not_implemented_returns": 1
       },
       "tree": {
         "upstream": [
@@ -9342,7 +9342,7 @@
       },
       "code": {
         "file": "src/cli/tools/udp_client.zig",
-        "not_implemented_returns": 3
+        "not_implemented_returns": 1
       },
       "tree": {
         "upstream": [
@@ -9463,7 +9463,7 @@
       },
       "code": {
         "file": "src/cli/tools/tcp_server.zig",
-        "not_implemented_returns": 4
+        "not_implemented_returns": 2
       },
       "tree": {
         "upstream": [
@@ -9584,7 +9584,7 @@
       },
       "code": {
         "file": "src/cli/tools/udp_server.zig",
-        "not_implemented_returns": 3
+        "not_implemented_returns": 1
       },
       "tree": {
         "upstream": [
@@ -9705,7 +9705,7 @@
       },
       "code": {
         "file": "src/cli/tools/tcp_mulser.zig",
-        "not_implemented_returns": 6
+        "not_implemented_returns": 5
       },
       "tree": {
         "upstream": [
@@ -9826,7 +9826,7 @@
       },
       "code": {
         "file": "src/cli/tools/udp_mulser.zig",
-        "not_implemented_returns": 5
+        "not_implemented_returns": 3
       },
       "tree": {
         "upstream": [
@@ -29897,38 +29897,5 @@
       }
     }
   ],
-  "libraries": [
-    {
-      "module": "net-sock",
-      "path": "spec/netwib/net-sock.md",
-      "status": "partial",
-      "checked": 20,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "net-spoof",
-      "path": "spec/netwib/net-spoof.md",
-      "status": "partial",
-      "checked": 8,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "pkt",
-      "path": "spec/netwib/pkt.md",
-      "status": "partial",
-      "checked": 75,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "proto-smb",
-      "path": "spec/netwib/proto-smb.md",
-      "status": "partial",
-      "checked": 18,
-      "unchecked": 0,
-      "unchecked_items": []
-    }
-  ]
+  "libraries": []
 }

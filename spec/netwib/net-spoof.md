@@ -2,9 +2,9 @@
 
 - 模块：net / spoof
 - 对照：`netwib-doc_html/` sniff/spoof 段 + `net/spoof*.h`
-- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + macOS BPF 链路写 +
-  macOS raw IPv4 + IPv4/IPv6 IP 策略与 Linux raw IP/link 回退；Windows、
-  macOS raw IPv6 待续）
+- 状态：implemented（假后端 + Linux AF_PACKET/raw IPv4+IPv6 + macOS BPF
+  链路写/raw IPv4 + 全部 spoofip 策略、link 分片与平台能力探测；macOS raw
+  IPv6 由 Darwin 内核限制明确返回 `NotAvailable`，Windows 属平台非目标）
 
 ## 能力
 
@@ -37,7 +37,7 @@
   非 Ethernet（如假 raw 通道）返回 `InvalidParameter` 且不写出；`IpSpoof`
   的 link 路径及假后端验收复用该护栏。
 - `spoof_real_privileged_probe` 优先选 Ethernet 设备打开真实链路，并打开
-  raw IPv4 后端；不做真实发包。本地无权限时跳过；GitHub Actions
+  raw IPv4 后端；Linux 同时打开 raw IPv6 后端；不做真实发包。本地无权限时跳过；GitHub Actions
   Linux/macOS runner 以 sudo 运行且 `-Drequire-privileged-tests=true` 禁止
   skip，权限/设备失败即失败。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
@@ -51,25 +51,26 @@
 - `IpSpoof.open` 惰性选择后端；`RawIpSpoof` 在 Linux 按报文版本走
   `AF_INET` 或 `AF_INET6` 的 `SOCK_RAW/IPPROTO_RAW`，分别设置
   `IP_HDRINCL` / `IPV6_HDRINCL` 裸 syscall；macOS 通过 libc raw socket
-  支持 IPv4 `IP_HDRINCL` 打开与发送，macOS IPv6 与 Windows 返回
-  `NotImplemented`。
+  支持 IPv4 `IP_HDRINCL` 打开与发送。Darwin `man 4 ip6` 明确说明 raw IPv6
+  发送缓冲不会被检查为含 IPv6 头，内核始终自行构造头，因此无法伪造源地址；
+  macOS raw IPv6 返回 `NotAvailable`，link/`best` 策略继续可用。Windows
+  不在本仓库零依赖、Linux/macOS CI 平台范围，公共入口返回 `NotAvailable`。
 - link 路径按目的 IPv4/IPv6 查询本机路由与 ARP/邻居，按版本写
   EtherType `0x0800` / `0x86DD` 并构造 Ethernet 头后复用 `LinkSpoof`；
   主路径失败按策略回退。
 - link 路径按上游最小 MTU 分片：IPv4 `576`、IPv6 `1280`（含 IP 头）；
   超限报文经 `pkt.ipfrag.split` 切成 IP 分片后逐片补 Ethernet 头并发送，
   未超限仍单帧直发；不读取设备 MTU（对齐 C 注释）。
-- 已知缺口：macOS raw IPv6、Windows 后端仍待交付。
-
-### 待续
-
-- macOS raw IPv6 与 Windows 后端
+- 平台边界：macOS raw IPv6 的不可用来自内核接口语义，不是未完成代码；
+  `supportsRawIpv6()` 仅在 Linux 返回 true，`best` 在 macOS 经 BPF 链路发送。
 
 ## 非目标
 
 - 不在本 spec 解析 BPF（那是 sniff）
 - 不为每个工具复制编解码
 - 不对公网发包
+- macOS 不提供 raw IPv6（Darwin 禁止应用传入 IPv6 头；link/BPF 路径保留）
+- Windows PacketDLL/WinPcap 外部驱动与 Winsock raw 路由栈不在本仓库零依赖平台范围
 
 ## 验收
 
@@ -85,15 +86,18 @@
   分片并逐片封 Ethernet；假链路帧限长、EtherType、重组还原与小包单帧
 - [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
 - [x] `spoof_real_privileged_probe`：优先 Ethernet 的真实链路/raw IPv4 后端
-  打开并关闭，不发帧；CI 用 `-Drequire-privileged-tests=true` 禁止跳过
+  打开并关闭；Linux 同时验证 raw IPv6 后端；不发帧；CI 用
+  `-Drequire-privileged-tests=true` 禁止跳过
+- [x] `spoof_raw_ipv6_platform_matrix`：Linux 支持 raw IPv6，macOS raw IPv6
+  明确返回 `NotAvailable`
 
 常规本地 CI 以假后端验证行为；GitHub Actions 特权步骤真开平台后端并关闭，
 不向网络发送帧。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真实发送内容不在 CI 执行；平台后端仅验证
-打开/关闭探针，macOS raw IPv6 与 Windows 后端仍按已知缺口记录。
+库代码目标 ≥ 95%。缺口与理由：真实发送内容不在 CI 执行，平台后端仅验证
+打开/关闭探针；macOS raw IPv6 的 OS 限制和 Windows 外部驱动边界已明确记录。
 
 ## 依赖
 

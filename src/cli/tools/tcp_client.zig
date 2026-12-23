@@ -70,7 +70,6 @@ pub fn runTcpClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var client = client_socket.openTcpClient(
                 ctx.io,
@@ -109,7 +108,6 @@ pub fn runTcpClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try client_common.execute(
                 ctx,
                 options.codec,
@@ -120,26 +118,6 @@ pub fn runTcpClientWith(
             );
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TcpClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
     }
 }
 

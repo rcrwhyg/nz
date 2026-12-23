@@ -32,26 +32,49 @@ const fake_fs_type = "NTFS";
 
 const command_create_directory: u8 = 0x00;
 const command_delete_directory: u8 = 0x01;
+const command_create: u8 = 0x02;
+const command_create_temporary: u8 = 0x03;
 const command_close: u8 = 0x04;
 const command_flush: u8 = 0x05;
 const command_delete_file: u8 = 0x06;
 const command_rename: u8 = 0x07;
 const command_query_information: u8 = 0x08;
 const command_set_information: u8 = 0x09;
+const command_create_new: u8 = 0x0a;
+const command_check_directory: u8 = 0x10;
+const command_seek: u8 = 0x12;
+const command_query_information2: u8 = 0x22;
+const command_set_information2: u8 = 0x23;
 const command_locking_andx: u8 = 0x24;
 const command_transaction: u8 = 0x25;
 const command_echo: u8 = 0x2b;
+const command_close_tree_disconnect: u8 = 0x2c;
 const command_open_andx: u8 = 0x2d;
 const command_read_andx: u8 = 0x2e;
 const command_write_andx: u8 = 0x2f;
+const command_transaction2: u8 = 0x32;
+const command_find_close2: u8 = 0x34;
 const command_tree_disconnect: u8 = 0x71;
 const command_negotiate: u8 = 0x72;
 const command_session_setup_andx: u8 = 0x73;
 const command_logoff_andx: u8 = 0x74;
 const command_tree_connect_andx: u8 = 0x75;
 const command_query_information_disk: u8 = 0x80;
-const command_transaction2: u8 = 0x32;
-const command_find_close2: u8 = 0x34;
+const command_nt_transact: u8 = 0xa0;
+const command_nt_create_andx: u8 = 0xa2;
+const command_nt_cancel: u8 = 0xa3;
+const command_nt_rename: u8 = 0xa5;
+
+const nt_transact_subcmd_ioctl: u16 = 2;
+const ntioctl_fsctl_is_volume_mounted: u32 = 0x0009_0028;
+const ntioctl_fsctl_get_reparse_point: u32 = 0x0009_00a8;
+
+const rap_subcmd_netshareenum: u16 = 0;
+const rap_subcmd_netsharegetinfo: u16 = 1;
+const rap_subcmd_netservergetinfo: u16 = 13;
+const rap_subcmd_netwkstagetinfo: u16 = 63;
+const rap_subcmd_netserverenum2: u16 = 104;
+const rap_noserver_type: u32 = 0x0040_1001;
 
 const flag_reply: u8 = 0x80;
 const flag_case_insensitive_paths: u8 = 0x08;
@@ -134,6 +157,7 @@ const Failure = error{
     AccessDenied,
     NotADirectory,
     NotAFile,
+    NotAReparsePoint,
     DirectoryNotEmpty,
     QuotaExceeded,
     WriteProtected,
@@ -159,6 +183,8 @@ const OpenHandle = struct {
     kind: OpenKind,
     access: OpenAccess,
     file: ?std.Io.File = null,
+    offset: u64 = 0,
+    delete_on_close: bool = false,
 };
 
 const SearchEntry = struct {
@@ -209,8 +235,11 @@ const Response = struct {
 
 /// 有状态 SMB/CIFS 服务端。
 pub const Server = struct {
+    /// 底层分配器；并发 `serve` 时通过内部锁包装使用。
     allocator: std.mem.Allocator,
+    allocator_lock: std.atomic.Value(bool) = .init(false),
     config: Config,
+    trace_lock: std.Io.Mutex = .init,
 
     /// 构造服务端。
     pub fn init(allocator: std.mem.Allocator, config: Config) Server {
@@ -222,19 +251,52 @@ pub const Server = struct {
 
     /// 真实/假 TCP 多客户接受循环。
     pub fn serve(self: *Server, io: std.Io, server: anytype) Error!void {
+        const AcceptResult = @TypeOf(server.accept());
+        const Transport = switch (@typeInfo(AcceptResult)) {
+            .error_union => |info| info.payload,
+            else => AcceptResult,
+        };
+        var failed_oom = std.atomic.Value(bool).init(false);
+        var group: std.Io.Group = .init;
+
+        const Worker = struct {
+            fn run(
+                owner: *Server,
+                worker_io: std.Io,
+                transport: Transport,
+                failed: *std.atomic.Value(bool),
+            ) void {
+                var client = transport;
+                owner.serveConnection(worker_io, &client) catch {
+                    failed.store(true, .release);
+                };
+                client.close();
+            }
+        };
+
         while (true) {
-            var client = server.accept() catch |accept_error| switch (accept_error) {
+            const client = server.accept() catch |accept_error| switch (accept_error) {
                 error.DataEnded => break,
                 error.NotAvailable => continue,
-                error.OutOfMemory => return error.OutOfMemory,
-                else => return error.Channel,
+                error.OutOfMemory => {
+                    group.cancel(io);
+                    return error.OutOfMemory;
+                },
+                else => {
+                    group.cancel(io);
+                    return error.Channel;
+                },
             };
-            self.serveConnection(io, &client) catch |connection_error| {
-                client.close();
-                return connection_error;
+            group.concurrent(
+                io,
+                Worker.run,
+                .{ self, io, client, &failed_oom },
+            ) catch {
+                Worker.run(self, io, client, &failed_oom);
             };
-            client.close();
         }
+        group.await(io) catch return error.Channel;
+        if (failed_oom.load(.acquire)) return error.OutOfMemory;
     }
 
     /// 在单条已接受连接上服务 SMB 会话。
@@ -243,22 +305,25 @@ pub const Server = struct {
         io: std.Io,
         transport: anytype,
     ) error{OutOfMemory}!void {
-        if (!self.clientAllowed(transport)) return;
+        if (!self.clientAllowed(io, transport)) return;
 
         var state = SessionState.init(self, io);
         defer state.deinit(io);
         try state.run(io, transport);
     }
 
-    fn clientAllowed(self: *Server, transport: anytype) bool {
+    fn clientAllowed(self: *Server, io: std.Io, transport: anytype) bool {
         const allowed = self.config.allowed_clients orelse return true;
         const remote_ip = transport.remoteIp() orelse return false;
         if (allowed.contains(remote_ip)) return true;
 
         if (self.config.trace) |writer| {
+            self.trace_lock.lock(io) catch return false;
+            defer self.trace_lock.unlock(io);
             var text: std.ArrayList(u8) = .empty;
-            defer text.deinit(self.allocator);
-            remote_ip.writeText(self.allocator, &text) catch {};
+            const allocator = self.threadSafeAllocator();
+            defer text.deinit(allocator);
+            remote_ip.writeText(allocator, &text) catch {};
             writer.print(
                 "IP address {s} is not allowed\n",
                 .{text.items},
@@ -267,10 +332,104 @@ pub const Server = struct {
         }
         return false;
     }
+
+    fn threadSafeAllocator(self: *Server) std.mem.Allocator {
+        return .{
+            .ptr = self,
+            .vtable = &thread_safe_allocator_vtable,
+        };
+    }
+
+    fn lockAllocator(self: *Server) void {
+        while (self.allocator_lock.cmpxchgWeak(
+            false,
+            true,
+            .acquire,
+            .monotonic,
+        ) != null) {
+            std.atomic.spinLoopHint();
+        }
+    }
+
+    fn unlockAllocator(self: *Server) void {
+        self.allocator_lock.store(false, .release);
+    }
 };
+
+const thread_safe_allocator_vtable = std.mem.Allocator.VTable{
+    .alloc = threadSafeAlloc,
+    .resize = threadSafeResize,
+    .remap = threadSafeRemap,
+    .free = threadSafeFree,
+};
+
+fn serverFromAllocatorContext(context: *anyopaque) *Server {
+    return @ptrCast(@alignCast(context));
+}
+
+fn threadSafeAlloc(
+    context: *anyopaque,
+    len: usize,
+    alignment: std.mem.Alignment,
+    ret_addr: usize,
+) ?[*]u8 {
+    const server = serverFromAllocatorContext(context);
+    server.lockAllocator();
+    defer server.unlockAllocator();
+    return server.allocator.rawAlloc(len, alignment, ret_addr);
+}
+
+fn threadSafeResize(
+    context: *anyopaque,
+    memory: []u8,
+    alignment: std.mem.Alignment,
+    new_len: usize,
+    ret_addr: usize,
+) bool {
+    const server = serverFromAllocatorContext(context);
+    server.lockAllocator();
+    defer server.unlockAllocator();
+    return server.allocator.rawResize(
+        memory,
+        alignment,
+        new_len,
+        ret_addr,
+    );
+}
+
+fn threadSafeRemap(
+    context: *anyopaque,
+    memory: []u8,
+    alignment: std.mem.Alignment,
+    new_len: usize,
+    ret_addr: usize,
+) ?[*]u8 {
+    const server = serverFromAllocatorContext(context);
+    server.lockAllocator();
+    defer server.unlockAllocator();
+    return server.allocator.rawRemap(
+        memory,
+        alignment,
+        new_len,
+        ret_addr,
+    );
+}
+
+fn threadSafeFree(
+    context: *anyopaque,
+    memory: []u8,
+    alignment: std.mem.Alignment,
+    ret_addr: usize,
+) void {
+    const server = serverFromAllocatorContext(context);
+    server.lockAllocator();
+    defer server.unlockAllocator();
+    server.allocator.rawFree(memory, alignment, ret_addr);
+}
 
 const SessionState = struct {
     server: *Server,
+    io: std.Io,
     allocator: std.mem.Allocator,
     arena: std.heap.ArenaAllocator,
     challenge: [8]u8,
@@ -290,8 +449,11 @@ const SessionState = struct {
         io.random(&challenge);
         return .{
             .server = server,
-            .allocator = server.allocator,
-            .arena = std.heap.ArenaAllocator.init(server.allocator),
+            .io = io,
+            .allocator = server.threadSafeAllocator(),
+            .arena = std.heap.ArenaAllocator.init(
+                server.threadSafeAllocator(),
+            ),
             .challenge = challenge,
         };
     }
@@ -457,13 +619,53 @@ const SessionState = struct {
                 transport,
                 request,
             ),
+            command_create => try self.handleCreate(
+                io,
+                transport,
+                request,
+            ),
+            command_create_temporary => try self.handleCreateTemporary(
+                io,
+                transport,
+                request,
+            ),
+            command_create_new => try self.handleCreateNew(
+                io,
+                transport,
+                request,
+            ),
+            command_check_directory => try self.handleCheckDirectory(
+                io,
+                transport,
+                request,
+            ),
+            command_seek => try self.handleSeek(io, transport, request),
+            command_query_information2 => try self.handleQueryInformation2(
+                io,
+                transport,
+                request,
+            ),
+            command_set_information2 => try self.handleSetInformation2(
+                transport,
+                request,
+            ),
             command_delete_file => try self.handleDeleteFile(
                 io,
                 transport,
                 request,
             ),
             command_rename => try self.handleRename(io, transport, request),
+            command_nt_rename => try self.handleNtRename(
+                io,
+                transport,
+                request,
+            ),
             command_open_andx => try self.handleOpenAndX(
+                io,
+                transport,
+                request,
+            ),
+            command_nt_create_andx => try self.handleNtCreateAndX(
                 io,
                 transport,
                 request,
@@ -471,8 +673,21 @@ const SessionState = struct {
             command_read_andx => try self.handleReadAndX(io, transport, request),
             command_write_andx => try self.handleWriteAndX(io, transport, request),
             command_close => try self.handleClose(io, transport, request),
+            command_close_tree_disconnect => try self.handleCloseTreeDisconnect(
+                io,
+                transport,
+                request,
+            ),
             command_flush => try self.handleFlush(io, transport, request),
             command_locking_andx => try self.handleLockingAndX(
+                transport,
+                request,
+            ),
+            command_nt_transact => try self.handleNtTransact(
+                transport,
+                request,
+            ),
+            command_nt_cancel => try self.handleNtCancel(
                 transport,
                 request,
             ),
@@ -561,6 +776,9 @@ const SessionState = struct {
     fn tracePhase(self: *SessionState, name: []const u8) Failure!void {
         if (!self.server.config.verbose) return;
         if (self.server.config.trace) |writer| {
+            self.server.trace_lock.lock(self.io) catch
+                return error.Channel;
+            defer self.server.trace_lock.unlock(self.io);
             writer.print("Function {s}\n", .{name}) catch
                 return error.Channel;
         }
@@ -573,6 +791,9 @@ const SessionState = struct {
     ) Failure!void {
         if (!self.server.config.debug) return;
         if (self.server.config.trace) |writer| {
+            self.server.trace_lock.lock(self.io) catch
+                return error.Channel;
+            defer self.server.trace_lock.unlock(self.io);
             writer.print("SMB {s}: ", .{direction}) catch
                 return error.Channel;
             for (packet) |byte| {
@@ -886,26 +1107,128 @@ const SessionState = struct {
         request: *const Request,
     ) Failure!void {
         _ = try self.requireTree(request);
+        if (request.words.len < 28) return error.InvalidParameter;
+        const setup_count = request.words[26];
+        if (request.words.len != 28 + @as(usize, setup_count) * 2) {
+            return error.InvalidParameter;
+        }
+        if (setup_count != 0) return error.NotImplemented;
+        const parameter_count = readU16Le(request.words, 18);
+        const parameter_offset = readU16Le(request.words, 20);
+        const parameter = try absoluteFrameSlice(
+            request.frame,
+            parameter_offset,
+            parameter_count,
+        );
+        if (parameter.len < 2) return error.BadData;
+        const subcommand = readU16Le(parameter, 0);
         const allocator = self.arena.allocator();
+        var cursor = RapCursor{ .data = parameter, .offset = 2 };
+        _ = try cursor.takeCString();
+        _ = try cursor.takeCString();
 
         var para: std.ArrayList(u8) = .empty;
         defer para.deinit(allocator);
-        try appendU16Le(&para, allocator, 0);
-        try appendU16Le(&para, allocator, 0);
-        try appendU16Le(&para, allocator, 2);
-        try appendU16Le(&para, allocator, 2);
-
-        const share_name = if (self.server.config.share.len == 0)
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(allocator);
+        const configured_share = if (self.server.config.share.len == 0)
             "share"
         else
             self.server.config.share;
-        var data: std.ArrayList(u8) = .empty;
-        defer data.deinit(allocator);
-        try buildShareEnumData(
-            &data,
-            allocator,
-            share_name,
-        );
+
+        switch (subcommand) {
+            rap_subcmd_netshareenum => {
+                if (try cursor.takeU16() != 1) return error.BadData;
+                _ = try cursor.takeU16();
+                try appendRapCounts(&para, allocator, 2, 2);
+                try buildShareEnumData(
+                    &data,
+                    allocator,
+                    configured_share,
+                );
+            },
+            rap_subcmd_netsharegetinfo => {
+                const requested_share = try cursor.takeCString();
+                if (try cursor.takeU16() != 1) return error.BadData;
+                _ = try cursor.takeU16();
+                if (!std.ascii.eqlIgnoreCase(
+                    requested_share,
+                    configured_share,
+                )) {
+                    return error.BadShareName;
+                }
+                try appendFixedAsciiName(
+                    &data,
+                    allocator,
+                    configured_share,
+                    14,
+                );
+                try appendU16Le(&data, allocator, 0);
+                try appendU16Le(&data, allocator, 20);
+                try appendU16Le(&data, allocator, 0);
+                data.appendSlice(allocator, "Netwox share\x00") catch
+                    return error.OutOfMemory;
+                try appendRapAvailable(&para, allocator, data.items.len);
+            },
+            rap_subcmd_netservergetinfo => {
+                if (try cursor.takeU16() != 1) return error.BadData;
+                _ = try cursor.takeU16();
+                try appendFixedAsciiName(
+                    &data,
+                    allocator,
+                    "server",
+                    16,
+                );
+                data.appendSlice(allocator, &.{ 4, 0 }) catch
+                    return error.OutOfMemory;
+                try appendU32Le(&data, allocator, rap_noserver_type);
+                try appendU16Le(&data, allocator, 26);
+                try appendU16Le(&data, allocator, 0);
+                data.appendSlice(allocator, "Netwox server\x00") catch
+                    return error.OutOfMemory;
+                try appendRapAvailable(&para, allocator, data.items.len);
+            },
+            rap_subcmd_netwkstagetinfo => {
+                if (try cursor.takeU16() != 10) return error.BadData;
+                _ = try cursor.takeU16();
+                try appendU16Le(&data, allocator, 22);
+                try appendU16Le(&data, allocator, 0);
+                try appendU16Le(&data, allocator, 29);
+                try appendU16Le(&data, allocator, 0);
+                try appendU16Le(&data, allocator, 30);
+                try appendU16Le(&data, allocator, 0);
+                data.appendSlice(allocator, &.{ 4, 0 }) catch
+                    return error.OutOfMemory;
+                try appendU16Le(&data, allocator, 31);
+                try appendU16Le(&data, allocator, 0);
+                try appendU16Le(&data, allocator, 32);
+                try appendU16Le(&data, allocator, 0);
+                data.appendSlice(
+                    allocator,
+                    "server\x00\x00\x00\x00\x00",
+                ) catch return error.OutOfMemory;
+                try appendRapAvailable(&para, allocator, data.items.len);
+            },
+            rap_subcmd_netserverenum2 => {
+                if (try cursor.takeU16() != 1) return error.BadData;
+                _ = try cursor.takeU16();
+                _ = try cursor.takeU32();
+                try appendRapCounts(&para, allocator, 1, 1);
+                try appendFixedAsciiName(
+                    &data,
+                    allocator,
+                    "server",
+                    16,
+                );
+                data.appendSlice(allocator, &.{ 4, 0 }) catch
+                    return error.OutOfMemory;
+                try appendU32Le(&data, allocator, rap_noserver_type);
+                try appendU32Le(&data, allocator, 26);
+                data.appendSlice(allocator, "Netwox server\x00") catch
+                    return error.OutOfMemory;
+            },
+            else => return error.NotImplemented,
+        }
 
         try self.sendTransactionReply(
             allocator,
@@ -1124,6 +1447,354 @@ const SessionState = struct {
         try self.sendReply(allocator, transport, request, .{});
     }
 
+    fn handleCreate(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (!self.server.config.allow_put) return error.WriteProtected;
+        if (request.words.len < 6) return error.InvalidParameter;
+        const allocator = self.arena.allocator();
+        const smb_path = try self.decodeRequestPath(allocator, request, 0);
+        const real_path = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            smb_path,
+        );
+        const existing = try statPathOptional(io, real_path);
+        const file: ?std.Io.File = if (existing) |stat| blk: {
+            if (stat.kind == .directory) return error.NotAFile;
+            break :blk try openExistingFile(
+                io,
+                real_path,
+                .read_write,
+                true,
+            );
+        } else try createRegularFile(
+            io,
+            real_path,
+            .read_write,
+            false,
+            false,
+        );
+        const file_id = try self.registerHandle(
+            request.tree_id,
+            real_path,
+            .file,
+            .read_write,
+            file,
+            false,
+        );
+        var words: [2]u8 = undefined;
+        std.mem.writeInt(u16, &words, file_id, .little);
+        try self.sendReply(allocator, transport, request, .{
+            .words = &words,
+        });
+    }
+
+    fn handleCreateNew(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (!self.server.config.allow_put) return error.WriteProtected;
+        if (request.words.len < 6) return error.InvalidParameter;
+        const allocator = self.arena.allocator();
+        const smb_path = try self.decodeRequestPath(allocator, request, 0);
+        const real_path = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            smb_path,
+        );
+        const file = try createRegularFile(
+            io,
+            real_path,
+            .read_write,
+            true,
+            false,
+        );
+        const file_id = try self.registerHandle(
+            request.tree_id,
+            real_path,
+            .file,
+            .read_write,
+            file,
+            false,
+        );
+        var words: [2]u8 = undefined;
+        std.mem.writeInt(u16, &words, file_id, .little);
+        try self.sendReply(allocator, transport, request, .{
+            .words = &words,
+        });
+    }
+
+    fn handleCreateTemporary(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (!self.server.config.allow_put) return error.WriteProtected;
+        if (request.words.len < 6) return error.InvalidParameter;
+        const allocator = self.arena.allocator();
+        const smb_dir = try self.decodeRequestPath(allocator, request, 0);
+        const real_dir = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            smb_dir,
+        );
+        const dir_stat = try statPath(io, real_dir);
+        if (dir_stat.kind != .directory) return error.NotADirectory;
+
+        var attempts: usize = 0;
+        while (attempts < 16) : (attempts += 1) {
+            var random: [8]u8 = undefined;
+            io.random(&random);
+            var name_buffer: [32]u8 = undefined;
+            const temp_name = std.fmt.bufPrint(
+                &name_buffer,
+                "~smbtmp-{x:0>16}.tmp",
+                .{std.mem.readInt(u64, &random, .native)},
+            ) catch return error.OutOfMemory;
+            const real_temp = std.fs.path.join(
+                allocator,
+                &.{ real_dir, temp_name },
+            ) catch return error.OutOfMemory;
+            const file_result = std.Io.Dir.cwd().createFile(
+                io,
+                real_temp,
+                .{
+                    .read = true,
+                    .truncate = false,
+                    .exclusive = true,
+                    .permissions = std.Io.File.Permissions.fromMode(
+                        0o600,
+                    ),
+                },
+            ) catch |create_error| {
+                allocator.free(real_temp);
+                if (create_error == error.PathAlreadyExists) continue;
+                return mapFilesystemError(create_error);
+            };
+            const file_id = self.registerHandle(
+                request.tree_id,
+                real_temp,
+                .file,
+                .read_write,
+                file_result,
+                false,
+            ) catch |register_error| {
+                std.Io.Dir.cwd().deleteFile(io, real_temp) catch {};
+                allocator.free(real_temp);
+                return register_error;
+            };
+            allocator.free(real_temp);
+
+            var words: std.ArrayList(u8) = .empty;
+            defer words.deinit(allocator);
+            try appendU16Le(&words, allocator, file_id);
+
+            var returned_path: std.ArrayList(u8) = .empty;
+            defer returned_path.deinit(allocator);
+            var segments = std.mem.tokenizeAny(u8, smb_dir, "/\\");
+            while (segments.next()) |segment| {
+                try returned_path.append(allocator, '\\');
+                returned_path.appendSlice(allocator, segment) catch
+                    return error.OutOfMemory;
+            }
+            try returned_path.append(allocator, '\\');
+            returned_path.appendSlice(allocator, temp_name) catch
+                return error.OutOfMemory;
+
+            const data_start_abs = smb.SMB_HEADER_LEN + 1 +
+                words.items.len + 2;
+            var data: std.ArrayList(u8) = .empty;
+            defer data.deinit(allocator);
+            data.append(
+                allocator,
+                if (request.isUnicode()) 0x05 else 0x04,
+            ) catch return error.OutOfMemory;
+            try appendRawString(
+                &data,
+                allocator,
+                data_start_abs,
+                returned_path.items,
+                request.isUnicode(),
+            );
+            try self.sendReply(allocator, transport, request, .{
+                .words = words.items,
+                .data = data.items,
+            });
+            return;
+        }
+        return error.FileExists;
+    }
+
+    fn handleCheckDirectory(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        const allocator = self.arena.allocator();
+        const smb_path = try self.decodeRequestPath(allocator, request, 0);
+        const real_path = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            smb_path,
+        );
+        const stat = try statPath(io, real_path);
+        if (stat.kind != .directory) return error.NotADirectory;
+        try self.sendReply(allocator, transport, request, .{});
+    }
+
+    fn handleSeek(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len < 8) return error.InvalidParameter;
+        const file_id = readU16Le(request.words, 0);
+        const seek_type = readU16Le(request.words, 2);
+        const raw_offset = readU32Le(request.words, 4);
+        const offset: i64 = @as(i32, @bitCast(raw_offset));
+        const handle = try self.findHandle(request.tree_id, file_id);
+        if (handle.kind != .file or handle.access == .none) {
+            return error.BadFileId;
+        }
+        const file = handle.file orelse return error.BadFileId;
+        const base: u64 = switch (seek_type) {
+            0 => 0,
+            1 => handle.offset,
+            2 => (file.stat(io) catch return error.FileNotFound).size,
+            else => return error.NotImplemented,
+        };
+        const new_offset: u64 = if (offset >= 0)
+            std.math.add(u64, base, @intCast(offset)) catch
+                return error.FileNotFound
+        else blk: {
+            const magnitude: u64 = @intCast(-offset);
+            if (magnitude > base) return error.FileNotFound;
+            break :blk base - magnitude;
+        };
+        if (new_offset > std.math.maxInt(u32)) return error.FileNotFound;
+        handle.offset = new_offset;
+        var words: [4]u8 = undefined;
+        std.mem.writeInt(u32, &words, @intCast(new_offset), .little);
+        try self.sendReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            .{ .words = &words },
+        );
+    }
+
+    fn handleQueryInformation2(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len < 2) return error.InvalidParameter;
+        const handle = try self.findHandle(
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
+        if (handle.kind != .file) return error.BadFileId;
+        const stat = try statPath(io, handle.path);
+        const dos = dosTimestamp(
+            unixSecondsFromNanoseconds(stat.mtime.nanoseconds),
+        );
+        const attributes: u16 =
+            (if (!self.server.config.allow_put) fileattr16_readonly else 0);
+        const allocator = self.arena.allocator();
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendDosTimestamp(&words, allocator, dos);
+        try appendDosTimestamp(&words, allocator, dos);
+        try appendDosTimestamp(&words, allocator, dos);
+        try appendU32Le(&words, allocator, @truncate(stat.size));
+        try appendU32Le(&words, allocator, @truncate(stat.size));
+        try appendU16Le(&words, allocator, attributes);
+        try self.sendReply(allocator, transport, request, .{
+            .words = words.items,
+        });
+    }
+
+    fn handleSetInformation2(
+        self: *SessionState,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len < 14) return error.InvalidParameter;
+        const handle = try self.findHandle(
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
+        if (handle.kind != .file) return error.BadFileId;
+        try self.sendReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            .{},
+        );
+    }
+
+    fn handleNtRename(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (!self.server.config.allow_put) return error.WriteProtected;
+        if (request.words.len < 8) return error.InvalidParameter;
+        const allocator = self.arena.allocator();
+        var cursor = StringCursor{
+            .data = request.data,
+            .abs_base = request.data_abs,
+            .offset = 0,
+        };
+        const old_name = try cursor.takeBufferPath(allocator);
+        const new_name = try cursor.takeBufferPath(allocator);
+        if (isSmbRootPath(old_name) or isSmbRootPath(new_name)) {
+            return error.AccessDenied;
+        }
+        const real_old = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            old_name,
+        );
+        const real_new = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            new_name,
+        );
+        std.Io.Dir.cwd().rename(
+            real_old,
+            std.Io.Dir.cwd(),
+            real_new,
+            io,
+        ) catch |rename_error| return mapFilesystemError(rename_error);
+        try self.sendReply(allocator, transport, request, .{});
+    }
+
     fn handleOpenAndX(
         self: *SessionState,
         io: std.Io,
@@ -1234,23 +1905,14 @@ const SessionState = struct {
             }
         }
 
-        const stored_path = self.allocator.dupe(u8, real_path) catch {
-            if (file) |opened| opened.close(io);
-            return error.OutOfMemory;
-        };
-        const file_id = self.nextFileId();
-        self.handles.append(self.allocator, .{
-            .id = file_id,
-            .tree_id = request.tree_id,
-            .path = stored_path,
-            .kind = kind,
-            .access = access,
-            .file = file,
-        }) catch {
-            if (file) |opened| opened.close(io);
-            self.allocator.free(stored_path);
-            return error.OutOfMemory;
-        };
+        const file_id = try self.registerHandle(
+            request.tree_id,
+            real_path,
+            kind,
+            access,
+            file,
+            false,
+        );
 
         const attributes: u16 =
             (if (kind == .directory) fileattr16_directory else 0) |
@@ -1274,6 +1936,168 @@ const SessionState = struct {
         try appendU32Le(&words, allocator, action);
         try appendU32Le(&words, allocator, 0);
 
+        try self.sendReply(allocator, transport, request, .{
+            .words = words.items,
+        });
+    }
+
+    fn handleNtCreateAndX(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len != 48) return error.InvalidParameter;
+        const allocator = self.arena.allocator();
+        const params = request.words[4..];
+        const open_flags = readU32Le(params, 3);
+        const access_mask = readU32Le(params, 11);
+        const create_function = readU32Le(params, 31);
+        const create_options = readU32Le(params, 35);
+
+        const wants_read = (access_mask & (0x0001 | 0x0020)) != 0;
+        const wants_write = (access_mask & (0x0002 | 0x0004)) != 0;
+        const access: OpenAccess = if (wants_read and wants_write)
+            .read_write
+        else if (wants_read)
+            .read
+        else if (wants_write)
+            .write
+        else
+            .none;
+        if (wants_write and !self.server.config.allow_put) {
+            return error.WriteProtected;
+        }
+        const delete_on_close = (create_options & 0x1000) != 0;
+        if (delete_on_close and !self.server.config.allow_put) {
+            return error.WriteProtected;
+        }
+
+        const Target = enum { any, file, directory };
+        var target: Target = .any;
+        if ((open_flags & 0x0008) != 0) target = .directory;
+        if ((create_options & 0x0001) != 0) target = .directory;
+        if ((create_options & 0x0040) != 0) target = .file;
+
+        const smb_path = try self.decodeRawRequestPath(
+            allocator,
+            request,
+            0,
+        );
+        const real_path = try resolveSmbPath(
+            io,
+            allocator,
+            self.server.config.rootdir,
+            smb_path,
+        );
+        const existing = try statPathOptional(io, real_path);
+
+        var kind: OpenKind = .file;
+        var file: ?std.Io.File = null;
+        var action: u32 = action_exist_opened;
+
+        if (existing) |stat| {
+            if (stat.kind == .directory) {
+                if (target == .file) return error.NotAFile;
+                switch (create_function) {
+                    1, 3 => {
+                        kind = .directory;
+                        action = action_exist_opened;
+                    },
+                    0, 2, 4, 5 => return error.FileExists,
+                    else => return error.NotImplemented,
+                }
+            } else {
+                if (target == .directory) return error.NotADirectory;
+                switch (create_function) {
+                    0, 4, 5 => {
+                        if (access != .none) {
+                            file = try openExistingFile(
+                                io,
+                                real_path,
+                                access,
+                                true,
+                            );
+                        }
+                        action = action_exist_truncated;
+                    },
+                    1, 3 => {
+                        if (access != .none) {
+                            file = try openExistingFile(
+                                io,
+                                real_path,
+                                access,
+                                false,
+                            );
+                        }
+                        action = action_exist_opened;
+                    },
+                    2 => return error.FileExists,
+                    else => return error.NotImplemented,
+                }
+            }
+        } else {
+            const create_allowed = switch (create_function) {
+                0, 2, 3, 5 => true,
+                1, 4 => false,
+                else => return error.NotImplemented,
+            };
+            if (!create_allowed) return error.FileNotFound;
+            if (target == .directory) {
+                std.Io.Dir.cwd().createDir(
+                    io,
+                    real_path,
+                    .default_dir,
+                ) catch |create_error|
+                    return mapFilesystemError(create_error);
+                kind = .directory;
+            } else {
+                file = try createRegularFile(
+                    io,
+                    real_path,
+                    access,
+                    false,
+                    true,
+                );
+            }
+            action = action_no_exist_created;
+        }
+
+        const file_id = try self.registerHandle(
+            request.tree_id,
+            real_path,
+            kind,
+            access,
+            file,
+            delete_on_close,
+        );
+        const stat = try statPath(io, real_path);
+        const timestamp = filetimeFromNanoseconds(stat.mtime.nanoseconds);
+        const attributes: u32 =
+            (if (kind == .directory) @as(u32, 0x10) else 0) |
+            (if (!self.server.config.allow_put) @as(u32, 0x01) else 0);
+        const file_size: u64 = if (kind == .directory) 0 else stat.size;
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        try appendAndxHeader(&words, allocator);
+        words.append(allocator, 0) catch return error.OutOfMemory;
+        try appendU16Le(&words, allocator, file_id);
+        try appendU32Le(&words, allocator, action);
+        try appendU64Le(&words, allocator, timestamp);
+        try appendU64Le(&words, allocator, timestamp);
+        try appendU64Le(&words, allocator, timestamp);
+        try appendU64Le(&words, allocator, timestamp);
+        try appendU32Le(&words, allocator, attributes);
+        try appendU64Le(&words, allocator, file_size);
+        try appendU64Le(&words, allocator, file_size);
+        try appendU16Le(&words, allocator, 0);
+        try appendU16Le(&words, allocator, 0);
+        words.append(
+            allocator,
+            if (kind == .directory) 1 else 0,
+        ) catch return error.OutOfMemory;
         try self.sendReply(allocator, transport, request, .{
             .words = words.items,
         });
@@ -1431,6 +2255,32 @@ const SessionState = struct {
         );
     }
 
+    fn handleCloseTreeDisconnect(
+        self: *SessionState,
+        io: std.Io,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len < 6) return error.InvalidParameter;
+        try self.closeHandle(
+            io,
+            request.tree_id,
+            readU16Le(request.words, 0),
+        );
+        const tree_index = self.findTreeIndex(request.tree_id) orelse
+            return error.InvalidParameter;
+        self.closeHandlesForTree(io, request.tree_id);
+        self.clearSearchesForTree(request.tree_id);
+        _ = self.trees.orderedRemove(tree_index);
+        try self.sendReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            .{},
+        );
+    }
+
     fn handleFlush(
         self: *SessionState,
         io: std.Io,
@@ -1486,6 +2336,56 @@ const SessionState = struct {
         );
         if (handle.kind != .file) return error.BadFileId;
         // 对照上游：验证请求形状与 FID 后返回成功，不维护锁区间。
+        try self.sendReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            .{},
+        );
+    }
+
+    fn handleNtTransact(
+        self: *SessionState,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
+        if (request.words.len < 38) return error.InvalidParameter;
+        const setup_count = request.words[35];
+        if (request.words.len !=
+            38 + @as(usize, setup_count) * 2)
+        {
+            return error.InvalidParameter;
+        }
+        const subcommand = readU16Le(request.words, 36);
+        if (subcommand != nt_transact_subcmd_ioctl) {
+            return error.NotImplemented;
+        }
+        if (setup_count != 4) return error.InvalidParameter;
+        const function = (@as(u32, readU16Le(request.words, 40)) << 16) |
+            readU16Le(request.words, 38);
+        const is_fsctl = (request.words[44] & 0xff) != 0;
+        if (!is_fsctl) return error.NotImplemented;
+        switch (function) {
+            ntioctl_fsctl_is_volume_mounted => {},
+            ntioctl_fsctl_get_reparse_point => return error.NotAReparsePoint,
+            else => return error.NotImplemented,
+        }
+        try self.sendNtTransactReply(
+            self.arena.allocator(),
+            transport,
+            request,
+            &.{},
+            &.{},
+        );
+    }
+
+    fn handleNtCancel(
+        self: *SessionState,
+        transport: anytype,
+        request: *const Request,
+    ) Failure!void {
+        _ = try self.requireTree(request);
         try self.sendReply(
             self.arena.allocator(),
             transport,
@@ -1622,8 +2522,7 @@ const SessionState = struct {
 
     fn closeAllHandles(self: *SessionState, io: std.Io) void {
         for (self.handles.items) |*handle| {
-            if (handle.file) |file| file.close(io);
-            self.allocator.free(handle.path);
+            self.releaseHandle(io, handle.*);
         }
         self.handles.clearRetainingCapacity();
     }
@@ -1640,8 +2539,7 @@ const SessionState = struct {
                 continue;
             }
             const removed = self.handles.orderedRemove(index);
-            if (removed.file) |file| file.close(io);
-            self.allocator.free(removed.path);
+            self.releaseHandle(io, removed);
         }
     }
 
@@ -1682,6 +2580,67 @@ const SessionState = struct {
             .offset = offset,
         };
         return cursor.takeBufferPath(allocator);
+    }
+
+    fn decodeRawRequestPath(
+        self: *SessionState,
+        allocator: std.mem.Allocator,
+        request: *const Request,
+        offset: usize,
+    ) Failure![]u8 {
+        _ = self;
+        var cursor = StringCursor{
+            .data = request.data,
+            .abs_base = request.data_abs,
+            .offset = offset,
+        };
+        return cursor.takeRaw(
+            allocator,
+            request.isUnicode(),
+            true,
+        );
+    }
+
+    fn registerHandle(
+        self: *SessionState,
+        tree_id: u16,
+        path: []const u8,
+        kind: OpenKind,
+        access: OpenAccess,
+        file: ?std.Io.File,
+        delete_on_close: bool,
+    ) Failure!u16 {
+        const stored_path = self.allocator.dupe(u8, path) catch {
+            if (file) |opened| opened.close(self.io);
+            return error.OutOfMemory;
+        };
+        const file_id = self.nextFileId();
+        self.handles.append(self.allocator, .{
+            .id = file_id,
+            .tree_id = tree_id,
+            .path = stored_path,
+            .kind = kind,
+            .access = access,
+            .file = file,
+            .delete_on_close = delete_on_close,
+        }) catch {
+            if (file) |opened| opened.close(self.io);
+            self.allocator.free(stored_path);
+            return error.OutOfMemory;
+        };
+        return file_id;
+    }
+
+    fn releaseHandle(
+        self: *SessionState,
+        io: std.Io,
+        handle: OpenHandle,
+    ) void {
+        if (handle.file) |file| file.close(io);
+        if (handle.delete_on_close) {
+            std.Io.Dir.cwd().deleteFile(io, handle.path) catch {};
+        }
+        self.allocator.free(handle.path);
     }
 
     fn nextFileId(self: *SessionState) u16 {
@@ -1744,8 +2703,7 @@ const SessionState = struct {
         for (self.handles.items, 0..) |handle, index| {
             if (handle.tree_id != tree_id or handle.id != id) continue;
             const removed = self.handles.orderedRemove(index);
-            if (removed.file) |file| file.close(io);
-            self.allocator.free(removed.path);
+            self.releaseHandle(io, removed);
             return;
         }
         return error.BadFileId;
@@ -1809,6 +2767,58 @@ const SessionState = struct {
         body.appendSlice(allocator, para) catch return error.OutOfMemory;
         body.appendSlice(allocator, data) catch return error.OutOfMemory;
 
+        try self.sendReply(allocator, transport, request, .{
+            .words = words.items,
+            .data = body.items,
+        });
+    }
+
+    fn sendNtTransactReply(
+        self: *SessionState,
+        allocator: std.mem.Allocator,
+        transport: anytype,
+        request: *const Request,
+        para: []const u8,
+        data: []const u8,
+    ) Failure!void {
+        const response_words_len: usize = 36;
+        const base_abs = smb.SMB_HEADER_LEN + 1 + response_words_len + 2;
+        const para_offset = if (para.len == 0)
+            0
+        else
+            base_abs + 1;
+        const data_offset = if (data.len == 0)
+            0
+        else
+            base_abs + 1 + para.len;
+        if (para.len > std.math.maxInt(u32) or
+            data.len > std.math.maxInt(u32) or
+            data_offset > std.math.maxInt(u32))
+        {
+            return error.BadData;
+        }
+
+        var words: std.ArrayList(u8) = .empty;
+        defer words.deinit(allocator);
+        words.appendNTimes(allocator, 0, 3) catch
+            return error.OutOfMemory;
+        try appendU32Le(&words, allocator, @intCast(para.len));
+        try appendU32Le(&words, allocator, @intCast(data.len));
+        try appendU32Le(&words, allocator, @intCast(para.len));
+        try appendU32Le(&words, allocator, @intCast(para_offset));
+        try appendU32Le(&words, allocator, 0);
+        try appendU32Le(&words, allocator, @intCast(data.len));
+        try appendU32Le(&words, allocator, @intCast(data_offset));
+        try appendU32Le(&words, allocator, 0);
+        words.append(allocator, 0) catch return error.OutOfMemory;
+
+        var body: std.ArrayList(u8) = .empty;
+        defer body.deinit(allocator);
+        body.append(allocator, 0) catch return error.OutOfMemory;
+        body.appendSlice(allocator, para) catch
+            return error.OutOfMemory;
+        body.appendSlice(allocator, data) catch
+            return error.OutOfMemory;
         try self.sendReply(allocator, transport, request, .{
             .words = words.items,
             .data = body.items,
@@ -2374,6 +3384,38 @@ const StringCursor = struct {
     }
 };
 
+const RapCursor = struct {
+    data: []const u8,
+    offset: usize,
+
+    fn takeU16(self: *RapCursor) Failure!u16 {
+        if (self.offset + 2 > self.data.len) return error.BadData;
+        const value = readU16Le(self.data, self.offset);
+        self.offset += 2;
+        return value;
+    }
+
+    fn takeU32(self: *RapCursor) Failure!u32 {
+        if (self.offset + 4 > self.data.len) return error.BadData;
+        const value = readU32Le(self.data, self.offset);
+        self.offset += 4;
+        return value;
+    }
+
+    fn takeCString(self: *RapCursor) Failure![]const u8 {
+        if (self.offset >= self.data.len) return error.BadData;
+        const end = std.mem.indexOfScalarPos(
+            u8,
+            self.data,
+            self.offset,
+            0,
+        ) orelse return error.BadData;
+        const value = self.data[self.offset..end];
+        self.offset = end + 1;
+        return value;
+    }
+};
+
 fn normalizeString(
     allocator: std.mem.Allocator,
     input: []const u8,
@@ -2550,6 +3592,42 @@ fn buildShareEnumData(
         return error.OutOfMemory;
     data.appendSlice(allocator, "Netwox share\x00") catch
         return error.OutOfMemory;
+}
+
+fn appendRapCounts(
+    para: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    count: u16,
+    total: u16,
+) Failure!void {
+    try appendU16Le(para, allocator, 0);
+    try appendU16Le(para, allocator, 0);
+    try appendU16Le(para, allocator, count);
+    try appendU16Le(para, allocator, total);
+}
+
+fn appendRapAvailable(
+    para: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    available: usize,
+) Failure!void {
+    if (available > std.math.maxInt(u16)) return error.BadData;
+    try appendU16Le(para, allocator, 0);
+    try appendU16Le(para, allocator, 0);
+    try appendU16Le(para, allocator, @intCast(available));
+}
+
+fn appendFixedAsciiName(
+    data: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    name: []const u8,
+    field_size: usize,
+) Failure!void {
+    if (name.len >= field_size) return error.BadShareName;
+    const start = data.items.len;
+    data.appendNTimes(allocator, 0, field_size) catch
+        return error.OutOfMemory;
+    @memcpy(data.items[start .. start + name.len], name);
 }
 
 fn appendShareEnumItem(
@@ -2750,6 +3828,30 @@ fn currentUnixSeconds(io: std.Io) u32 {
     );
 }
 
+fn createRegularFile(
+    io: std.Io,
+    path: []const u8,
+    access: OpenAccess,
+    exclusive: bool,
+    truncate: bool,
+) Failure!?std.Io.File {
+    const file = std.Io.Dir.cwd().createFile(
+        io,
+        path,
+        .{
+            .read = access == .read or access == .read_write,
+            .truncate = truncate,
+            .exclusive = exclusive,
+            .permissions = std.Io.File.Permissions.fromMode(0o600),
+        },
+    ) catch |create_error| return mapFilesystemError(create_error);
+    if (access == .none) {
+        file.close(io);
+        return null;
+    }
+    return file;
+}
+
 fn parseRequest(frame: []const u8) Failure!Request {
     if (frame.len < smb.SMB_HEADER_LEN + 3) return error.BadData;
     if (!std.mem.eql(u8, frame[0..4], &.{ 0xff, 'S', 'M', 'B' })) {
@@ -2784,9 +3886,16 @@ fn isWriteCommand(command: u8) bool {
     return switch (command) {
         command_create_directory,
         command_delete_directory,
+        command_create,
+        command_create_temporary,
+        command_create_new,
+        command_flush,
         command_delete_file,
         command_rename,
+        command_set_information,
+        command_set_information2,
         command_write_andx,
+        command_nt_rename,
         => true,
         else => false,
     };
@@ -2796,6 +3905,13 @@ fn commandTraceName(command: u8) []const u8 {
     return switch (command) {
         command_create_directory => "netwox_smbsercmd_createdirectory",
         command_delete_directory => "netwox_smbsercmd_deletedirectory",
+        command_create => "netwox_smbsercmd_create",
+        command_create_temporary => "netwox_smbsercmd_createtemporary",
+        command_create_new => "netwox_smbsercmd_createnew",
+        command_check_directory => "netwox_smbsercmd_checkdirpath",
+        command_seek => "netwox_smbsercmd_seek",
+        command_query_information2 => "netwox_smbsercmd_queryinformation2",
+        command_set_information2 => "netwox_smbsercmd_setinformation2",
         command_close => "netwox_smbsercmd_close",
         command_flush => "netwox_smbsercmd_flush",
         command_delete_file => "netwox_smbsercmd_delete",
@@ -2806,8 +3922,10 @@ fn commandTraceName(command: u8) []const u8 {
         command_transaction => "netwox_smbsercmd_transaction",
         command_echo => "netwox_smbsercmd_echo",
         command_open_andx => "netwox_smbsercmd_openandx",
+        command_nt_create_andx => "netwox_smbsercmd_ntcreateandx",
         command_read_andx => "netwox_smbsercmd_readandx",
         command_write_andx => "netwox_smbsercmd_writeandx",
+        command_close_tree_disconnect => "netwox_smbsercmd_closetreedisconnect",
         command_transaction2 => "netwox_smbsercmd_transaction2",
         command_find_close2 => "netwox_smbsercmd_findclose2",
         command_tree_disconnect => "netwox_smbsercmd_treedisconnect",
@@ -2816,6 +3934,9 @@ fn commandTraceName(command: u8) []const u8 {
         command_logoff_andx => "netwox_smbsercmd_logoffandx",
         command_tree_connect_andx => "netwox_smbsercmd_treeconnectandx",
         command_query_information_disk => "netwox_smbsercmd_queryinformationdisk",
+        command_nt_transact => "netwox_smbsercmd_nttransact",
+        command_nt_cancel => "netwox_smbsercmd_ntcancel",
+        command_nt_rename => "netwox_smbsercmd_ntrename",
         else => "netwox_smbsercmd_unknown",
     };
 }
@@ -2849,6 +3970,7 @@ fn failureStatus(value: anyerror) u32 {
     if (value == error.AccessDenied) return 0xc000_0022;
     if (value == error.NotADirectory) return 0xc000_0103;
     if (value == error.NotAFile) return 0xc000_00ba;
+    if (value == error.NotAReparsePoint) return 0xc000_0275;
     if (value == error.DirectoryNotEmpty) return 0xc000_0101;
     if (value == error.QuotaExceeded) return 0xc000_0044;
     if (value == error.WriteProtected) return 0xc000_00a2;
@@ -3013,6 +4135,45 @@ fn filetimeFromNanoseconds(nanoseconds: i96) u64 {
     if (nanoseconds <= 0) return 0;
     const ticks: u64 = @intCast(@divTrunc(nanoseconds, 100));
     return ticks + windows_epoch_offset;
+}
+
+const DosTimestamp = struct {
+    date: u16,
+    time: u16,
+};
+
+fn dosTimestamp(unix_seconds: u32) DosTimestamp {
+    if (unix_seconds < std.time.epoch.dos) {
+        return .{ .date = 0, .time = 0 };
+    }
+    const epoch_seconds = std.time.epoch.EpochSeconds{
+        .secs = unix_seconds,
+    };
+    const year_day = epoch_seconds.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const day_seconds = epoch_seconds.getDaySeconds();
+    const year = @min(
+        year_day.year,
+        @as(std.time.epoch.Year, 2107),
+    );
+    const date: u16 =
+        (@as(u16, year - 1980) << 9) |
+        (@as(u16, month_day.month.numeric()) << 5) |
+        (@as(u16, month_day.day_index) + 1);
+    const time: u16 =
+        (@as(u16, day_seconds.getHoursIntoDay()) << 11) |
+        (@as(u16, day_seconds.getMinutesIntoHour()) << 5) |
+        (@as(u16, day_seconds.getSecondsIntoMinute()) >> 1);
+    return .{ .date = date, .time = time };
+}
+
+fn appendDosTimestamp(
+    list: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    timestamp: DosTimestamp,
+) Failure!void {
+    try appendU16Le(list, allocator, timestamp.date);
+    try appendU16Le(list, allocator, timestamp.time);
 }
 
 test "smb_server_allow_put_default_on" {
@@ -3182,6 +4343,13 @@ test "smb_server_share_enum" {
     std.mem.writeInt(u16, words[4..6], 1024, .little);
     std.mem.writeInt(u16, words[6..8], 16384, .little);
     words[8] = 16;
+    const parameter = [_]u8{
+        0,   0,   'W', 'r', 'L', 'e', 'h', 0,
+        'B', '1', '3', 'B', 'W', 'z', 0,   1,
+        0,   0,   16,
+    };
+    std.mem.writeInt(u16, words[18..20], @intCast(parameter.len), .little);
+    std.mem.writeInt(u16, words[20..22], 63, .little);
     try appendServerTestFrame(
         &exchange,
         allocator,
@@ -3190,7 +4358,7 @@ test "smb_server_share_enum" {
         2,
         1,
         &words,
-        &.{},
+        &parameter,
     );
 
     const events = [_]sock.FakeTcpEvent{.{ .data = exchange.items }};
@@ -3223,6 +4391,110 @@ test "smb_server_share_enum" {
     try std.testing.expectEqual(@as(u16, 44), readU16Le(shares, 36));
     try std.testing.expectEqualStrings("IPC", shares[40..43]);
     try std.testing.expectEqualStrings("Netwox share", shares[44..56]);
+}
+
+test "smb_server_rap_management_subcommands" {
+    const allocator = std.testing.allocator;
+    var exchange: std.ArrayList(u8) = .empty;
+    defer exchange.deinit(allocator);
+    try appendServerTestSession(&exchange, allocator, "IPC$");
+
+    var share_param: std.ArrayList(u8) = .empty;
+    defer share_param.deinit(allocator);
+    try appendU16Le(&share_param, allocator, rap_subcmd_netsharegetinfo);
+    share_param.appendSlice(allocator, "zWrLh\x00B13BWz\x00share\x00") catch
+        return error.OutOfMemory;
+    try appendU16Le(&share_param, allocator, 1);
+    try appendU16Le(&share_param, allocator, 4096);
+    try appendServerTestRap(
+        &exchange,
+        allocator,
+        share_param.items,
+    );
+
+    var server_param: std.ArrayList(u8) = .empty;
+    defer server_param.deinit(allocator);
+    try appendU16Le(&server_param, allocator, rap_subcmd_netservergetinfo);
+    server_param.appendSlice(allocator, "WrLh\x00B16BBDz\x00") catch
+        return error.OutOfMemory;
+    try appendU16Le(&server_param, allocator, 1);
+    try appendU16Le(&server_param, allocator, 4096);
+    try appendServerTestRap(
+        &exchange,
+        allocator,
+        server_param.items,
+    );
+
+    var wksta_param: std.ArrayList(u8) = .empty;
+    defer wksta_param.deinit(allocator);
+    try appendU16Le(&wksta_param, allocator, rap_subcmd_netwkstagetinfo);
+    wksta_param.appendSlice(allocator, "WrLh\x00zzzBBzz\x00") catch
+        return error.OutOfMemory;
+    try appendU16Le(&wksta_param, allocator, 10);
+    try appendU16Le(&wksta_param, allocator, 4096);
+    try appendServerTestRap(
+        &exchange,
+        allocator,
+        wksta_param.items,
+    );
+
+    var enum2_param: std.ArrayList(u8) = .empty;
+    defer enum2_param.deinit(allocator);
+    try appendU16Le(&enum2_param, allocator, rap_subcmd_netserverenum2);
+    enum2_param.appendSlice(allocator, "WrLehDO\x00B16BBDz\x00") catch
+        return error.OutOfMemory;
+    try appendU16Le(&enum2_param, allocator, 1);
+    try appendU16Le(&enum2_param, allocator, 4096);
+    try appendU32Le(&enum2_param, allocator, 0);
+    try appendServerTestRap(
+        &exchange,
+        allocator,
+        enum2_param.items,
+    );
+
+    const events = [_]sock.FakeTcpEvent{.{ .data = exchange.items }};
+    var client = sock.FakeTcpClient.init(allocator, &events);
+    defer client.deinit();
+    var server = Server.init(allocator, .{ .is_naked = true });
+    try server.serveConnection(std.testing.io, &client);
+
+    try std.testing.expectEqual(@as(usize, 7), client.sent.items.len);
+    for (client.sent.items[3..]) |wire| {
+        try std.testing.expectEqual(@as(u32, 0), testSmbStatus(wire));
+        try std.testing.expectEqual(
+            @as(usize, 20),
+            testSmbWords(wire).len,
+        );
+    }
+
+    const share_reply = client.sent.items[3];
+    const share_words = testSmbWords(share_reply);
+    const share_body = testSmbData(share_reply);
+    const share_data_offset = @as(usize, readU16Le(share_words, 14)) - 55;
+    const share_data = share_body[share_data_offset..];
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        share_data,
+        "Netwox share",
+    ) != null);
+
+    const server_reply = client.sent.items[4];
+    const server_words = testSmbWords(server_reply);
+    const server_body = testSmbData(server_reply);
+    const server_data_offset = @as(usize, readU16Le(server_words, 14)) - 55;
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        server_body[server_data_offset..],
+        "server",
+    ));
+
+    const enum_reply = client.sent.items[6];
+    const enum_words = testSmbWords(enum_reply);
+    const enum_body = testSmbData(enum_reply);
+    const enum_para_offset = @as(usize, readU16Le(enum_words, 8)) - 55;
+    const enum_para = enum_body[enum_para_offset..][0..8];
+    try std.testing.expectEqual(@as(u16, 1), readU16Le(enum_para, 4));
+    try std.testing.expectEqual(@as(u16, 1), readU16Le(enum_para, 6));
 }
 
 test "smb_server_verbose_debug_trace" {
@@ -3645,6 +4917,460 @@ test "smb_server_roundtrip_core" {
     );
     defer allocator.free(written);
     try std.testing.expectEqualStrings("abc", written);
+}
+
+test "smb_server_extended_commands_and_metadata" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path },
+    );
+    defer allocator.free(root);
+    const dir_path = try std.fs.path.join(allocator, &.{ root, "dir" });
+    defer allocator.free(dir_path);
+    try std.Io.Dir.cwd().createDir(io, dir_path, .default_dir);
+
+    var exchange: std.ArrayList(u8) = .empty;
+    defer exchange.deinit(allocator);
+    try appendServerTestSession(&exchange, allocator, "share");
+    const zero6 = [_]u8{ 0, 0, 0, 0, 0, 0 };
+    const zero8 = [_]u8{ 0, 0, 0, 0, 0, 0, 0, 0 };
+    var zero14 = [_]u8{
+        0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0,
+    };
+    std.mem.writeInt(u16, zero14[0..2], 1, .little);
+
+    var create_data: std.ArrayList(u8) = .empty;
+    defer create_data.deinit(allocator);
+    try appendAsciiBufferPath(&create_data, allocator, "created.txt");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_create,
+        0x0041,
+        2,
+        1,
+        &zero6,
+        create_data.items,
+    );
+
+    var new_data: std.ArrayList(u8) = .empty;
+    defer new_data.deinit(allocator);
+    try appendAsciiBufferPath(&new_data, allocator, "new.txt");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_create_new,
+        0x0041,
+        2,
+        1,
+        &zero6,
+        new_data.items,
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_create_new,
+        0x0041,
+        2,
+        1,
+        &zero6,
+        new_data.items,
+    );
+
+    var temp_data: std.ArrayList(u8) = .empty;
+    defer temp_data.deinit(allocator);
+    try appendAsciiBufferPath(&temp_data, allocator, "\\");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_create_temporary,
+        0x0041,
+        2,
+        1,
+        &zero6,
+        temp_data.items,
+    );
+
+    var dir_data: std.ArrayList(u8) = .empty;
+    defer dir_data.deinit(allocator);
+    try appendAsciiBufferPath(&dir_data, allocator, "dir");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_check_directory,
+        0x0041,
+        2,
+        1,
+        &.{},
+        dir_data.items,
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_check_directory,
+        0x0041,
+        2,
+        1,
+        &.{},
+        create_data.items,
+    );
+
+    var seek_begin: [8]u8 = @splat(0);
+    std.mem.writeInt(u16, seek_begin[0..2], 1, .little);
+    std.mem.writeInt(u16, seek_begin[2..4], 0, .little);
+    std.mem.writeInt(u32, seek_begin[4..8], 5, .little);
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_seek,
+        0x0041,
+        2,
+        1,
+        &seek_begin,
+        &.{},
+    );
+    var seek_current = seek_begin;
+    std.mem.writeInt(u16, seek_current[2..4], 1, .little);
+    std.mem.writeInt(u32, seek_current[4..8], 2, .little);
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_seek,
+        0x0041,
+        2,
+        1,
+        &seek_current,
+        &.{},
+    );
+    var seek_end = seek_begin;
+    std.mem.writeInt(u16, seek_end[2..4], 2, .little);
+    std.mem.writeInt(u32, seek_end[4..8], 0, .little);
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_seek,
+        0x0041,
+        2,
+        1,
+        &seek_end,
+        &.{},
+    );
+
+    const file_words = [_]u8{ 1, 0 };
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_query_information2,
+        0x0041,
+        2,
+        1,
+        &file_words,
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_set_information2,
+        0x0041,
+        2,
+        1,
+        &zero14,
+        &.{},
+    );
+
+    var nt_create_words: [48]u8 = @splat(0);
+    nt_create_words[0..4].* = .{ 0xff, 0, 0, 0 };
+    const nt_name = "nt-new.txt";
+    std.mem.writeInt(
+        u16,
+        nt_create_words[5..7],
+        @intCast(nt_name.len + 1),
+        .little,
+    );
+    std.mem.writeInt(u32, nt_create_words[15..19], 3, .little);
+    std.mem.writeInt(u32, nt_create_words[35..39], 2, .little);
+    var nt_create_data: [nt_name.len + 1]u8 = undefined;
+    @memcpy(nt_create_data[0..nt_name.len], nt_name);
+    nt_create_data[nt_name.len] = 0;
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_nt_create_andx,
+        0x0041,
+        2,
+        1,
+        &nt_create_words,
+        &nt_create_data,
+    );
+
+    var rename_data: std.ArrayList(u8) = .empty;
+    defer rename_data.deinit(allocator);
+    try appendAsciiBufferPath(&rename_data, allocator, "nt-new.txt");
+    try appendAsciiBufferPath(&rename_data, allocator, "nt-renamed.txt");
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_nt_rename,
+        0x0041,
+        2,
+        1,
+        &zero8,
+        rename_data.items,
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_nt_cancel,
+        0x0041,
+        2,
+        1,
+        &.{},
+        &.{},
+    );
+
+    var nt_transact_words: [46]u8 = @splat(0);
+    nt_transact_words[35] = 4;
+    std.mem.writeInt(u16, nt_transact_words[36..38], 2, .little);
+    std.mem.writeInt(
+        u16,
+        nt_transact_words[38..40],
+        @truncate(ntioctl_fsctl_is_volume_mounted),
+        .little,
+    );
+    std.mem.writeInt(
+        u16,
+        nt_transact_words[40..42],
+        @truncate(ntioctl_fsctl_is_volume_mounted >> 16),
+        .little,
+    );
+    nt_transact_words[44] = 1;
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_nt_transact,
+        0x0041,
+        2,
+        1,
+        &nt_transact_words,
+        &.{},
+    );
+    std.mem.writeInt(
+        u16,
+        nt_transact_words[38..40],
+        @truncate(ntioctl_fsctl_get_reparse_point),
+        .little,
+    );
+    std.mem.writeInt(
+        u16,
+        nt_transact_words[40..42],
+        @truncate(ntioctl_fsctl_get_reparse_point >> 16),
+        .little,
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_nt_transact,
+        0x0041,
+        2,
+        1,
+        &nt_transact_words,
+        &.{},
+    );
+
+    const close_tree_words = [_]u8{ 4, 0, 0, 0, 0, 0 };
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_close_tree_disconnect,
+        0x0041,
+        2,
+        1,
+        &close_tree_words,
+        &.{},
+    );
+    try appendServerTestFrame(
+        &exchange,
+        allocator,
+        command_close,
+        0x0041,
+        2,
+        1,
+        &close_tree_words,
+        &.{},
+    );
+
+    const events = [_]sock.FakeTcpEvent{.{ .data = exchange.items }};
+    var client = sock.FakeTcpClient.init(allocator, &events);
+    defer client.deinit();
+    var server = Server.init(allocator, .{
+        .rootdir = root,
+        .is_naked = true,
+    });
+    try server.serveConnection(io, &client);
+    try std.testing.expectEqual(@as(usize, 21), client.sent.items.len);
+
+    const expected_statuses = [_]u32{
+        0,
+        0,
+        0,
+        0,
+        0,
+        0xc000_0035,
+        0,
+        0,
+        0xc000_0103,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0xc000_0275,
+        0,
+        0xc000_000d,
+    };
+    for (client.sent.items, expected_statuses) |wire, expected| {
+        try std.testing.expectEqual(expected, testSmbStatus(wire));
+    }
+
+    const create_reply_words = testSmbWords(client.sent.items[3]);
+    try std.testing.expectEqual(@as(usize, 2), create_reply_words.len);
+    const created_file_id = readU16Le(create_reply_words, 0);
+    try std.testing.expect(created_file_id != 0);
+    const temp_reply_words = testSmbWords(client.sent.items[6]);
+    const temp_reply_data = testSmbData(client.sent.items[6]);
+    try std.testing.expectEqual(@as(usize, 2), temp_reply_words.len);
+    try std.testing.expect(temp_reply_data[0] == 0x04);
+    const temp_path_text = std.mem.sliceTo(temp_reply_data[1..], 0);
+    try std.testing.expect(std.mem.startsWith(u8, temp_path_text, "\\~smbtmp-"));
+
+    try std.testing.expectEqual(
+        @as(u32, 5),
+        readU32Le(testSmbWords(client.sent.items[9]), 0),
+    );
+    try std.testing.expectEqual(
+        @as(u32, 7),
+        readU32Le(testSmbWords(client.sent.items[10]), 0),
+    );
+    try std.testing.expectEqual(
+        @as(u32, 0),
+        readU32Le(testSmbWords(client.sent.items[11]), 0),
+    );
+    try std.testing.expectEqual(
+        @as(usize, 22),
+        testSmbWords(client.sent.items[12]).len,
+    );
+
+    const nt_create_reply = testSmbWords(client.sent.items[14]);
+    try std.testing.expectEqual(@as(usize, 68), nt_create_reply.len);
+    const nt_file_id = readU16Le(nt_create_reply, 5);
+    try std.testing.expect(nt_file_id != 0);
+    const renamed_path = try std.fs.path.join(
+        allocator,
+        &.{ root, "nt-renamed.txt" },
+    );
+    defer allocator.free(renamed_path);
+    _ = try statPath(io, renamed_path);
+    try std.testing.expectEqual(
+        @as(usize, 36),
+        testSmbWords(client.sent.items[17]).len,
+    );
+
+    const created_path = try std.fs.path.join(
+        allocator,
+        &.{ root, "created.txt" },
+    );
+    defer allocator.free(created_path);
+    _ = try statPath(io, created_path);
+}
+
+const ConcurrentProbeState = struct {
+    io: std.Io,
+    entered: std.atomic.Value(usize) = .init(0),
+    overlap: std.atomic.Value(bool) = .init(false),
+    closed: std.atomic.Value(usize) = .init(0),
+};
+
+const ConcurrentProbeTransport = struct {
+    state: *ConcurrentProbeState,
+    closed: bool = false,
+
+    pub fn write(self: *ConcurrentProbeTransport, data: []const u8) !void {
+        _ = self;
+        _ = data;
+    }
+
+    pub fn read(
+        self: *ConcurrentProbeTransport,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) !sock.TcpReadResult {
+        _ = buffer;
+        _ = timeout_ms;
+        _ = self.state.entered.fetchAdd(1, .acq_rel);
+        var attempts: usize = 0;
+        while (attempts < 50) : (attempts += 1) {
+            if (self.state.entered.load(.acquire) >= 2) {
+                self.state.overlap.store(true, .release);
+                break;
+            }
+            std.Io.sleep(
+                self.state.io,
+                std.Io.Duration.fromMilliseconds(1),
+                .awake,
+            ) catch break;
+        }
+        _ = self.state.entered.fetchSub(1, .acq_rel);
+        return .ended;
+    }
+
+    pub fn remoteIp(self: *const ConcurrentProbeTransport) ?IpAddress {
+        _ = self;
+        return null;
+    }
+
+    pub fn close(self: *ConcurrentProbeTransport) void {
+        if (self.closed) return;
+        self.closed = true;
+        _ = self.state.closed.fetchAdd(1, .acq_rel);
+    }
+};
+
+const ConcurrentProbeServer = struct {
+    state: *ConcurrentProbeState,
+    remaining: usize,
+
+    pub fn accept(self: *ConcurrentProbeServer) anyerror!ConcurrentProbeTransport {
+        if (self.remaining == 0) return error.DataEnded;
+        self.remaining -= 1;
+        return .{ .state = self.state };
+    }
+
+    pub fn close(self: *ConcurrentProbeServer) void {
+        _ = self;
+    }
+};
+
+test "smb_server_serve_runs_clients_concurrently" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var state = ConcurrentProbeState{ .io = threaded.io() };
+    var listener = ConcurrentProbeServer{
+        .state = &state,
+        .remaining = 2,
+    };
+    var server = Server.init(std.testing.allocator, .{});
+    try server.serve(threaded.io(), &listener);
+    try std.testing.expect(state.overlap.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 2), state.closed.load(.acquire));
 }
 
 const TestBridge = struct {
@@ -4151,6 +5877,34 @@ fn appendServerTestTransaction2(
     );
 }
 
+fn appendServerTestRap(
+    output: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    parameter: []const u8,
+) Failure!void {
+    var words: [28]u8 = @splat(0);
+    std.mem.writeInt(u16, words[4..6], 1024, .little);
+    std.mem.writeInt(u16, words[6..8], 16384, .little);
+    words[8] = 16;
+    std.mem.writeInt(
+        u16,
+        words[18..20],
+        @intCast(parameter.len),
+        .little,
+    );
+    std.mem.writeInt(u16, words[20..22], 63, .little);
+    try appendServerTestFrame(
+        output,
+        allocator,
+        0x25,
+        0x0041,
+        2,
+        1,
+        &words,
+        parameter,
+    );
+}
+
 fn appendServerTestSession(
     output: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
@@ -4271,6 +6025,16 @@ fn appendTestBufferPath(
     try appendUtf16Plain(&utf16, allocator, path);
     output.appendSlice(allocator, utf16.items) catch
         return error.OutOfMemory;
+}
+
+fn appendAsciiBufferPath(
+    output: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    path: []const u8,
+) Failure!void {
+    output.append(allocator, 0x04) catch return error.OutOfMemory;
+    output.appendSlice(allocator, path) catch return error.OutOfMemory;
+    output.append(allocator, 0) catch return error.OutOfMemory;
 }
 
 fn testSmbWords(wire_frame: []const u8) []const u8 {

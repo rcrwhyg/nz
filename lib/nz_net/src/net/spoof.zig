@@ -1,9 +1,8 @@
-//! 伪造发送通道（对照 `spec/netwib/net-spoof.md`；首期切片）。
+//! 伪造发送通道（对照 `spec/netwib/net-spoof.md`）。
 //!
-//! 已实现：链路路径 `LinkSpoof` + `send(frame)`（Linux AF_PACKET 裸 syscall、
-//! macOS BPF write），IPv4/IPv6 `IpSpoof` 策略与 Linux raw/link、macOS raw
-//! IPv4 发送及 link 路径按最小 MTU 分片；假后端（记录发出的帧）供测试。
-//! 待续（见 spec）：Windows、macOS raw IPv6。
+//! Linux 支持 AF_PACKET 链路与 raw IPv4/IPv6；macOS 支持 BPF 链路与 raw
+//! IPv4。Darwin 内核在 raw IPv6 发送时始终自行构造 IPv6 头，无法伪造源地址，
+//! 因此 macOS raw IPv6 返回 `NotAvailable`，`best`/link 策略继续走 BPF。
 //!
 //! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
 //! `require-privileged-tests` 禁止跳过。仅本机/实验室/书面授权目标。
@@ -51,7 +50,15 @@ fn minimumPacketLength(family: IpFamily) usize {
     };
 }
 
-/// 真链路发送通道（Linux；其他平台后端待交付）。
+/// 当前平台是否支持 raw IPv6 伪造。
+///
+/// Darwin 的 raw IPv6 socket 由内核强制构造 IPv6 头，不能指定源地址；
+/// Windows 不在本仓库零依赖平台范围，因此只有 Linux 返回 true。
+pub fn supportsRawIpv6() bool {
+    return builtin.target.os.tag == .linux;
+}
+
+/// 真链路发送通道（Linux AF_PACKET / macOS BPF）。
 pub const LinkSpoof = struct {
     fd: i32,
     ifindex: u32,
@@ -61,7 +68,7 @@ pub const LinkSpoof = struct {
         _ = io;
         if (comptime builtin.target.os.tag == .linux) return openLinux(device);
         if (comptime builtin.target.os.tag == .macos) return openMac(device);
-        return err.Error.NotImplemented;
+        return err.Error.NotAvailable;
     }
 
     fn openLinux(device: []const u8) err.Error!LinkSpoof {
@@ -90,7 +97,7 @@ pub const LinkSpoof = struct {
         if (comptime builtin.target.os.tag == .macos) {
             return bpf.writeFrame(self.fd, frame);
         }
-        return err.Error.NotImplemented;
+        return err.Error.NotAvailable;
     }
 
     /// 链路通道的 DLT（当前仅以太网）。
@@ -251,7 +258,7 @@ pub const IpSpoofStrategy = enum {
     }
 };
 
-/// Linux raw IPv4/IPv6 发送通道（其他平台返回 NotImplemented）。
+/// Linux raw IPv4/IPv6、macOS raw IPv4 发送通道。
 pub const RawIpSpoof = struct {
     fd: i32,
     family: IpFamily,
@@ -269,11 +276,11 @@ pub const RawIpSpoof = struct {
         if (comptime builtin.target.os.tag == .macos) {
             return openForFamilyMac(family);
         }
-        return err.Error.NotImplemented;
+        return err.Error.NotAvailable;
     }
 
     fn openForFamilyMac(family: IpFamily) err.Error!RawIpSpoof {
-        if (family != .ipv4) return err.Error.NotImplemented;
+        if (family != .ipv4) return err.Error.NotAvailable;
         const fd = mac_socket(mac_af_inet, mac_sock_raw, mac_ipproto_raw);
         if (fd < 0) return err.Error.System;
         errdefer _ = mac_close(fd);
@@ -334,11 +341,11 @@ pub const RawIpSpoof = struct {
         if (comptime builtin.target.os.tag == .macos) {
             return self.sendMac(packet);
         }
-        return err.Error.NotImplemented;
+        return err.Error.NotAvailable;
     }
 
     fn sendMac(self: *RawIpSpoof, packet: []const u8) err.Error!void {
-        if (self.family != .ipv4) return err.Error.NotImplemented;
+        if (self.family != .ipv4) return err.Error.NotAvailable;
         const packet_family = familyForPacket(packet) orelse
             return err.Error.InvalidParameter;
         if (packet_family != .ipv4 or packet.len < minimumPacketLength(.ipv4)) {
@@ -781,12 +788,43 @@ test "spoof_real_privileged_probe" {
         => last_error = open_error,
         else => return open_error,
     }
+    if (comptime builtin.target.os.tag == .linux) {
+        if (RawIpSpoof.openForFamily(io, .ipv6)) |raw_value| {
+            var raw = raw_value;
+            raw.close();
+            available = true;
+        } else |open_error| switch (open_error) {
+            error.NotAvailable,
+            error.NotImplemented,
+            error.System,
+            => {
+                if (build_options.require_privileged_tests) {
+                    return open_error;
+                }
+                last_error = open_error;
+            },
+            else => return open_error,
+        }
+    }
 
     if (!available) {
         if (build_options.require_privileged_tests) {
             return last_error orelse err.Error.NotAvailable;
         }
         return error.SkipZigTest;
+    }
+}
+
+test "spoof_raw_ipv6_platform_matrix" {
+    try std.testing.expectEqual(
+        builtin.target.os.tag == .linux,
+        supportsRawIpv6(),
+    );
+    if (comptime builtin.target.os.tag == .macos) {
+        try std.testing.expectError(
+            err.Error.NotAvailable,
+            RawIpSpoof.openForFamilyMac(.ipv6),
+        );
     }
 }
 

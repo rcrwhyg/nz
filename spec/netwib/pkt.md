@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll 与 IPv4/IPv6/ARP/RARP/IPX 载荷转换 + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排已实现；剩余 layer/packet 统一封装与完整 ICMP 码点待续）
+- 状态：implemented（Eth+IPv4+UDP + ARP/RARP + IPv4 options + TCP 头/options + ICMPv4 上游 11 种实现类型 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链/五类扩展头/分片 + conv 八类 DLT 与 IPv4/IPv6/ARP/RARP/IPX 转换 + checksum + IPv4/IPv6 重组与 TCP 序号重排 + layer/packet 统一链路/IP/传输封装）
 
 ## 能力
 
@@ -40,6 +40,7 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 ## 非目标
 
 - 不是 Wireshark 式协议树；DNS/DHCP 等「extended」解码可后置到 shw/应用 spec
+- ICMPv4 只覆盖上游 `pkt/icmp4.c` 实际实现的 11 种类型；上游枚举中标注 `NI` 的其余码点不作为复刻缺口
 - IPv6 Hop-by-Hop/Destination options 保持上游不透明字节，不解析 option 类型树
 - 不把 TCP 字节流拼装当作 netwib 复刻能力；上游只提供序号重排，完整应用流重组不属于本 spec
 - 不在本 spec 做 IO（sniff/spoof）
@@ -259,6 +260,20 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - [x] `ip4opt_timestamp_all_flags_roundtrip`
 - [x] `ip4opt_rejects_invalid_and_truncated_options`
 
+## layer / packet 统一封装（2026-12-10）
+
+- 新增 `pkt/layer.zig`：`LinkHeader` 统一 encoding 与按 DLT 解码 ether、raw/raw4/raw6、null、loop、ppp、linux-sll；`decodeTransport` / `encodeTransport` 复用现有 UDP、TCP、ICMPv4、ICMPv6 codec，并按 IPv4/IPv6 伪头自动计算校验和。
+- 新增 `pkt/packet.zig`：`Packet` 组合 `LinkHeader`、`NetworkLayer`（IPv4/IPv6/ARP）与 `TransportHeader`；编码自动填 EtherType、IP protocol/Next Header、IPv4 IHL/总长/校验和、IPv6 扩展链末 Next Header；解码支持从链路或 raw IP 起解，未知传输协议保留原始载荷，IPv6 扩展链按 `ip6ext` 语义保留。
+- ICMPv4 类型收口：上游 `pkt/icmp4.c` 实际实现 0/3/4/5/8/11/12/13/14/15/16 共 11 种类型，`nz` 的 `Icmp4Type` 与之逐一对应；其余码点在上游明确标注 `NI`，不再列为缺口。
+- [x] `layer_link_dlts_roundtrip`
+- [x] `layer_unknown_link_protocol_is_preserved`
+- [x] `packet_eth_ipv4_udp_autofill_and_decode`
+- [x] `packet_raw_ipv6_tcp_with_extension`
+- [x] `packet_ipv4_icmp4_and_ipv6_icmp6`
+- [x] `packet_link_arp_infers_type_and_decodes`
+- [x] `packet_unknown_transport_preserves_payload`
+- [x] `packet_rejects_mismatched_transport_and_truncated_input`
+
 ## TCP options（2026-12-10）
 
 - 新增 `pkt/tcpopt.zig`（导出于 `nz_net.pkt.tcpopt`）：END、NOOP、MSS、
@@ -274,11 +289,12 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：ICMPv6 已覆盖 netwib 的 11 种报文及 5 种
-Neighbor Discovery options；IPv4/IPv6 重组允许缺片丢弃、拒绝冲突重叠并
-规范化 IPv6 原子分片；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式
-拒绝）；layer/packet 统一封装、全部 ICMP 码点与稀有 DLT 后续列出。IPv6
-扩展内 option 与完整 TCP 流重组已明确列为非目标。
+库代码目标 ≥ 95%。缺口与理由：ICMPv4/ICMPv6 均覆盖 netwib 实际实现的
+11 种报文，ICMPv6 另覆盖 5 种 Neighbor Discovery options；IPv4/IPv6 重组
+允许缺片丢弃、拒绝冲突重叠并规范化 IPv6 原子分片；ARP 仅 Ethernet/IPv4
+形态（其它 htype/ptype 显式拒绝）；`layer`/`packet` 已覆盖当前八类 DLT 与
+IPv4/IPv6/ARP 组合，未列入的上游 `NI` ICMP 码点、IPv6 扩展内 option 语义、
+完整 TCP 流重组与稀有 DLT 明确为非目标。
 
 ## 依赖
 

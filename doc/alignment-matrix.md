@@ -40,8 +40,8 @@
 | 工具 spec 有未勾选项 | 0 |
 | 含 `NotImplemented` 返回证据的工具 | 101 |
 | `NotImplemented` 去重源文件 | 101 |
-| `NotImplemented` 去重生产返回 | 255 |
-| `partial` 库 spec | 4 |
+| `NotImplemented` 去重生产返回 | 243 |
+| `partial` 库 spec | 0 |
 | 库 spec 未勾选验收 | 0 |
 
 ## 工具矩阵
@@ -135,12 +135,12 @@
 | 84 | scheduled | n/a | 6/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 parameter problem |
 | 85 | scheduled | n/a | 4/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4 source quench |
 | 86 | scheduled | n/a | 6/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 redirect |
-| 87 | cli | review | 11/11 | 元数据:default | implemented | 0 | 4 | 匹配 | TCP client |
-| 88 | cli | review | 11/11 | 元数据:default | implemented | 0 | 3 | 匹配 | UDP client |
-| 89 | cli | review | 9/9 | 元数据:default | implemented | 0 | 4 | 匹配 | TCP server |
-| 90 | cli | review | 9/9 | 元数据:default | implemented | 0 | 3 | 匹配 | UDP server |
-| 91 | cli | review | 9/9 | 元数据:default | implemented | 0 | 6 | 匹配 | TCP server multiclients |
-| 92 | cli | review | 9/9 | 元数据:default | implemented | 0 | 5 | 匹配 | UDP server multiclients |
+| 87 | cli | review | 11/11 | 元数据:default | implemented | 0 | 1 | 匹配 | TCP client |
+| 88 | cli | review | 11/11 | 元数据:default | implemented | 0 | 1 | 匹配 | UDP client |
+| 89 | cli | review | 9/9 | 元数据:default | implemented | 0 | 2 | 匹配 | TCP server |
+| 90 | cli | review | 9/9 | 元数据:default | implemented | 0 | 1 | 匹配 | UDP server |
+| 91 | cli | review | 9/9 | 元数据:default | implemented | 0 | 5 | 匹配 | TCP server multiclients |
+| 92 | cli | review | 9/9 | 元数据:default | implemented | 0 | 3 | 匹配 | UDP server multiclients |
 | 93 | cli | review | 14/14 | 元数据:default | implemented | 0 | 4 | 匹配 | TCP remote administration server |
 | 94 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | TCP remote administration client (exec) |
 | 95 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | TCP remote administration client (get file) |
@@ -277,7 +277,3 @@
 
 | 模块 | 状态 | 已勾选 | 未勾选 | 文件 |
 |---|---|---:|---:|---|
-| `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
-| `net-spoof` | partial | 8 | 0 | `spec/netwib/net-spoof.md` |
-| `pkt` | partial | 75 | 0 | `spec/netwib/pkt.md` |
-| `proto-smb` | partial | 18 | 0 | `spec/netwib/proto-smb.md` |

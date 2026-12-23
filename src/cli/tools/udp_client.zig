@@ -91,7 +91,6 @@ pub fn runUdpClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var client = client_socket.openUdpClient(
                 ctx.io,
@@ -133,7 +132,6 @@ pub fn runUdpClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var transport = UdpTransport(@TypeOf(client)){ .client = client };
             try client_common.execute(
                 ctx,
@@ -145,22 +143,6 @@ pub fn runUdpClientWith(
             );
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) UdpClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual UDP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return error.NotImplemented;
     }
 }
 

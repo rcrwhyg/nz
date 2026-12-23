@@ -2,7 +2,7 @@
 
 - 模块：net / sock
 - 对照：`netwib-doc_html/` socket 段 + `net/sock*.h`；netwox `modules/sock.c`
-- 状态：partial（首期：UDP 客户端/服务端、TCP 客户端远端连接、TCP 监听服务端与对应假通道；VIRT、TCP 客户端本地绑定与 IP 选项注入待续）
+- 状态：implemented（REAL/REALEASY/VIRT 的 UDP/TCP 客户与单/多客户服务端；TCP 客户端本地绑定、IPv4 `IP_OPTIONS` 注入、假通道、VIRT 链路状态机与 TCP 多客户端并行回显）
 
 ## 能力
 
@@ -38,7 +38,9 @@
   `.data` / `.ended` / `.timeout`，`localPort` / `localIp` 返回系统分配
   的本地端口与本端 IP，
   `close` 幂等；首期仅支持非虚拟远端连接。macOS/Linux 使用
-  `std.posix.poll` 等待，Windows 暂显式返回 `NotImplemented`。
+  `std.posix.poll` 等待；TCP 客户端显式本地地址/端口时在 Unix 先绑定再连接，
+  并可用 `IP_OPTIONS` 在连接前注入 IPv4 options。Windows `std.Io` 无本地绑定/
+  socket option 注入接口，明确返回 `NotImplemented`。
 - `FakeTcpClient` 记录每次写出与超时参数，按 `FakeTcpEvent` 脚本分片回放
   数据、EOF 或超时，并用 `local_port` / `local_ip` 提供测试本地端点；
   超出调用方缓冲的数据保留到后续读取。
@@ -53,9 +55,21 @@
   TCP，`accept` 返回带真实对端地址、本端地址与本地端口的 `TcpClient`，
   `localPort` 返回系统绑定端口，`close` 幂等；`FakeTcpServer` 按脚本交付
   `FakeTcpConnection` 并在脚本耗尽时返回 `DataEnded`。
-- 当前 VIRT、TCP 客户端本地绑定与 IPv4/IPv6 选项注入显式返回
-  `NotImplemented` 或保持后续切片，不静默降级。TCP 多客户服务端首期按
-  顺序接受/处理连接，每连接线程化待后续切片。
+- TCP 客户端本地绑定已落地：显式 `local_ip`/`local_port` 或 IPv4 options
+  存在时，Unix 先按 `std.Io.net.IpAddress.bind` 绑定流套接字，再通过 POSIX
+  `connect` 连接；绑定 `local_port == 0` 后从 `getsockname` 读回系统分配端口。
+  UDP 客户/服务端、TCP 客户/监听在 Unix 均通过 `setsockopt(IP_OPTIONS)` 注入
+  合法（≤40 字节、4 字节对齐）的 IPv4 options，并用 `getsockopt` 验证。
+- VIRT 已落地到 `net/sock_virt.zig`：`SockInfo` 的完整虚拟配置（网卡、本地 IP、
+  本地 MAC、客户端远端 IP/MAC）打开 `Sniff` + `LinkSpoof` 组合通道，直接构造
+  Ethernet/IP/UDP 或 Ethernet/IP/TCP 帧；UDP 客户/服务端支持端口匹配、来源学习
+  与 `sendTo` 回写，TCP 状态机覆盖三次握手、序号确认、最多 16 段有限乱序缓存、
+  PSH/ACK、FIN/RST 与 5 次重传。虚拟端口为 0 时随机取 1024–65535。
+- TCP 多客户服务端在 `TcpServer.accept` 层面可并发接受连接，每连接返回独立的
+  `TcpClient`；工具 91 `tcp-mulser` 通过 `std.Io.Group` 为每个连接并行运行
+  echo 状态机，并用互斥锁串行化屏幕输出。`sock_virt_real_probe` 在 Linux/macOS
+  真机上打开/关闭 Sniff+LinkSpoof 通道，CI 特权步骤以
+  `-Drequire-privileged-tests=true` 禁止跳过，不发帧。
 - 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
   仍只依赖假通道，不对公网、不依赖 root。
 - `serverLocalIp` 统一 Udp/Tcp 服务端未指定 `local_ip` 时的地址族选择；
@@ -63,10 +77,11 @@
   客户端在回环完成 request/response 往返。
 - `effectiveClientInitMode` 同时检查 `init_mode` 与 `device` / 源/目的 MAC；
   虚拟字段存在时，即使调用方保留默认 `.real`，UDP/TCP 客户端也按 VIRT
-  显式返回 `NotImplemented`，不静默走真实套接字。
+  路由；缺少设备/本地 IP/必要 MAC 时返回 `InvalidParameter`，完整配置进入虚拟
+  通道，不静默走真实套接字。
 - `FakePortAllocator` 在 1024–65535 循环分配确定性端口；
   `FakeUdpClient.initWithInfo` / `FakeTcpClient.initWithInfo` 按 REAL 配置
-  模拟 `local_port == 0` 时由系统分配临时端口。
+  模拟 `local_port == 0` 时由系统分配临时端口；显式本地 IP/端口原样保留。
 - `sock_real_ignored_in_ci` 直接打开真实 UDP 客户端绑定 `0.0.0.0:0`，
   断言系统分配非零本地端口并关闭；端点仅为 `127.0.0.1:9` 的本地配置，
   不发包、不访问外网，平台不支持时显式跳过。
@@ -76,35 +91,42 @@
 - 不在本 spec 定义 perf 消息格式（见 [transport/_common.md](../netwox/transport/_common.md)）
 - 不为每个工具复制 keyboard 循环
 - 不对公网连未授权目标
+- IPv6 extensions 对照上游 `net/sock.c` 仅保存字段，不注入系统套接字，不把该字段
+  伪装成已生效能力
+- Windows 的 `std.Io` 无本地绑定/socket option/VIRT 后端；Linux/macOS 为 CI 与
+  特权探针覆盖的受支持平台
 
 ## 验收
 
 - [x] `sock_udp_init_mode_routing`：REAL/REALEASY/VIRT 分类
-- [x] `sock_udp_client_rejects_virt_options_and_family_mismatch`：未实现路径与地址族冲突显式失败
+- [x] `sock_udp_client_virt_family_and_ip_options`：VIRT 缺参、地址族冲突、非法 options 显式失败；REAL `IP_OPTIONS` 成功注入
 - [x] `sock_fake_udp_records_send_and_replies`：假客户端记录发送、超时并回放响应
 - [x] `sock_std_address_mapping_preserves_family_and_port`：地址族与端口映射
-- [x] `sock_udp_server_rejects_virt_options_and_wrong_type`：服务端类型/未实现路径显式失败
+- [x] `sock_udp_server_virt_ip_options_and_wrong_type`：服务端类型/非法 options 显式失败；合法 IPv4 options 注入且 IPv6 extension 字段保留
 - [x] `sock_fake_udp_server_records_reply_to_requester`：假服务端按来源回写
-- [x] `sock_tcp_client_rejects_virt_local_bind_and_options`：首期未实现的 TCP 路径与非法端点显式失败
+- [x] `sock_tcp_client_rejects_virt_and_supports_local_bind_options`：VIRT 缺参/非法端点显式失败；Unix 本地绑定 + IPv4 options 后完成回环 TCP 往返
 - [x] `sock_fake_tcp_records_query_and_streams_replies`：假 TCP 记录写出、按缓冲分片回放并报告超时/EOF
 - [x] `sock_tcp_line_reader_handles_lf_crlf_bare_cr_and_fragments`：跨分片文本行与三种行结束符
 - [x] `sock_tcp_line_reader_strips_trailing_cr_at_eof`：EOF 非空尾行清洗
 - [x] `sock_tcp_line_reader_timeout_zero_expires_immediately`：零超时立即到期与已缓冲完整行
 - [x] `sock_tcp_line_reader_raw_read_drains_buffered_body`：行解析后原始续读不丢预读字节
-- [x] `sock_tcp_server_rejects_virt_options_and_wrong_type`：监听首期未实现路径与错误类型显式失败
+- [x] `sock_tcp_server_virt_ip_options_and_wrong_type`：监听类型/非法 options 显式失败；合法 IPv4 options 注入
 - [x] `sock_tcp_server_loopback_accept_roundtrip`：真实回环监听、接受、对端/本地端口与双向收发
 - [x] `sock_tcp_server_accepted_local_address_on_wildcard_bind`：通配监听接受后保留实际本端 IP
 - [x] `sock_fake_tcp_server_yields_scripted_clients`：假服务端按脚本交付连接并结束
 - [x] `sock_server_realeasy_ip4`：未给 `--src-ip` + 缺省 `--iptype` 走 ip4 REALEASY，通配绑定并完成 IPv4 UDP 往返
-- [x] `sock_virt_when_device_set`：客户给 `--device` 时或字段推导为 VIRT，UDP/TCP 真实客户端均显式拒绝
-- [x] `sock_src_port_zero_system`：REAL UDP/TCP 客户 `--src-port 0` 由假后端分配非零临时端口；UDP 显式端口保留，TCP 显式端口按当前真实路径拒绝
+- [x] `sock_virt_when_device_set`：客户给 `--device`/MAC 时推导为 VIRT；缺完整虚拟参数显式 `InvalidParameter`，不静默走 REAL
+- [x] `sock_src_port_zero_system`：REAL UDP/TCP 客户 `--src-port 0` 由假后端分配非零临时端口；显式 UDP/TCP 本地端口保留
+- [x] `virt_udp_packet_observation_matches_built_frame`：VIRT UDP 构造帧可由链路解码器还原端点和载荷
+- [x] `virt_tcp_core_reorders_acknowledges_and_handles_fin`：VIRT TCP 乱序缓存、ACK 序号推进与 FIN 占号
+- [x] `sock_virt_real_probe`：Linux/macOS 特权步骤真实打开/关闭 VIRT Sniff+LinkSpoof 通道，禁止跳过
 - [x] `sock_real_ignored_in_ci`：真实回环 UDP 客户端由系统分配非零本地端口；不支持平台跳过
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口：特权网络路径在 CI 不计入覆盖；TCP 客户端本地
-绑定、每客户端线程化、VIRT 与 IP 选项尚待后续切片，Windows TCP 读取
-超时也待迁移到 `std.Io` 可移植等待接口。
+库代码目标 ≥ 95%。缺口：特权网络路径在 CI 不计入覆盖；VIRT 真实报文交互
+依赖网卡权限，CI 只做通道打开/关闭探针，协议打包与 TCP 状态机由纯协议测试
+覆盖；Windows `std.Io` 平台能力按非目标隔离。
 
 ## 依赖
 

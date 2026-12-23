@@ -32,3 +32,5 @@ pn = "pn"
 nieve = "nieve"
 sur = "sur"
 ue = "ue"
+# Zig std.posix errno member spelling.
+ACCES = "ACCES"

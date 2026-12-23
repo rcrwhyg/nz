@@ -1,16 +1,15 @@
-//! 套接字能力（首期切片：UDP 客户/服务端与 TCP 客户端 REAL 路径 +
-//! 假通道）。
+//! 套接字能力（系统套接字、假通道与实时虚拟链路）。
 //!
-//! 对照 `spec/netwib/net-sock.md` 与 netwox `modules/sock.c`：当前交付
-//! `UdpClient`、`UdpServer`、`TcpClient`（系统套接字）、带超时的接收、
-//! `close` 及对应假通道。虚拟套接字、TCP 服务端与 IPv4/IPv6 选项注入
-//! 留在后续切片。
+//! 对照 `spec/netwib/net-sock.md` 与 netwox `modules/sock.c`：交付
+//! UDP/TCP 客户与单/多客户服务端、带超时的接收、IPv4 options 注入、
+//! TCP 客户端本地绑定、VIRT 链路通道与对应假后端。
 
 const std = @import("std");
 const builtin = @import("builtin");
 const err = @import("../err.zig");
 const ip = @import("ip.zig");
 const ethernet = @import("ethernet.zig");
+const sock_virt = @import("sock_virt.zig");
 
 pub const IpAddress = ip.IpAddress;
 pub const Ipv4Address = ip.Ipv4Address;
@@ -73,10 +72,12 @@ pub const SockInfo = struct {
     source_ethernet: ?EthernetAddress = null,
     /// 虚拟套接字目的 MAC。
     destination_ethernet: ?EthernetAddress = null,
-    /// IPv4 选项（后续切片）。
+    /// IPv4 选项；REAL 路径在 Unix 通过 `IP_OPTIONS` 注入，VIRT 路径写入报文。
     ip4_options: []const u8 = &.{},
-    /// IPv6 扩展头（后续切片）。
+    /// IPv6 扩展头；对照 netwib，当前仅保存字段，不注入系统套接字。
     ip6_extensions: []const u8 = &.{},
+    /// VIRT 内部定时缓冲与报文分配器；默认页分配器。
+    allocator: std.mem.Allocator = std.heap.page_allocator,
 };
 
 /// 假客户端的系统临时端口分配器（1024–65535）。
@@ -113,14 +114,23 @@ pub const UdpClient = struct {
     socket: std.Io.net.Socket,
     remote_address: std.Io.net.IpAddress,
     info: SockInfo,
+    virtual_client: ?sock_virt.UdpClient = null,
     closed: bool = false,
 
     /// 打开 UDP 客户端；当前仅支持非虚拟 REAL/REALEASY 路径。
     pub fn open(io: std.Io, info: SockInfo) err.Error!UdpClient {
         if (info.socket_type != .udp_client) return err.Error.NotImplemented;
-        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
-        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
-            return err.Error.NotImplemented;
+        if (effectiveClientInitMode(info) == .virt) {
+            return .{
+                .io = io,
+                .socket = undefined,
+                .remote_address = undefined,
+                .info = info,
+                .virtual_client = try sock_virt.UdpClient.open(
+                    io,
+                    try virtualConfig(info, .udp_client),
+                ),
+            };
         }
         const remote_ip = info.remote_ip orelse return err.Error.InvalidParameter;
         if (info.remote_port == 0) return err.Error.InvalidParameter;
@@ -130,6 +140,7 @@ pub const UdpClient = struct {
             .v6 => IpAddress{ .v6 = Ipv6Address.zero() },
         };
         if (!sameFamily(local_ip, remote_ip)) return err.Error.InvalidParameter;
+        try validateIp4Options(local_ip, info.ip4_options);
 
         const bind_address = toStdAddress(local_ip, info.local_port);
         const socket = bind_address.bind(io, .{
@@ -137,6 +148,8 @@ pub const UdpClient = struct {
             .protocol = .udp,
             .allow_broadcast = false,
         }) catch |bind_error| return mapBindError(bind_error);
+        errdefer socket.close(io);
+        try applyIp4Options(socket.handle, local_ip, info.ip4_options);
         return .{
             .io = io,
             .socket = socket,
@@ -148,6 +161,7 @@ pub const UdpClient = struct {
     /// 发送一个 UDP 数据报。
     pub fn send(self: *UdpClient, payload: []const u8) err.Error!void {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_client) |*client| return client.send(payload);
         return sendFromSocket(
             self.io,
             &self.socket,
@@ -164,6 +178,9 @@ pub const UdpClient = struct {
         payload: []const u8,
     ) err.Error!void {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_client) |*client| {
+            return client.sendTo(destination_ip, destination_port, payload);
+        }
         if (destination_port == 0) return err.Error.InvalidParameter;
         const same_family = switch (self.remote_address) {
             .ip4 => destination_ip == .v4,
@@ -186,6 +203,10 @@ pub const UdpClient = struct {
         timeout_ms: u32,
     ) err.Error!?ReceivedDatagram {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_client) |*client| {
+            return mapVirtualDatagram(client.receive(buffer, timeout_ms) catch |e|
+                return e);
+        }
         return receiveFromSocket(
             self.io,
             &self.socket,
@@ -197,12 +218,19 @@ pub const UdpClient = struct {
     /// 关闭套接字；重复调用安全。
     pub fn close(self: *UdpClient) void {
         if (self.closed) return;
+        if (self.virtual_client) |*client| {
+            client.close();
+            self.virtual_client = null;
+            self.closed = true;
+            return;
+        }
         self.socket.close(self.io);
         self.closed = true;
     }
 
     /// 系统实际绑定的本地端口（便于 `--src-port 0` 查询）。
     pub fn localPort(self: *const UdpClient) u16 {
+        if (self.virtual_client) |client| return client.localPort();
         return self.socket.address.getPort();
     }
 };
@@ -217,6 +245,7 @@ pub const UdpServer = struct {
     io: std.Io,
     socket: std.Io.net.Socket,
     info: SockInfo,
+    virtual_server: ?sock_virt.UdpServer = null,
     closed: bool = false,
 
     /// 打开 UDP 服务端；当前仅支持非虚拟 REAL/REALEASY 路径。
@@ -224,18 +253,34 @@ pub const UdpServer = struct {
         if (info.socket_type != .udp_server and info.socket_type != .udp_mulser) {
             return err.Error.InvalidParameter;
         }
-        if (info.init_mode == .virt) return err.Error.NotImplemented;
-        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
-            return err.Error.NotImplemented;
+        if (info.init_mode == .virt) {
+            return .{
+                .io = io,
+                .socket = undefined,
+                .info = info,
+                .virtual_server = try sock_virt.UdpServer.open(
+                    io,
+                    try virtualConfig(
+                        info,
+                        if (info.socket_type == .udp_mulser)
+                            .udp_mulser
+                        else
+                            .udp_server,
+                    ),
+                ),
+            };
         }
 
         const local_ip = serverLocalIp(info);
+        try validateIp4Options(local_ip, info.ip4_options);
         const bind_address = toStdAddress(local_ip, info.local_port);
         const socket = bind_address.bind(io, .{
             .mode = .dgram,
             .protocol = .udp,
             .allow_broadcast = false,
         }) catch |bind_error| return mapBindError(bind_error);
+        errdefer socket.close(io);
+        try applyIp4Options(socket.handle, local_ip, info.ip4_options);
         return .{
             .io = io,
             .socket = socket,
@@ -250,6 +295,10 @@ pub const UdpServer = struct {
         timeout_ms: u32,
     ) err.Error!?ReceivedDatagram {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_server) |*server| {
+            return mapVirtualDatagram(server.receive(buffer, timeout_ms) catch |e|
+                return e);
+        }
         return receiveFromSocket(
             self.io,
             &self.socket,
@@ -266,6 +315,9 @@ pub const UdpServer = struct {
         payload: []const u8,
     ) err.Error!void {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_server) |*server| {
+            return server.sendTo(destination, destination_port, payload);
+        }
         if (destination_port == 0) return err.Error.InvalidParameter;
         const destination_address = toStdAddress(destination, destination_port);
         return sendFromSocket(
@@ -279,18 +331,25 @@ pub const UdpServer = struct {
     /// 关闭套接字；重复调用安全。
     pub fn close(self: *UdpServer) void {
         if (self.closed) return;
+        if (self.virtual_server) |*server| {
+            server.close();
+            self.virtual_server = null;
+            self.closed = true;
+            return;
+        }
         self.socket.close(self.io);
         self.closed = true;
     }
 
     /// 系统实际绑定的本地端口。
     pub fn localPort(self: *const UdpServer) u16 {
+        if (self.virtual_server) |server| return server.localPort();
         return self.socket.address.getPort();
     }
 
     /// 真服务端恒未结束；假服务端用此接口结束回放。
     pub fn ended(self: *const UdpServer) bool {
-        _ = self;
+        if (self.virtual_server) |server| return server.ended();
         return false;
     }
 };
@@ -492,6 +551,7 @@ pub const TcpClient = struct {
     io: std.Io,
     stream: std.Io.net.Stream,
     info: SockInfo,
+    virtual_client: ?sock_virt.TcpClient = null,
     local_ip: ?IpAddress = null,
     local_port: u16,
     closed: bool = false,
@@ -500,15 +560,60 @@ pub const TcpClient = struct {
     /// IP 选项。
     pub fn open(io: std.Io, info: SockInfo) err.Error!TcpClient {
         if (info.socket_type != .tcp_client) return err.Error.InvalidParameter;
-        if (effectiveClientInitMode(info) == .virt) return err.Error.NotImplemented;
-        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
-            return err.Error.NotImplemented;
-        }
-        if (info.local_ip != null or info.local_port != 0) {
-            return err.Error.NotImplemented;
+        if (effectiveClientInitMode(info) == .virt) {
+            var client = try sock_virt.TcpClient.open(
+                io,
+                try virtualConfig(info, .tcp_client),
+            );
+            return .{
+                .io = io,
+                .stream = undefined,
+                .info = info,
+                .virtual_client = client,
+                .local_ip = client.localIp(),
+                .local_port = client.localPort(),
+            };
         }
         const remote_ip = info.remote_ip orelse return err.Error.InvalidParameter;
         if (info.remote_port == 0) return err.Error.InvalidParameter;
+        const local_ip = info.local_ip orelse switch (remote_ip) {
+            .v4 => IpAddress{ .v4 = Ipv4Address.unspecified() },
+            .v6 => IpAddress{ .v6 = Ipv6Address.zero() },
+        };
+        if (!sameFamily(local_ip, remote_ip)) return err.Error.InvalidParameter;
+        try validateIp4Options(local_ip, info.ip4_options);
+
+        if (info.local_ip != null or info.local_port != 0 or
+            info.ip4_options.len != 0)
+        {
+            if (builtin.target.os.tag == .windows) return err.Error.NotImplemented;
+            const local_address = toStdAddress(local_ip, info.local_port);
+            const bound = local_address.bind(io, .{
+                .mode = .stream,
+                .protocol = .tcp,
+            }) catch |bind_error| return mapBindError(bind_error);
+            var connected = false;
+            errdefer if (!connected) bound.close(io);
+            try applyIp4Options(bound.handle, local_ip, info.ip4_options);
+            try connectBoundSocket(bound.handle, remote_ip, info.remote_port);
+            connected = true;
+            const local_endpoint = acceptedSocketLocalAddress(bound) orelse local_ip;
+            const local_port = if (acceptedSocketPort(bound)) |port|
+                port
+            else
+                info.local_port;
+            return .{
+                .io = io,
+                .stream = .{ .socket = .{
+                    .handle = bound.handle,
+                    .address = toStdAddress(local_endpoint, local_port),
+                } },
+                .info = info,
+                .local_ip = local_endpoint,
+                .local_port = local_port,
+            };
+        }
+
         const remote_address = toStdAddress(remote_ip, info.remote_port);
         const stream = remote_address.connect(io, .{
             .mode = .stream,
@@ -527,6 +632,7 @@ pub const TcpClient = struct {
     /// 写入全部字节并刷新流缓冲。
     pub fn write(self: *TcpClient, data: []const u8) err.Error!void {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_client) |*client| return client.write(data);
         var buffer: [4096]u8 = undefined;
         var writer = self.stream.writer(self.io, &buffer);
         writer.interface.writeAll(data) catch
@@ -543,6 +649,10 @@ pub const TcpClient = struct {
     ) err.Error!TcpReadResult {
         if (self.closed) return err.Error.InvalidParameter;
         if (buffer.len == 0) return err.Error.InvalidParameter;
+        if (self.virtual_client) |*client| {
+            return mapVirtualTcpRead(client.read(buffer, timeout_ms) catch |e|
+                return e);
+        }
         if (builtin.target.os.tag == .windows) return err.Error.NotImplemented;
         const poll_timeout: i32 = if (timeout_ms) |timeout|
             @intCast(@min(timeout, @as(u32, std.math.maxInt(i32))))
@@ -574,22 +684,31 @@ pub const TcpClient = struct {
     /// 系统绑定的本地 IP。
     pub fn localIp(self: *const TcpClient) ?IpAddress {
         if (self.closed) return null;
+        if (self.virtual_client) |client| return client.localIp();
         return self.local_ip;
     }
 
     /// 目标或已接受对端的 IP；缺少对端地址时为 null。
     pub fn remoteIp(self: *const TcpClient) ?IpAddress {
+        if (self.virtual_client) |client| return client.remoteIp();
         return self.info.remote_ip;
     }
 
     /// 目标或已接受对端的端口。
     pub fn remotePort(self: *const TcpClient) u16 {
+        if (self.virtual_client) |client| return client.remotePort();
         return self.info.remote_port;
     }
 
     /// 关闭连接；重复调用安全。
     pub fn close(self: *TcpClient) void {
         if (self.closed) return;
+        if (self.virtual_client) |*client| {
+            client.close();
+            self.virtual_client = null;
+            self.closed = true;
+            return;
+        }
         self.stream.close(self.io);
         self.closed = true;
     }
@@ -605,6 +724,7 @@ pub const TcpServer = struct {
     io: std.Io,
     listener: std.Io.net.Server,
     info: SockInfo,
+    virtual_server: ?sock_virt.TcpServer = null,
     closed: bool = false,
 
     /// 打开 TCP 监听；当前支持非虚拟 REAL/REALEASY 路径。
@@ -614,19 +734,35 @@ pub const TcpServer = struct {
         {
             return err.Error.InvalidParameter;
         }
-        if (info.init_mode == .virt) return err.Error.NotImplemented;
-        if (info.ip4_options.len != 0 or info.ip6_extensions.len != 0) {
-            return err.Error.NotImplemented;
+        if (info.init_mode == .virt) {
+            return .{
+                .io = io,
+                .listener = undefined,
+                .info = info,
+                .virtual_server = try sock_virt.TcpServer.open(
+                    io,
+                    try virtualConfig(
+                        info,
+                        if (info.socket_type == .tcp_mulser)
+                            .tcp_mulser
+                        else
+                            .tcp_server,
+                    ),
+                ),
+            };
         }
 
         const local_ip = serverLocalIp(info);
+        try validateIp4Options(local_ip, info.ip4_options);
         const listen_address = toStdAddress(local_ip, info.local_port);
-        const listener = listen_address.listen(io, .{
+        var listener = listen_address.listen(io, .{
             .kernel_backlog = 16,
             .reuse_address = true,
             .mode = .stream,
             .protocol = .tcp,
         }) catch |listen_error| return mapListenError(listen_error);
+        errdefer listener.deinit(io);
+        try applyIp4Options(listener.socket.handle, local_ip, info.ip4_options);
         return .{
             .io = io,
             .listener = listener,
@@ -637,6 +773,22 @@ pub const TcpServer = struct {
     /// 阻塞等待一个客户端并返回已连接通道。
     pub fn accept(self: *TcpServer) err.Error!TcpClient {
         if (self.closed) return err.Error.InvalidParameter;
+        if (self.virtual_server) |*server| {
+            var connection = try server.accept();
+            return .{
+                .io = self.io,
+                .stream = undefined,
+                .info = .{
+                    .socket_type = .tcp_client,
+                    .init_mode = .virt,
+                    .remote_ip = connection.remoteIp(),
+                    .remote_port = connection.remotePort(),
+                },
+                .virtual_client = connection,
+                .local_ip = connection.localIp(),
+                .local_port = connection.localPort(),
+            };
+        }
         const stream = self.listener.accept(self.io) catch |accept_error|
             return mapAcceptError(accept_error);
         const remote_address = stream.socket.address;
@@ -658,12 +810,19 @@ pub const TcpServer = struct {
 
     /// 系统实际监听的本地端口。
     pub fn localPort(self: *const TcpServer) u16 {
+        if (self.virtual_server) |server| return server.localPort();
         return self.listener.socket.address.getPort();
     }
 
     /// 关闭监听；重复调用安全。
     pub fn close(self: *TcpServer) void {
         if (self.closed) return;
+        if (self.virtual_server) |*server| {
+            server.close();
+            self.virtual_server = null;
+            self.closed = true;
+            return;
+        }
         self.listener.deinit(self.io);
         self.closed = true;
     }
@@ -714,6 +873,29 @@ fn serverLocalIp(info: SockInfo) IpAddress {
     return info.local_ip orelse switch (info.address_family) {
         .ip4 => .{ .v4 = Ipv4Address.unspecified() },
         .ip6 => .{ .v6 = Ipv6Address.zero() },
+    };
+}
+
+fn virtualConfig(info: SockInfo, kind: sock_virt.Kind) err.Error!sock_virt.Config {
+    const device = info.device orelse return err.Error.InvalidParameter;
+    const source_ethernet = info.source_ethernet orelse
+        return err.Error.InvalidParameter;
+    const local_ip = switch (kind) {
+        .udp_client, .tcp_client => info.local_ip orelse
+            return err.Error.InvalidParameter,
+        else => serverLocalIp(info),
+    };
+    return .{
+        .allocator = info.allocator,
+        .kind = kind,
+        .device = device,
+        .local_ip = local_ip,
+        .local_port = info.local_port,
+        .remote_ip = info.remote_ip,
+        .remote_port = info.remote_port,
+        .local_mac = source_ethernet,
+        .remote_mac = info.destination_ethernet,
+        .ip4_options = info.ip4_options,
     };
 }
 
@@ -976,11 +1158,12 @@ pub const FakeTcpClient = struct {
         if (info.remote_ip == null or info.remote_port == 0) {
             return err.Error.InvalidParameter;
         }
-        if (info.local_ip != null or info.local_port != 0) {
-            return err.Error.NotImplemented;
-        }
         var fake = FakeTcpClient.init(allocator, events);
-        fake.local_port = ports.allocate();
+        fake.local_ip = info.local_ip;
+        fake.local_port = if (info.local_port == 0)
+            ports.allocate()
+        else
+            info.local_port;
         return fake;
     }
 
@@ -1121,6 +1304,26 @@ fn sameFamily(left: IpAddress, right: IpAddress) bool {
     };
 }
 
+fn mapVirtualDatagram(
+    value: ?sock_virt.ReceivedDatagram,
+) ?ReceivedDatagram {
+    const datagram = value orelse return null;
+    return .{
+        .data = datagram.data,
+        .source = datagram.source,
+        .source_port = datagram.source_port,
+        .truncated = datagram.truncated,
+    };
+}
+
+fn mapVirtualTcpRead(value: sock_virt.TcpReadResult) TcpReadResult {
+    return switch (value) {
+        .data => |data| .{ .data = data },
+        .ended => .ended,
+        .timeout => .timeout,
+    };
+}
+
 fn toStdAddress(address: IpAddress, port: u16) std.Io.net.IpAddress {
     return switch (address) {
         .v4 => |value| .{ .ip4 = .{
@@ -1143,6 +1346,16 @@ fn fromStdAddress(address: std.Io.net.IpAddress) IpAddress {
 }
 
 fn acceptedSocketLocalAddress(socket: std.Io.net.Socket) ?IpAddress {
+    const endpoint = acceptedSocketLocalEndpoint(socket) orelse return null;
+    return endpoint.ip;
+}
+
+const LocalSocketEndpoint = struct {
+    ip: IpAddress,
+    port: u16,
+};
+
+fn acceptedSocketLocalEndpoint(socket: std.Io.net.Socket) ?LocalSocketEndpoint {
     if (builtin.target.os.tag == .windows) return null;
     const posix = std.posix;
     var storage: posix.sockaddr.storage = undefined;
@@ -1156,13 +1369,143 @@ fn acceptedSocketLocalAddress(socket: std.Io.net.Socket) ?IpAddress {
     if (storage.family == posix.AF.INET) {
         const address: *const posix.sockaddr.in = @ptrCast(&storage);
         const bytes: *const [4]u8 = @ptrCast(&address.addr);
-        return .{ .v4 = Ipv4Address.fromBytes(bytes.*) };
+        return .{
+            .ip = .{ .v4 = Ipv4Address.fromBytes(bytes.*) },
+            .port = std.mem.bigToNative(u16, address.port),
+        };
     }
     if (storage.family == posix.AF.INET6) {
         const address: *const posix.sockaddr.in6 = @ptrCast(&storage);
-        return .{ .v6 = Ipv6Address.fromBytes(address.addr) };
+        return .{
+            .ip = .{ .v6 = Ipv6Address.fromBytes(address.addr) },
+            .port = std.mem.bigToNative(u16, address.port),
+        };
     }
     return null;
+}
+
+fn acceptedSocketPort(socket: std.Io.net.Socket) ?u16 {
+    const endpoint = acceptedSocketLocalEndpoint(socket) orelse return null;
+    return endpoint.port;
+}
+
+fn validateIp4Options(local_ip: IpAddress, options: []const u8) err.Error!void {
+    if (options.len == 0) return;
+    if (local_ip != .v4) return err.Error.InvalidParameter;
+    if (options.len > 40 or options.len % 4 != 0) {
+        return err.Error.InvalidParameter;
+    }
+}
+
+fn applyIp4Options(
+    fd: std.Io.net.Socket.Handle,
+    local_ip: IpAddress,
+    options: []const u8,
+) err.Error!void {
+    if (options.len == 0) return;
+    try validateIp4Options(local_ip, options);
+    if (comptime builtin.target.os.tag == .windows) {
+        return err.Error.NotImplemented;
+    }
+    if (comptime builtin.target.os.tag != .linux and
+        builtin.target.os.tag != .macos)
+    {
+        return err.Error.NotImplemented;
+    }
+    const result = std.posix.system.setsockopt(
+        fd,
+        std.posix.IPPROTO.IP,
+        std.posix.IP.OPTIONS,
+        options.ptr,
+        @intCast(options.len),
+    );
+    switch (std.posix.errno(result)) {
+        .SUCCESS => {},
+        .INVAL => return err.Error.InvalidParameter,
+        .ACCES, .PERM => return err.Error.NotAvailable,
+        else => return err.Error.System,
+    }
+}
+
+fn readIp4Options(
+    fd: std.Io.net.Socket.Handle,
+    buffer: []u8,
+) err.Error!usize {
+    if (comptime builtin.target.os.tag == .windows) {
+        return err.Error.NotImplemented;
+    }
+    if (buffer.len > std.math.maxInt(std.posix.socklen_t)) {
+        return err.Error.InvalidParameter;
+    }
+    var length: std.posix.socklen_t = @intCast(buffer.len);
+    const result = std.posix.system.getsockopt(
+        fd,
+        std.posix.IPPROTO.IP,
+        std.posix.IP.OPTIONS,
+        buffer.ptr,
+        &length,
+    );
+    if (std.posix.errno(result) != .SUCCESS) return err.Error.System;
+    return @intCast(length);
+}
+
+const PosixAddress = if (builtin.target.os.tag == .windows)
+    void
+else
+    extern union {
+        any: std.posix.sockaddr,
+        in: std.posix.sockaddr.in,
+        in6: std.posix.sockaddr.in6,
+    };
+
+fn connectBoundSocket(
+    fd: std.Io.net.Socket.Handle,
+    remote_ip: IpAddress,
+    remote_port: u16,
+) err.Error!void {
+    if (comptime builtin.target.os.tag == .windows) {
+        return err.Error.NotImplemented;
+    }
+    if (comptime builtin.target.os.tag != .linux and
+        builtin.target.os.tag != .macos)
+    {
+        return err.Error.NotImplemented;
+    }
+    var storage: PosixAddress = undefined;
+    const length: std.posix.socklen_t = switch (remote_ip) {
+        .v4 => |address| blk: {
+            const raw: *align(1) const u32 = @ptrCast(&address.octets);
+            storage.in = .{
+                .port = std.mem.nativeToBig(u16, remote_port),
+                .addr = raw.*,
+            };
+            break :blk @sizeOf(std.posix.sockaddr.in);
+        },
+        .v6 => |address| blk: {
+            storage.in6 = .{
+                .port = std.mem.nativeToBig(u16, remote_port),
+                .flowinfo = 0,
+                .addr = address.octets,
+                .scope_id = 0,
+            };
+            break :blk @sizeOf(std.posix.sockaddr.in6);
+        },
+    };
+    const result = std.posix.system.connect(fd, &storage.any, length);
+    switch (std.posix.errno(result)) {
+        .SUCCESS => {},
+        .ACCES, .PERM => return err.Error.NotAvailable,
+        .ADDRNOTAVAIL,
+        .CONNREFUSED,
+        .CONNRESET,
+        .HOSTUNREACH,
+        .NETUNREACH,
+        .NETDOWN,
+        .TIMEDOUT,
+        => return err.Error.NotAvailable,
+        .AFNOSUPPORT => return err.Error.InvalidParameter,
+        else => return err.Error.System,
+    }
 }
 
 fn sendFromSocket(
@@ -1371,11 +1714,11 @@ test "sock_virt_when_device_set" {
         effectiveClientInitMode(derived),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         UdpClient.open(io, derived),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         TcpClient.open(io, .{
             .socket_type = .tcp_client,
             .device = "lo0",
@@ -1385,15 +1728,16 @@ test "sock_virt_when_device_set" {
     );
 }
 
-test "sock_udp_client_rejects_virt_options_and_family_mismatch" {
+test "sock_udp_client_virt_family_and_ip_options" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
     const ipv4 = try IpAddress.parse("192.0.2.10");
     const ipv6 = try IpAddress.parse("2001:db8::10");
+    const loopback = try IpAddress.parse("127.0.0.1");
 
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         UdpClient.open(io, .{
             .init_mode = .virt,
             .remote_ip = ipv4,
@@ -1401,11 +1745,11 @@ test "sock_udp_client_rejects_virt_options_and_family_mismatch" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         UdpClient.open(io, .{
-            .remote_ip = ipv4,
-            .remote_port = 123,
-            .ip4_options = &.{ 1, 2, 3, 4 },
+            .remote_ip = loopback,
+            .remote_port = 9,
+            .ip4_options = &.{ 1, 2, 3 },
         }),
     );
     try std.testing.expectError(
@@ -1422,6 +1766,23 @@ test "sock_udp_client_rejects_virt_options_and_family_mismatch" {
             .remote_ip = ipv4,
             .remote_port = 0,
         }),
+    );
+
+    const options = [_]u8{ 1, 1, 1, 0 };
+    var client = try UdpClient.open(io, .{
+        .remote_ip = loopback,
+        .remote_port = 9,
+        .ip4_options = &options,
+        .ip6_extensions = &.{ 17, 0 },
+    });
+    defer client.close();
+    var actual: [40]u8 = undefined;
+    const actual_len = try readIp4Options(client.socket.handle, &actual);
+    try std.testing.expect(actual_len >= options.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &options,
+        actual[actual_len - options.len .. actual_len],
     );
 }
 
@@ -1470,10 +1831,11 @@ test "sock_std_address_mapping_preserves_family_and_port" {
     try std.testing.expect(fromStdAddress(mapped6).eql(ipv6));
 }
 
-test "sock_udp_server_rejects_virt_options_and_wrong_type" {
+test "sock_udp_server_virt_ip_options_and_wrong_type" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
+    const loopback = try IpAddress.parse("127.0.0.1");
 
     try std.testing.expectError(
         err.Error.InvalidParameter,
@@ -1483,7 +1845,7 @@ test "sock_udp_server_rejects_virt_options_and_wrong_type" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         UdpServer.open(io, .{
             .socket_type = .udp_mulser,
             .init_mode = .virt,
@@ -1491,12 +1853,36 @@ test "sock_udp_server_rejects_virt_options_and_wrong_type" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         UdpServer.open(io, .{
             .socket_type = .udp_mulser,
-            .local_port = 123,
-            .ip6_extensions = &.{17},
+            .local_ip = loopback,
+            .local_port = 0,
+            .ip4_options = &.{ 1, 2, 3 },
         }),
+    );
+
+    const options = [_]u8{ 1, 1, 1, 0 };
+    var server = try UdpServer.open(io, .{
+        .socket_type = .udp_mulser,
+        .local_ip = loopback,
+        .local_port = 0,
+        .ip4_options = &options,
+        .ip6_extensions = &.{ 17, 0 },
+    });
+    defer server.close();
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 17, 0 },
+        server.info.ip6_extensions,
+    );
+    var actual: [40]u8 = undefined;
+    const actual_len = try readIp4Options(server.socket.handle, &actual);
+    try std.testing.expect(actual_len >= options.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &options,
+        actual[actual_len - options.len .. actual_len],
     );
 }
 
@@ -1594,21 +1980,23 @@ test "sock_src_port_zero_system" {
     try std.testing.expectEqual(@as(u16, 12345), explicit_udp.localPort());
     try std.testing.expectEqual(@as(u16, 40002), ports.next);
 
-    try std.testing.expectError(
-        err.Error.NotImplemented,
-        FakeTcpClient.initWithInfo(
-            allocator,
-            &.{},
-            .{
-                .socket_type = .tcp_client,
-                .init_mode = .real,
-                .local_port = 12345,
-                .remote_ip = remote,
-                .remote_port = 80,
-            },
-            &ports,
-        ),
+    var bound_tcp = try FakeTcpClient.initWithInfo(
+        allocator,
+        &.{},
+        .{
+            .socket_type = .tcp_client,
+            .init_mode = .real,
+            .local_ip = remote,
+            .local_port = 12345,
+            .remote_ip = remote,
+            .remote_port = 80,
+        },
+        &ports,
     );
+    defer bound_tcp.deinit();
+    try std.testing.expectEqual(@as(u16, 12345), bound_tcp.localPort());
+    try std.testing.expect(bound_tcp.localIp().?.eql(remote));
+    try std.testing.expectEqual(@as(u16, 40002), ports.next);
 }
 
 // spec `sock_real_ignored_in_ci`
@@ -1665,12 +2053,12 @@ test "sock_fake_udp_server_records_reply_to_requester" {
     );
 }
 
-test "sock_tcp_client_rejects_virt_local_bind_and_options" {
+test "sock_tcp_client_rejects_virt_and_supports_local_bind_options" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
     const destination = try IpAddress.parse("192.0.2.43");
-    const local = try IpAddress.parse("192.0.2.10");
+    const loopback = try IpAddress.parse("127.0.0.1");
 
     try std.testing.expectError(
         err.Error.InvalidParameter,
@@ -1681,48 +2069,12 @@ test "sock_tcp_client_rejects_virt_local_bind_and_options" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         TcpClient.open(io, .{
             .socket_type = .tcp_client,
             .init_mode = .virt,
             .remote_ip = destination,
             .remote_port = 43,
-        }),
-    );
-    try std.testing.expectError(
-        err.Error.NotImplemented,
-        TcpClient.open(io, .{
-            .socket_type = .tcp_client,
-            .local_ip = local,
-            .remote_ip = destination,
-            .remote_port = 43,
-        }),
-    );
-    try std.testing.expectError(
-        err.Error.NotImplemented,
-        TcpClient.open(io, .{
-            .socket_type = .tcp_client,
-            .local_port = 12345,
-            .remote_ip = destination,
-            .remote_port = 43,
-        }),
-    );
-    try std.testing.expectError(
-        err.Error.NotImplemented,
-        TcpClient.open(io, .{
-            .socket_type = .tcp_client,
-            .remote_ip = destination,
-            .remote_port = 43,
-            .ip4_options = &.{1},
-        }),
-    );
-    try std.testing.expectError(
-        err.Error.NotImplemented,
-        TcpClient.open(io, .{
-            .socket_type = .tcp_client,
-            .remote_ip = destination,
-            .remote_port = 43,
-            .ip6_extensions = &.{17},
         }),
     );
     try std.testing.expectError(
@@ -1740,12 +2092,63 @@ test "sock_tcp_client_rejects_virt_local_bind_and_options" {
             .remote_port = 0,
         }),
     );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        TcpClient.open(io, .{
+            .socket_type = .tcp_client,
+            .remote_ip = loopback,
+            .remote_port = 43,
+            .ip4_options = &.{1},
+        }),
+    );
+
+    var server = try TcpServer.open(io, .{
+        .socket_type = .tcp_server,
+        .local_ip = loopback,
+        .local_port = 0,
+    });
+    defer server.close();
+    const options = [_]u8{ 1, 1, 1, 0 };
+    var client = try TcpClient.open(io, .{
+        .socket_type = .tcp_client,
+        .local_ip = loopback,
+        .local_port = 0,
+        .remote_ip = loopback,
+        .remote_port = server.localPort(),
+        .ip4_options = &options,
+        .ip6_extensions = &.{ 17, 0 },
+    });
+    defer client.close();
+    try std.testing.expect(client.localPort() != 0);
+    try std.testing.expect(client.localIp().?.eql(loopback));
+    var actual: [40]u8 = undefined;
+    const actual_len = try readIp4Options(
+        client.stream.socket.handle,
+        &actual,
+    );
+    try std.testing.expect(actual_len >= options.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &options,
+        actual[actual_len - options.len .. actual_len],
+    );
+
+    var accepted = try server.accept();
+    defer accepted.close();
+    try client.write("hello");
+    var buffer: [8]u8 = undefined;
+    const read_result = try accepted.read(&buffer, 2000);
+    switch (read_result) {
+        .data => |data| try std.testing.expectEqualStrings("hello", data),
+        else => return error.TestUnexpectedResult,
+    }
 }
 
-test "sock_tcp_server_rejects_virt_options_and_wrong_type" {
+test "sock_tcp_server_virt_ip_options_and_wrong_type" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
+    const loopback = try IpAddress.parse("127.0.0.1");
 
     try std.testing.expectError(
         err.Error.InvalidParameter,
@@ -1755,7 +2158,7 @@ test "sock_tcp_server_rejects_virt_options_and_wrong_type" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         TcpServer.open(io, .{
             .socket_type = .tcp_mulser,
             .init_mode = .virt,
@@ -1763,12 +2166,33 @@ test "sock_tcp_server_rejects_virt_options_and_wrong_type" {
         }),
     );
     try std.testing.expectError(
-        err.Error.NotImplemented,
+        err.Error.InvalidParameter,
         TcpServer.open(io, .{
             .socket_type = .tcp_mulser,
             .local_port = 0,
             .ip4_options = &.{1},
         }),
+    );
+
+    const options = [_]u8{ 1, 1, 1, 0 };
+    var server = try TcpServer.open(io, .{
+        .socket_type = .tcp_mulser,
+        .local_ip = loopback,
+        .local_port = 0,
+        .ip4_options = &options,
+        .ip6_extensions = &.{ 17, 0 },
+    });
+    defer server.close();
+    var actual: [40]u8 = undefined;
+    const actual_len = try readIp4Options(
+        server.listener.socket.handle,
+        &actual,
+    );
+    try std.testing.expect(actual_len >= options.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &options,
+        actual[actual_len - options.len .. actual_len],
     );
 }
 

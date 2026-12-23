@@ -1,7 +1,7 @@
-//! 分层报文编解码（Ethernet / IPv4 / UDP 最小集）。
+//! 分层报文编解码。
 //!
 //! 对照 `spec/netwib/pkt.md` 与 `nz-packet-codec`：未指定高级字段则自动计算；
-//! 指定则字面写入。本任务只交付 Eth+IPv4+UDP roundtrip；TCP/ARP/ICMP/conv/ipfrag 后续分期。
+//! 指定则字面写入。`layer`/`packet` 提供按 DLT 的统一组合编解码。
 
 const std = @import("std");
 const err = @import("err.zig");
@@ -23,6 +23,8 @@ pub const stack_ipv6 = @import("pkt/ipv6.zig");
 pub const stack_dns = @import("pkt/dns.zig");
 pub const stack_ntp = @import("pkt/ntp.zig");
 pub const stack_dhcp = @import("pkt/dhcp.zig");
+pub const layer = @import("pkt/layer.zig");
+pub const packet = @import("pkt/packet.zig");
 pub const conv = @import("pkt/conv.zig");
 pub const checksum = @import("pkt/checksum.zig");
 pub const ipfrag = @import("pkt/ipfrag.zig");
@@ -42,6 +44,8 @@ comptime {
     _ = stack_dns;
     _ = stack_ntp;
     _ = stack_dhcp;
+    _ = layer;
+    _ = packet;
     _ = conv;
     _ = checksum;
     _ = ipfrag;
@@ -177,8 +181,8 @@ pub fn sampleEthernetIpv4Udp() EthernetIpv4Udp {
 
 test "eth_ip4_udp_roundtrip" {
     const allocator = std.testing.allocator;
-    const packet = sampleEthernetIpv4Udp();
-    const encoded = try packet.encode(allocator);
+    const sample = sampleEthernetIpv4Udp();
+    const encoded = try sample.encode(allocator);
     defer allocator.free(encoded);
     const decoded = try EthernetIpv4Udp.decode(allocator, encoded);
     defer allocator.free(@constCast(decoded.stack.udp.payload));
@@ -186,15 +190,15 @@ test "eth_ip4_udp_roundtrip" {
     defer allocator.free(reencoded);
     try std.testing.expectEqualSlices(u8, encoded, reencoded);
     try std.testing.expectEqualStrings("hello", decoded.stack.udp.payload);
-    try std.testing.expect(decoded.stack.ipv4.source.eql(packet.ipv4.source));
+    try std.testing.expect(decoded.stack.ipv4.source.eql(sample.ipv4.source));
     try std.testing.expectEqual(@as(u16, 12345), decoded.stack.udp.source_port);
 }
 
 test "ipv4_literal_checksum_not_recomputed" {
     const allocator = std.testing.allocator;
-    var packet = sampleEthernetIpv4Udp();
-    packet.ipv4.header_checksum = 0xABCD;
-    const encoded = try packet.encode(allocator);
+    var sample = sampleEthernetIpv4Udp();
+    sample.ipv4.header_checksum = 0xABCD;
+    const encoded = try sample.encode(allocator);
     defer allocator.free(encoded);
     // Ethernet(14) + IPv4 checksum at offset 10..12 within IP header → absolute 24..26
     try std.testing.expectEqualSlices(u8, &[_]u8{ 0xAB, 0xCD }, encoded[24..26]);
@@ -205,9 +209,9 @@ test "ipv4_literal_checksum_not_recomputed" {
 test "decode_rejects_short_frames_and_wrong_types" {
     const allocator = std.testing.allocator;
     try std.testing.expectError(err.Error.InvalidParameter, EthernetIpv4Udp.decode(allocator, &[_]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }));
-    var packet = sampleEthernetIpv4Udp();
-    packet.ethernet.ether_type = .arp;
-    const encoded = try packet.encode(allocator);
+    var sample = sampleEthernetIpv4Udp();
+    sample.ethernet.ether_type = .arp;
+    const encoded = try sample.encode(allocator);
     defer allocator.free(encoded);
     // 线上 ARP 类型与栈解码期望不符
     try std.testing.expectError(err.Error.InvalidParameter, EthernetIpv4Udp.decode(allocator, encoded));

@@ -1,7 +1,7 @@
 //! 工具 91：TCP 多客户回显服务端（tcp-mulser）。
 //!
 //! 对照 `spec/netwox/transport/091.md`、`netwox_io_showecho`：
-//! 监听 TCP 端口并逐个处理连接；每个连接读取的每个数据块可按 `--showscreen`
+//! 监听 TCP 端口并并行处理连接；每个连接读取的每个数据块可按 `--showscreen`
 //! 原样显示到标准输出，并按 `--echoback`（缺省开）回写给同一客户端。
 
 const std = @import("std");
@@ -61,7 +61,6 @@ pub fn runTcpMulser(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var listener = client_socket.openTcpServer(
                 ctx.io,
@@ -90,24 +89,9 @@ pub fn runTcpMulserWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, listener, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TcpMulserError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP mulser");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
     }
 }
 
@@ -136,21 +120,93 @@ fn serve(
     listener: anytype,
     failure: ?*Fail,
 ) TcpMulserError!void {
+    const AcceptResult = @TypeOf(listener.accept());
+    const Transport = switch (@typeInfo(AcceptResult)) {
+        .error_union => |info| info.payload,
+        else => AcceptResult,
+    };
+    var output_mutex: std.Io.Mutex = .init;
+    var group: std.Io.Group = .init;
+    var failure_code = std.atomic.Value(u8).init(0);
+
+    const Worker = struct {
+        fn run(
+            worker_ctx: *RunCtx,
+            worker_options: Options,
+            transport: Transport,
+            mutex: *std.Io.Mutex,
+            shared_failure: *std.atomic.Value(u8),
+        ) void {
+            var client = transport;
+            serveClient(
+                worker_ctx,
+                worker_options,
+                &client,
+                null,
+                mutex,
+            ) catch |err| {
+                const code: u8 = switch (err) {
+                    error.OutOfMemory => 1,
+                    error.NotImplemented => 2,
+                    error.Output => 4,
+                    else => 3,
+                };
+                _ = shared_failure.cmpxchgStrong(
+                    0,
+                    code,
+                    .acq_rel,
+                    .acquire,
+                );
+            };
+            client.close();
+        }
+    };
+
     while (true) {
-        var client = listener.accept() catch |accept_error| switch (accept_error) {
+        const client = listener.accept() catch |accept_error| switch (accept_error) {
             error.DataEnded => break,
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
+                group.cancel(ctx.io);
                 setNotImplemented(failure, "TCP accept");
                 return error.NotImplemented;
             },
             else => {
+                group.cancel(ctx.io);
                 setOperationFailure(failure, "TCP accept");
                 return error.Channel;
             },
         };
-        defer client.close();
-        try serveClient(ctx, options, &client, failure);
+        group.concurrent(
+            ctx.io,
+            Worker.run,
+            .{ ctx, options, client, &output_mutex, &failure_code },
+        ) catch {
+            Worker.run(
+                ctx,
+                options,
+                client,
+                &output_mutex,
+                &failure_code,
+            );
+        };
+    }
+    group.await(ctx.io) catch return error.Channel;
+    switch (failure_code.load(.acquire)) {
+        0 => return,
+        1 => return error.OutOfMemory,
+        2 => {
+            setNotImplemented(failure, "TCP client");
+            return error.NotImplemented;
+        },
+        4 => {
+            setOperationFailure(failure, "TCP output");
+            return error.Output;
+        },
+        else => {
+            setOperationFailure(failure, "TCP client");
+            return error.Channel;
+        },
     }
 }
 
@@ -159,6 +215,7 @@ fn serveClient(
     options: Options,
     client: anytype,
     failure: ?*Fail,
+    output_mutex: *std.Io.Mutex,
 ) TcpMulserError!void {
     var buffer: [4096]u8 = undefined;
     while (true) {
@@ -169,7 +226,7 @@ fn serveClient(
             .ended => break,
             .data => |data| {
                 if (options.showscreen) {
-                    try writeScreen(ctx, data, failure);
+                    try writeScreen(ctx, data, failure, output_mutex);
                 }
                 if (options.echoback) {
                     try writeClient(client, data, failure);
@@ -183,7 +240,10 @@ fn writeScreen(
     ctx: *RunCtx,
     data: []const u8,
     failure: ?*Fail,
+    output_mutex: *std.Io.Mutex,
 ) TcpMulserError!void {
+    output_mutex.lock(ctx.io) catch return error.Output;
+    defer output_mutex.unlock(ctx.io);
     ctx.stdout.writeAll(data) catch {
         setOperationFailure(failure, "TCP output");
         return error.Output;

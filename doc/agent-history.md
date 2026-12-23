@@ -965,6 +965,38 @@
      成功；不维护实际锁状态，忠实保持上游“locking is not implemented”的
      行为。新增 `smb_server_locking_andx_matches_upstream_stub` 覆盖有效与
      非法请求；`proto-smb` 仍为 partial（计数 4 不变）。
+234. **`pkt` layer/packet 统一封装**：新增 `pkt/layer.zig` 与
+     `pkt/packet.zig`，统一 ether/raw/raw4/raw6/null/loop/ppp/linux-sll
+     链路头、IPv4/IPv6/ARP 网络层与 UDP/TCP/ICMP 传输层组合；组包自动填
+     EtherType、IP protocol/Next Header、长度与校验和，解包支持未知协议
+     透传和 IPv6 扩展链。核实上游 `pkt/icmp4.c` 仅实现 11 种类型、其余
+     枚举明确标注 `NI`，据此修正非目标口径。新增 layer/packet 8 条验收；
+     `pkt` 转为 implemented，partial 库 spec 由 4 降为 3。
+235. **`net-sock` 本地绑定、IP options 与 VIRT**：Unix TCP 客户端显式
+     `local_ip/local_port` 或 IPv4 options 存在时先 bind 再 connect；UDP/TCP
+     客户与服务端通过 `IP_OPTIONS` 注入 4 字节对齐 options，`FakeTcpClient`
+     保留显式本地端点。新增 `net/sock_virt.zig`：基于 Sniff+LinkSpoof 组合
+     UDP/UServer 与 TCP 三次握手/ACK/有限乱序/FIN/RST 状态机；缺完整虚拟参数
+     显式 `InvalidParameter`。工具 87–92 移除 VIRT/IPv4 options 的预拒绝，
+     工具 91 `tcp-mulser` 改为 `std.Io.Group` 每连接并行并用互斥锁保护屏幕。
+     新增 `sock_virt_real_probe` 在 CI 特权模式打开/关闭真实通道；`net-sock`
+     转为 implemented，partial 库 spec 由 3 降为 2。
+236. **`net-spoof` 平台能力矩阵收口**：Linux 保留 AF_PACKET 与 raw
+     IPv4/IPv6，macOS 保留 BPF 与 raw IPv4；Darwin `man 4 ip6` 证明 raw IPv6
+     发送缓冲不允许携带 IPv6 头，故 macOS raw IPv6 改为显式 `NotAvailable`
+     且 `best` 继续走 BPF；privileged probe 在 Linux 同步验证 raw IPv6。
+     新增 `spoof_raw_ipv6_platform_matrix`；Windows 外部 PacketDLL/Winsock
+     路由栈明确为非目标。`net-spoof` 转为 implemented，partial 库 spec 由
+     2 降为 1。
+237. **`proto-smb` 服务端扩展命令与并发**：`Server.serve` 改由
+     `std.Io.Group` 并行服务每连接，用原子锁把调用方 allocator 包装为线程
+     安全视图并用 `std.Io.Mutex` 串行化 trace。服务端补齐 `CREATE*`、
+     `CHECK_DIRECTORY`、`SEEK`、`QUERY/SET_INFORMATION2`、
+     `CLOSE_AND_TREE_DISCONNECT`、`NT_CREATE_ANDX`/`NT_CANCEL`/`NT_RENAME`、
+     `NT_TRANSACT` NTIOCTL，以及 RAP NetShareGetInfo/NetServerGetInfo/
+     NetWkstaGetInfo/NetServerEnum2；新增三项协议与并发验收。上游明确未实现
+     的真实锁、安全描述符、NT_NOTIFY 与 DCE/RPC 命名管道改为精确边界；
+     `proto-smb` 转为 implemented，partial 库 spec 由 1 降为 0。
 
 ## 当前闸与状态
 
