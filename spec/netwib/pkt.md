@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；ARP/RARP/IPX 跨 DLT 转换与重叠片冲突策略待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll 与 IPv4/IPv6/ARP/RARP/IPX 载荷转换 + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；重叠片冲突策略与 IPv6 原子分片规范化待续）
 
 ## 能力
 
@@ -25,7 +25,7 @@
 另：
 
 - **layer / packet**：按 DLT 从链路或 IP 起解。组包时自动填：以太网 type、IP protocol、IPv4 ihl/totlen/checksum、IPv6 payload length、UDP len/checksum、TCP doff/checksum、ICMP checksum。
-- **conv**：DLT 之间转换（工具 16）。支持 ether、raw/raw4/raw6、null、loop、ppp 与 linux-sll；PPP 使用上游 4 字节头（IP4=`0x0021`、IP6=`0x0057`，fillblank 时 address/control 为零）。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
+- **conv**：DLT 之间转换（工具 16）。支持 ether、raw/raw4/raw6、null、loop、ppp 与 linux-sll；PPP 使用上游 4 字节头（IP4=`0x0021`、IP6=`0x0057`、IPX=`0x002b`，fillblank 时 address/control 为零）。载荷协议覆盖 IPv4/IPv6/ARP/RARP/IPX；从无 MAC 的 ARP/RARP 载荷转 Ethernet/SLL 时，按 sender/target hardware 与 broadcast 规则补源/目的地址，无法推断时填零。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
 - **ipfrag**：IPv4/IPv6 **分片**均已实现（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；IPv4 首片可因 options 更大，IPv6 在 Hop-by-Hop / Destination / Routing 不可分片链后插入 Fragment 头；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；当前重组覆盖 IPv4，允许丢包。
 
 校验和策略见 `nz-packet-codec`：未指定高级字段则算；指定则字面写入（不必先组包再改字节）。`ip4-id`、TCP seq 未指定则随机（随机可注入 RNG 以便测）。
@@ -172,6 +172,15 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - [x] `conv_ppp_and_typed_raw_dlts`
 - [x] `ipfrag_reassemble_typed_raw_and_ppp_dlts`
 
+## conv ARP/RARP/IPX（2026-12-10）
+
+- `conv` 载荷协议从 IPv4/IPv6 扩展到 ARP、RARP 与 IPX；EtherType 分别为
+  `0x0806`/`0x8035`/`0x8137`，PPP 可承载 IPX `0x002b`。
+- 从 null/loop 等无 MAC 头转换到 Ethernet/Linux SLL 时，ARP/RARP 请求使用
+  广播目的地址，应答使用 target hardware，源地址使用 sender hardware；
+  载荷不可解析时继续按 fillblank 填零。
+- [x] `conv_arp_rarp_ipx_payload_and_address_inference`
+
 ## checksum 重算首期（2026-12-16）
 
 - 新增 `pkt/checksum.zig`；重算 IPv4 头校验和，以及 IPv4/IPv6 直连
@@ -255,8 +264,8 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 库代码目标 ≥ 95%。缺口与理由：ICMPv6 已覆盖 netwib 的 11 种报文及 5 种
 Neighbor Discovery options；IPv4/IPv6 重组首期均允许缺片丢弃且尚未定义
 重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
-conv 尚未覆盖上游对 ARP/RARP/IPX 载荷的跨 DLT 转换；稀有 DLT 与全部 ICMP
-码点后续列出。IPv6 扩展内 option 与完整 TCP 流重组已明确列为非目标。
+IPv6 原子分片规范化、全部 ICMP 码点与稀有 DLT 后续列出。IPv6 扩展内
+option 与完整 TCP 流重组已明确列为非目标。
 
 ## 依赖
 

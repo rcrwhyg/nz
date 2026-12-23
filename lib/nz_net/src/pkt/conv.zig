@@ -10,6 +10,7 @@ const err = @import("../err.zig");
 const ethernet = @import("../net/ethernet.zig");
 const ip = @import("../net/ip.zig");
 const packet_ethernet = @import("ethernet.zig");
+const packet_arp = @import("arp.zig");
 const packet_ipv4 = @import("ipv4.zig");
 const packet_ipv6 = @import("ipv6.zig");
 
@@ -33,7 +34,11 @@ const linux_sll_pkttype_broadcast: u16 = 1;
 const linux_sll_halen_ether: u16 = 6;
 const ppp_header_len: usize = 4;
 const ppp_proto_ipv4: u16 = 0x0021;
+const ppp_proto_ipx: u16 = 0x002b;
 const ppp_proto_ipv6: u16 = 0x0057;
+const ether_type_arp: u16 = 0x0806;
+const ether_type_rarp: u16 = 0x8035;
+const ether_type_ipx: u16 = 0x8137;
 const ip_family_header_len: usize = 4;
 const linux_sll_header_len: usize = 16;
 
@@ -78,7 +83,7 @@ fn decodeLink(input_dlt: Dlt, packet: []const u8) err.Error!DecodedLink {
 fn decodeEthernet(packet: []const u8) err.Error!DecodedLink {
     const decoded = try packet_ethernet.EthernetFrame.decode(packet);
     const ether_type = decoded.frame.resolvedEtherType();
-    try requireIpEtherType(ether_type);
+    try requireConvertibleEtherType(ether_type);
     return .{
         .protocol = ether_type,
         .payload = decoded.payload,
@@ -122,6 +127,10 @@ fn decodePpp(packet: []const u8) err.Error!DecodedLink {
             _ = try packet_ipv6.Ipv6Packet.decode(payload);
             break :blk .{ .protocol = .ipv6, .payload = payload };
         },
+        ppp_proto_ipx => .{
+            .protocol = .{ .other = ether_type_ipx },
+            .payload = payload,
+        },
         else => err.Error.InvalidParameter,
     };
 }
@@ -144,7 +153,7 @@ fn decodeLinuxSll(packet: []const u8) err.Error!DecodedLink {
     const hatype = std.mem.readInt(u16, packet[2..4], .big);
     const halen = std.mem.readInt(u16, packet[4..6], .big);
     const protocol = packet_ethernet.EthernetType.fromU16(std.mem.readInt(u16, packet[14..16], .big));
-    try requireIpEtherType(protocol);
+    try requireConvertibleEtherType(protocol);
 
     var source: ?ethernet.EthernetAddress = null;
     var destination: ?ethernet.EthernetAddress = null;
@@ -164,9 +173,12 @@ fn decodeLinuxSll(packet: []const u8) err.Error!DecodedLink {
     };
 }
 
-fn requireIpEtherType(ether_type: packet_ethernet.EthernetType) err.Error!void {
-    if (!ether_type.eql(.ipv4) and !ether_type.eql(.ipv6)) {
-        return err.Error.InvalidParameter;
+fn requireConvertibleEtherType(
+    ether_type: packet_ethernet.EthernetType,
+) err.Error!void {
+    switch (ether_type.asU16()) {
+        0x0800, 0x86DD, ether_type_arp, ether_type_rarp, ether_type_ipx => {},
+        else => return err.Error.InvalidParameter,
     }
 }
 
@@ -174,6 +186,8 @@ fn protocolFromFamilyWord(word: u32) err.Error!packet_ethernet.EthernetType {
     return switch (word) {
         0x0800, af_inet => .ipv4,
         0x86DD, af_inet6 => .ipv6,
+        ether_type_arp => .arp,
+        ether_type_rarp, ether_type_ipx => .{ .other = @intCast(word) },
         else => err.Error.InvalidParameter,
     };
 }
@@ -207,10 +221,10 @@ fn encodeEthernet(
     allocator: std.mem.Allocator,
     link: DecodedLink,
 ) err.Error![]u8 {
-    const blank = ethernet.EthernetAddress.fromBytes(.{ 0, 0, 0, 0, 0, 0 });
+    const addresses = inferLinkAddresses(link);
     const frame = packet_ethernet.EthernetFrame{
-        .destination = link.destination orelse blank,
-        .source = link.source orelse blank,
+        .destination = addresses.destination,
+        .source = addresses.source,
         .ether_type = link.protocol,
     };
     return frame.encodeWithPayload(allocator, link.payload);
@@ -236,6 +250,8 @@ fn encodePpp(
         ppp_proto_ipv4
     else if (link.protocol.eql(.ipv6))
         ppp_proto_ipv6
+    else if (link.protocol.asU16() == ether_type_ipx)
+        ppp_proto_ipx
     else
         return err.Error.InvalidParameter;
     const total_len = ppp_header_len + link.payload.len;
@@ -257,8 +273,9 @@ fn encodeLinuxSll(
     errdefer allocator.free(bytes);
 
     const broadcast = ethernet.EthernetAddress.fromBytes(.{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
-    const pkttype: u16 = if (link.destination) |destination|
-        if (destination.eql(broadcast)) linux_sll_pkttype_broadcast else linux_sll_pkttype_host
+    const addresses = inferLinkAddresses(link);
+    const pkttype: u16 = if (addresses.destination.eql(broadcast))
+        linux_sll_pkttype_broadcast
     else
         linux_sll_pkttype_host;
 
@@ -266,10 +283,56 @@ fn encodeLinuxSll(
     std.mem.writeInt(u16, bytes[2..4], linux_sll_hatype_ether, .big);
     std.mem.writeInt(u16, bytes[4..6], linux_sll_halen_ether, .big);
     @memset(bytes[6..14], 0);
-    if (link.source) |source| @memcpy(bytes[6..12], &source.octets);
+    @memcpy(bytes[6..12], &addresses.source.octets);
     std.mem.writeInt(u16, bytes[14..16], link.protocol.asU16(), .big);
     @memcpy(bytes[linux_sll_header_len..], link.payload);
     return bytes;
+}
+
+const LinkAddresses = struct {
+    source: ethernet.EthernetAddress,
+    destination: ethernet.EthernetAddress,
+};
+
+fn inferLinkAddresses(link: DecodedLink) LinkAddresses {
+    const blank = ethernet.EthernetAddress.fromBytes(.{
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    });
+    const broadcast = ethernet.EthernetAddress.fromBytes(.{
+        0xFF,
+        0xFF,
+        0xFF,
+        0xFF,
+        0xFF,
+        0xFF,
+    });
+    var source = link.source orelse blank;
+    var destination = link.destination orelse blank;
+    if ((link.source == null or link.destination == null) and
+        (link.protocol.asU16() == ether_type_arp or
+            link.protocol.asU16() == ether_type_rarp))
+    {
+        const arp: ?packet_arp.ArpPacket =
+            packet_arp.ArpPacket.decode(link.payload) catch null;
+        if (arp) |decoded| {
+            if (link.source == null) source = decoded.sender_hardware;
+            if (link.destination == null) {
+                destination = switch (decoded.operation) {
+                    .request, .rarp_request => broadcast,
+                    .reply, .rarp_reply => decoded.target_hardware,
+                };
+            }
+        }
+    }
+    return .{
+        .source = source,
+        .destination = destination,
+    };
 }
 
 test "conv_ether_to_raw_strips_l2" {
@@ -581,6 +644,164 @@ test "conv_ppp_and_typed_raw_dlts" {
     );
 }
 
+test "conv_arp_rarp_ipx_payload_and_address_inference" {
+    const allocator = std.testing.allocator;
+    const broadcast = ethernet.EthernetAddress.fromBytes(.{
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    });
+    const sender = ethernet.EthernetAddress.fromBytes(.{
+        0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01,
+    });
+    const peer = ethernet.EthernetAddress.fromBytes(.{
+        0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02,
+    });
+    const blank = ethernet.EthernetAddress.fromBytes(.{ 0, 0, 0, 0, 0, 0 });
+    const ip_sender = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const ip_peer = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+
+    const arp_payload = try (packet_arp.ArpPacket{
+        .operation = .request,
+        .sender_hardware = sender,
+        .sender_protocol = ip_sender,
+        .target_hardware = blank,
+        .target_protocol = ip_peer,
+    }).encode(allocator);
+    defer allocator.free(arp_payload);
+    const arp_frame = try (packet_ethernet.EthernetFrame{
+        .destination = broadcast,
+        .source = sender,
+        .ether_type = .arp,
+    }).encodeWithPayload(allocator, arp_payload);
+    defer allocator.free(arp_frame);
+
+    const arp_null = try convert(allocator, .ether, .null, arp_frame);
+    defer allocator.free(arp_null);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0x08, 0x06 },
+        arp_null[0..4],
+    );
+    const arp_ether = try convert(allocator, .null, .ether, arp_null);
+    defer allocator.free(arp_ether);
+    try std.testing.expectEqualSlices(
+        u8,
+        &broadcast.octets,
+        arp_ether[0..6],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &sender.octets,
+        arp_ether[6..12],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        arp_payload,
+        arp_ether[14..],
+    );
+    const arp_sll = try convert(allocator, .null, .linux_sll, arp_null);
+    defer allocator.free(arp_sll);
+    try std.testing.expectEqual(
+        @as(u16, linux_sll_pkttype_broadcast),
+        std.mem.readInt(u16, arp_sll[0..2], .big),
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &sender.octets,
+        arp_sll[6..12],
+    );
+
+    const arp_reply = try (packet_arp.ArpPacket{
+        .operation = .reply,
+        .sender_hardware = peer,
+        .sender_protocol = ip_peer,
+        .target_hardware = sender,
+        .target_protocol = ip_sender,
+    }).encode(allocator);
+    defer allocator.free(arp_reply);
+    var reply_null = std.ArrayList(u8).empty;
+    defer reply_null.deinit(allocator);
+    try reply_null.appendSlice(allocator, &.{ 0, 0, 0x08, 0x06 });
+    try reply_null.appendSlice(allocator, arp_reply);
+    const reply_ether = try convert(
+        allocator,
+        .null,
+        .ether,
+        reply_null.items,
+    );
+    defer allocator.free(reply_ether);
+    try std.testing.expectEqualSlices(
+        u8,
+        &sender.octets,
+        reply_ether[0..6],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &peer.octets,
+        reply_ether[6..12],
+    );
+
+    const rarp_payload = try (packet_arp.ArpPacket{
+        .operation = .rarp_request,
+        .sender_hardware = sender,
+        .sender_protocol = ip_sender,
+        .target_hardware = blank,
+        .target_protocol = ip_peer,
+    }).encode(allocator);
+    defer allocator.free(rarp_payload);
+    var rarp_null = std.ArrayList(u8).empty;
+    defer rarp_null.deinit(allocator);
+    try rarp_null.appendSlice(allocator, &.{ 0, 0, 0x80, 0x35 });
+    try rarp_null.appendSlice(allocator, rarp_payload);
+    const rarp_ether = try convert(
+        allocator,
+        .null,
+        .ether,
+        rarp_null.items,
+    );
+    defer allocator.free(rarp_ether);
+    try std.testing.expectEqualSlices(
+        u8,
+        &broadcast.octets,
+        rarp_ether[0..6],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0x80, 0x35 },
+        rarp_ether[12..14],
+    );
+
+    const ipx_payload = [_]u8{ 0xAA, 0xBB, 0xCC, 0xDD };
+    const ipx_frame = try (packet_ethernet.EthernetFrame{
+        .destination = peer,
+        .source = sender,
+        .ether_type = .{ .other = ether_type_ipx },
+    }).encodeWithPayload(allocator, &ipx_payload);
+    defer allocator.free(ipx_frame);
+    const ipx_ppp = try convert(allocator, .ether, .ppp, ipx_frame);
+    defer allocator.free(ipx_ppp);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0x00, 0x2B },
+        ipx_ppp[0..4],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        &ipx_payload,
+        ipx_ppp[4..],
+    );
+    const ipx_null = try convert(allocator, .ppp, .null, ipx_ppp);
+    defer allocator.free(ipx_null);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0x81, 0x37 },
+        ipx_null[0..4],
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .ppp, .raw4, ipx_ppp),
+    );
+}
+
 test "conv_known_dlt_matrix_roundtrip" {
     const allocator = std.testing.allocator;
     const raw = try testIpv4Packet(allocator);
@@ -629,7 +850,7 @@ test "conv_new_dlt_rejects_malformed" {
     try std.testing.expectError(
         err.Error.InvalidParameter,
         convert(allocator, .linux_sll, .raw, &[_]u8{
-            0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0x08, 0x06,
+            0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0x12, 0x34,
         }),
     );
     try std.testing.expectError(

@@ -946,6 +946,12 @@
      新增 conv、重组和 record-convert 验收；`pkt` 仍因 ARP/RARP/IPX 跨
      DLT 转换、重叠分片与 IPv6 原子分片规范化保持 partial（计数 4 不变），
      并将 IPv6 扩展内 option 语义和完整 TCP 字节流重组更正为上游非目标。
+231. **conv ARP/RARP/IPX 载荷转换**：`pkt/conv.zig` 将协议集合扩展到
+     ARP、RARP、IPX，PPP 增加 IPX protocol `0x002b`；从 null/loop 等无 MAC
+     头转换到 Ethernet/Linux SLL 时，按 ARP/RARP sender/target hardware
+     与 request broadcast / reply target 规则推断地址。新增 ARP 请求、ARP
+     应答、RARP 请求、IPX PPP/null 往返验收；`pkt` 仍因重叠片策略与 IPv6
+     原子分片规范化保持 partial（计数 4 不变）。
 
 ## 当前闸与状态
 
