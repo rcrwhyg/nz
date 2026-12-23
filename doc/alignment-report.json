@@ -24,7 +24,7 @@
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
     "library_partial": 10,
-    "library_unchecked": 11
+    "library_unchecked": 10
   },
   "tools": [
     {
@@ -29910,10 +29910,9 @@
       "module": "net-sniff",
       "path": "spec/netwib/net-sniff.md",
       "status": "partial",
-      "checked": 6,
-      "unchecked": 3,
+      "checked": 7,
+      "unchecked": 2,
       "unchecked_items": [
-        "`sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`",
         "`sniff_filter_host_predicate`：过滤 `host 1.2.3.4` 时假后端只留该主机相关帧（或预过滤夹具）",
         "`sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略"
       ]

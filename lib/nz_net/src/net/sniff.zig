@@ -1,9 +1,8 @@
 //! 嗅探通道（对照 `spec/netwib/net-sniff.md`；首期切片）。
 //!
-//! 已实现：以太网链路路径 `openSniff(device, null)` + `dlt()` + 带超时
-//! `read()`，Linux AF_PACKET 裸 syscall；假后端（预置帧）供测试注入。
-//! 待续（见 spec）：真后端过滤器（BPF 编译，v1 显式拒绝）、rawip DLT、
-//! 重组/重排读过滤器、macOS BPF 后端、`--losepriv` 降权。
+//! 已实现：Linux AF_PACKET / macOS BPF 嗅探、BPF 子集过滤器、rawip
+//! 链路头剥离与 DLT 映射、带超时 `read()`；假后端（预置帧）供测试注入。
+//! 待续（见 spec）：重组/重排读过滤器、`--losepriv` 降权与过滤器扩展。
 //!
 //! 真路径需 CAP_NET_RAW/root；CI 全走假后端。
 
@@ -33,6 +32,14 @@ pub const Dlt = enum {
     }
 };
 
+/// 打开嗅探通道的可选能力。
+pub const OpenOptions = struct {
+    /// BPF/pcap 子集过滤器。
+    filter: ?[]const u8 = null,
+    /// 为 true 时剥掉链路头，只返回 IPv4/IPv6 报文并把 DLT 报为 `raw`。
+    rawip: bool = false,
+};
+
 fn compileFilter(allocator: std.mem.Allocator, filter: ?[]const u8) err.Error!?bpf_filter.Program {
     const text = filter orelse return null;
     if (text.len == 0) return null;
@@ -45,25 +52,41 @@ fn compileFilter(allocator: std.mem.Allocator, filter: ?[]const u8) err.Error!?b
 /// 真嗅探通道（Linux AF_PACKET / macOS BPF）。
 pub const Sniff = struct {
     fd: i32,
+    /// 对外报告 DLT；rawip 模式为 `raw`。
     dlt_type: Dlt = .ether,
+    /// 底层捕获帧的 DLT（rawip 模式用于判断如何剥离链路头）。
+    source_dlt: Dlt = .ether,
+    /// 是否只交付从 IP 头开始的报文。
+    rawip: bool = false,
     /// macOS BPF 的缓冲状态（Linux 为 null）。
     bpf_state: ?*BpfState = null,
     /// 释放 `bpf_state` 用的分配器。
     allocator: ?std.mem.Allocator = null,
 
     /// 打开设备上的嗅探通道。
-    ///
-    /// `filter` 非 null 时返回 `NotImplemented`（真后端过滤器待续；
-    /// 显式拒绝而非静默忽略）。
     pub fn open(io: std.Io, allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
+        return openWithOptions(io, allocator, device, .{ .filter = filter });
+    }
+
+    /// 按显式选项打开设备上的嗅探通道。
+    pub fn openWithOptions(
+        io: std.Io,
+        allocator: std.mem.Allocator,
+        device: []const u8,
+        options: OpenOptions,
+    ) err.Error!Sniff {
         _ = io;
-        if (comptime builtin.target.os.tag == .linux) return openLinux(allocator, device, filter);
-        if (comptime builtin.target.os.tag == .macos) return openMac(allocator, device, filter);
+        if (comptime builtin.target.os.tag == .linux) {
+            return openLinux(allocator, device, options);
+        }
+        if (comptime builtin.target.os.tag == .macos) {
+            return openMac(allocator, device, options);
+        }
         return err.Error.NotImplemented;
     }
 
-    fn openLinux(allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
-        const program = try compileFilter(allocator, filter);
+    fn openLinux(allocator: std.mem.Allocator, device: []const u8, options: OpenOptions) err.Error!Sniff {
+        const program = try compileFilter(allocator, options.filter);
         var program_owned = program;
         defer if (program_owned) |*owned| owned.deinit();
         const fd = try af_packet.openSocket(af_packet.ETH_P_ALL_BE);
@@ -71,11 +94,16 @@ pub const Sniff = struct {
         const index = try af_packet.ifIndex(device);
         try af_packet.bindToInterface(fd, index, af_packet.ETH_P_ALL_BE);
         if (program_owned) |*owned| try af_packet.attachFilter(fd, owned.insns);
-        return .{ .fd = fd };
+        return .{
+            .fd = fd,
+            .dlt_type = reportedDlt(.ether, options.rawip),
+            .source_dlt = .ether,
+            .rawip = options.rawip,
+        };
     }
 
-    fn openMac(allocator: std.mem.Allocator, device: []const u8, filter: ?[]const u8) err.Error!Sniff {
-        const program = try compileFilter(allocator, filter);
+    fn openMac(allocator: std.mem.Allocator, device: []const u8, options: OpenOptions) err.Error!Sniff {
+        const program = try compileFilter(allocator, options.filter);
         var program_owned = program;
         defer if (program_owned) |*owned| owned.deinit();
         const opened = try bpf.openDevice(allocator, device);
@@ -91,14 +119,16 @@ pub const Sniff = struct {
                 return err.Error.System;
             };
         }
-        const dlt_type: Dlt = switch (opened.dlt) {
+        const source_dlt: Dlt = switch (opened.dlt) {
             bpf.dlt_en10mb => .ether,
             bpf.dlt_raw => .raw,
             else => .other,
         };
         return .{
             .fd = opened.fd,
-            .dlt_type = dlt_type,
+            .dlt_type = reportedDlt(source_dlt, options.rawip),
+            .source_dlt = source_dlt,
+            .rawip = options.rawip,
             .bpf_state = state,
             .allocator = allocator,
         };
@@ -117,6 +147,14 @@ pub const Sniff = struct {
 
     /// 读下一帧；`timeout_ms` 内无帧返回 null。返回切片指向 `buffer`。
     pub fn read(self: *Sniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
+        while (true) {
+            const frame = (try self.readLinkFrame(buffer, timeout_ms)) orelse return null;
+            if (!self.rawip) return frame;
+            if (rawIpSlice(self.source_dlt, frame)) |packet| return packet;
+        }
+    }
+
+    fn readLinkFrame(self: *Sniff, buffer: []u8, timeout_ms: u32) err.Error!?[]u8 {
         if (comptime builtin.target.os.tag == .macos) return self.readMac(buffer, timeout_ms);
         if (comptime builtin.target.os.tag == .linux) {
             if (!try af_packet.waitReadable(self.fd, timeout_ms)) return null;
@@ -160,6 +198,29 @@ pub const Sniff = struct {
         }
     }
 };
+
+fn reportedDlt(source_dlt: Dlt, rawip: bool) Dlt {
+    return if (rawip) .raw else source_dlt;
+}
+
+/// 按底层 DLT 提取 IP 报文；非 IPv4/IPv6 或无法解码的帧返回 null。
+fn rawIpSlice(source_dlt: Dlt, frame: []u8) ?[]u8 {
+    return switch (source_dlt) {
+        .ether => blk: {
+            if (frame.len < 14) break :blk null;
+            const ether_type = std.mem.readInt(u16, frame[12..14], .big);
+            if (ether_type != 0x0800 and ether_type != 0x86dd) break :blk null;
+            break :blk frame[14..];
+        },
+        .raw => blk: {
+            if (frame.len == 0) break :blk null;
+            const version = frame[0] >> 4;
+            if (version != 4 and version != 6) break :blk null;
+            break :blk frame;
+        },
+        .other => null,
+    };
+}
 
 /// macOS BPF 读缓冲与游标。
 pub const BpfState = struct {
@@ -230,6 +291,24 @@ test "sniff_fake_yields_injected" {
 test "sniff_fake_dlt_ether" {
     var fake = FakeSniff.fromFrames(&.{});
     try std.testing.expectEqual(Dlt.ether, fake.dlt());
+}
+
+// spec `sniff_rawip_dlt_raw`
+test "sniff_rawip_dlt_raw" {
+    try std.testing.expectEqual(Dlt.raw, reportedDlt(.ether, true));
+    try std.testing.expectEqual(Dlt.ether, reportedDlt(.ether, false));
+
+    var ethernet_packet: [34]u8 = @splat(0);
+    ethernet_packet[12] = 0x08;
+    ethernet_packet[13] = 0x00;
+    ethernet_packet[14] = 0x45;
+    const ip_packet = rawIpSlice(.ether, &ethernet_packet).?;
+    try std.testing.expectEqual(@as(usize, 20), ip_packet.len);
+    try std.testing.expectEqual(@as(u8, 0x45), ip_packet[0]);
+
+    ethernet_packet[12] = 0x08;
+    ethernet_packet[13] = 0x06;
+    try std.testing.expect(rawIpSlice(.ether, &ethernet_packet) == null);
 }
 
 test "sniff_filter_compiles_and_attaches_on_real_path" {

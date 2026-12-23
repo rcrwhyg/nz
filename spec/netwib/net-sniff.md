@@ -2,7 +2,8 @@
 
 - 模块：net / sniff
 - 对照：`netwib-doc_html/netwib/net.html` sniff 段 + `net/sniff*.h`
-- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器；rawip 待续）
+- 状态：partial（假后端 + Linux AF_PACKET + macOS BPF + BPF 子集过滤器 +
+  rawip 链路剥离；重组/重排读过滤器、过滤器扩展与降权待续）
 
 ## 能力
 
@@ -18,7 +19,9 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 
 ## Zig 形状
 
-`openSniff(device, filter) !Sniff` + `dlt()` + 读下一帧。重组/重排是可叠的读过滤器，不是每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
+`openWithOptions(device, OpenOptions{ filter, rawip }) !Sniff` + `dlt()` + 读下一帧；
+旧 `open(device, filter)` 保持等价默认路径。重组/重排是可叠的读过滤器，不是
+每工具一份。禁止 `netwib_*`。本闸不加运行时依赖。
 
 ### 已实现（首期切片，2026-12-08）
 
@@ -36,10 +39,13 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
   （错误联合），同一段调用代码可注入两种后端。
 - 真路径需 CAP_NET_RAW/root；CI 全走假后端。
+- `OpenOptions.rawip`：底层仍按原链路 DLT 打开并挂接 BPF；读路径按源 DLT
+  剥离 Ethernet 头，只交付 IPv4/IPv6 报文，非 IP 帧继续读下一帧；`dlt()`
+  固定报告 `raw`。Linux/macOS 共用提取逻辑，未知 DLT 不伪装为 raw。
 
 ### 待续
 
-- `rawip` DLT 与重组/重排读过滤器
+- 重组/重排读过滤器
 - 过滤器扩展（IPv6 host/port、服务名、`len`/`byte` 表达式）
 - `--losepriv` 降权
 
@@ -59,18 +65,25 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `sniff_filter_host_predicate`：`host 1.2.3.4` 的 BPF 语义（解释器求值）
 - [x] `bpf_filter_*`：端口/裸端口/host/net/ether host/portrange/否定/组合/拒绝子集外语法
 - [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
+- [x] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`；Ethernet IPv4/IPv6 帧剥链后交付 IP 包，非 IP 帧跳过
 
 CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF 头布局经 C 探针核对），真机捕获需 root（本机 /dev/bpf* 600）。
 
 后续分期：
 
-- [ ] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`
 - [ ] `sniff_filter_host_predicate`：过滤 `host 1.2.3.4` 时假后端只留该主机相关帧（或预过滤夹具）
 - [ ] `sniff_real_ignored_in_ci`：真网卡路径存在则 feature/忽略
 
 ## 覆盖率
 
 库代码目标 ≥ 95%。缺口与理由：真 BPF 过滤器与 macOS BPF 后端在 CI 测不到；Linux AF_PACKET 路径仅编译期检查（CI 无 root），缺口写「仅假后端计入覆盖」。
+
+## 落地记录
+
+2026-12-10：新增 `OpenOptions` 与 `Sniff.openWithOptions`；Linux AF_PACKET /
+macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥离 Ethernet 头，
+只返回从 IPv4/IPv6 头开始的切片，`dlt()` 报告 `raw`。旧 `Sniff.open` 签名
+保持不变。工具 7 暂未切换，等待 record DLT 与展示层配套。
 
 ## 依赖
 

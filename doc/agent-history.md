@@ -722,6 +722,11 @@
     系统后端消费全部 lookup 结果并保留 IPv4/IPv6 地址与 canonical name，
     假后端支持多地址与规范名回放；非法名称错误路径同时覆盖两套 API。
     `net-host` 仍是 partial，显式 DNS server 与反向解析待后续补齐。
+193. **`net-sniff` rawip DLT**：新增 `Sniff.OpenOptions` 与
+    `openWithOptions`，保留旧 `open`；rawip 读路径按源 DLT 剥离 Ethernet
+    头、滤除非 IPv4/IPv6 帧并报告 DLT `raw`。库验收补齐
+    `sniff_rawip_dlt_raw`，库 spec 未勾选数由 11 降为 10；工具 7 仍待接入
+    record DLT 与展示层配套。
 
 ## 当前闸与状态
 
