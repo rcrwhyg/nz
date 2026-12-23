@@ -9,12 +9,16 @@ const err = @import("../err.zig");
 
 /// Interpret As Command。
 pub const iac: u8 = 255;
+/// SUSP 命令。
+pub const cmd_susp: u8 = 237;
 /// NOP 命令。
 pub const cmd_nop: u8 = 241;
 /// SE 命令。
 pub const cmd_se: u8 = 240;
 /// SB 命令。
 pub const cmd_sb: u8 = 250;
+/// IP（interrupt process）命令。
+pub const cmd_ip: u8 = 244;
 /// WILL 命令。
 pub const cmd_will: u8 = 251;
 /// WONT 命令。
@@ -41,6 +45,16 @@ pub const Mode = enum {
     character,
 };
 
+/// 服务端从客户端输入中提取的控制事件。
+pub const ServerState = struct {
+    /// 客户端请求中断（`IAC IP` 或数据字节 `0x03`）。
+    ctrl_c: bool = false,
+    /// 客户端请求文件结束（数据字节 `0x04`）。
+    ctrl_d: bool = false,
+    /// 客户端请求挂起（`IAC SUSP` 或数据字节 `0x1A`）。
+    ctrl_z: bool = false,
+};
+
 /// TELNET 协商状态。
 pub const State = struct {
     /// 当前端是否为客户端。
@@ -51,6 +65,8 @@ pub const State = struct {
     wanted_mode: Mode = .character,
     /// 已重复发送请求的次数。
     insist_count: u32 = 0,
+    /// 服务端控制事件；客户端模式下保持关闭。
+    server: ServerState = .{},
 };
 
 /// 有状态的服务端字节解码器。
@@ -127,6 +143,7 @@ pub const Decoder = struct {
             if (byte != iac) {
                 self.ready.append(self.allocator, byte) catch
                     return err.Error.OutOfMemory;
+                self.noteServerDataByte(byte);
                 cursor += 1;
                 continue;
             }
@@ -150,6 +167,13 @@ pub const Decoder = struct {
                 cursor += 3;
                 continue;
             }
+            if (!self.state.is_client) {
+                if (command == cmd_ip) {
+                    self.state.server.ctrl_c = true;
+                } else if (command == cmd_susp) {
+                    self.state.server.ctrl_z = true;
+                }
+            }
             // NOP、IP、SUSP、SB/SE 等固定或未解析命令均按 2 字节跳过。
             cursor += 2;
         }
@@ -160,6 +184,16 @@ pub const Decoder = struct {
             ) catch return err.Error.OutOfMemory;
         }
         normalizeCrNul(self.ready.items);
+    }
+
+    fn noteServerDataByte(self: *Decoder, byte: u8) void {
+        if (self.state.is_client) return;
+        switch (byte) {
+            0x03 => self.state.server.ctrl_c = true,
+            0x04 => self.state.server.ctrl_d = true,
+            0x1A => self.state.server.ctrl_z = true,
+            else => {},
+        }
     }
 
     /// 清空已消费的普通数据。
@@ -340,6 +374,148 @@ test "telnet_line_mode_negotiation" {
     defer decoder.deinit();
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
+    try decoder.beginNegotiation(.line, &out);
+    try std.testing.expectEqual(Mode.line, decoder.state.mode);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            0xFF, cmd_dont, opt_echo,
+            0xFF, cmd_dont, opt_sga,
+        },
+        out.items,
+    );
+}
+
+test "telnet_server_control_signals" {
+    const allocator = std.testing.allocator;
+    const incoming = [_]u8{
+        0xFF, cmd_ip,
+        0xFF, cmd_susp,
+        'x',  0x03,
+        0x04, 0x1A,
+        0xFF, 0xFF,
+    };
+    var server = Decoder.initServer(allocator);
+    defer server.deinit();
+    var replies: std.ArrayList(u8) = .empty;
+    defer replies.deinit(allocator);
+    try server.process(&incoming, &replies);
+    try std.testing.expect(server.state.server.ctrl_c);
+    try std.testing.expect(server.state.server.ctrl_d);
+    try std.testing.expect(server.state.server.ctrl_z);
+    try std.testing.expectEqual(@as(usize, 0), replies.items.len);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 'x', 0x03, 0x04, 0x1A, 0xFF },
+        server.ready.items,
+    );
+
+    var client = Decoder.initClient(allocator);
+    defer client.deinit();
+    try client.process(&incoming, &replies);
+    try std.testing.expect(!client.state.server.ctrl_c);
+    try std.testing.expect(!client.state.server.ctrl_d);
+    try std.testing.expect(!client.state.server.ctrl_z);
+}
+
+test "telnet_server_negotiation_and_unsupported_options" {
+    const allocator = std.testing.allocator;
+    var decoder = Decoder.initServer(allocator);
+    defer decoder.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try decoder.beginNegotiation(.character, &out);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            0xFF, cmd_will, opt_echo,
+            0xFF, cmd_will, opt_sga,
+        },
+        out.items,
+    );
+
+    out.clearRetainingCapacity();
+    const accept = [_]u8{
+        0xFF, cmd_do, opt_echo,
+        0xFF, cmd_do, opt_sga,
+    };
+    try decoder.process(&accept, &out);
+    try std.testing.expectEqual(Mode.character, decoder.state.mode);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+
+    const unsupported = [_]u8{
+        0xFF, cmd_do,   5,
+        0xFF, cmd_will, 24,
+    };
+    try decoder.process(&unsupported, &out);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            0xFF, cmd_wont, 5,
+            0xFF, cmd_dont, 24,
+        },
+        out.items,
+    );
+
+    out.clearRetainingCapacity();
+    try decoder.beginNegotiation(.line, &out);
+    try std.testing.expectEqual(Mode.line, decoder.state.mode);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{
+            0xFF, cmd_wont, opt_echo,
+            0xFF, cmd_wont, opt_sga,
+        },
+        out.items,
+    );
+}
+
+test "telnet_negotiation_resumes_across_fragments" {
+    const allocator = std.testing.allocator;
+    var decoder = Decoder.initClient(allocator);
+    defer decoder.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try decoder.beginNegotiation(.character, &out);
+    out.clearRetainingCapacity();
+
+    try decoder.process(&.{0xFF}, &out);
+    try std.testing.expectEqual(@as(usize, 1), decoder.pending_iac.items.len);
+    try decoder.process(&.{cmd_will}, &out);
+    try std.testing.expectEqual(@as(usize, 2), decoder.pending_iac.items.len);
+    try decoder.process(&.{ opt_echo, 'o', '\r' }, &out);
+    try std.testing.expectEqual(Mode.character, decoder.state.mode);
+    try std.testing.expectEqual(@as(usize, 0), decoder.pending_iac.items.len);
+    try decoder.process(&.{0}, &out);
+    try std.testing.expectEqualSlices(u8, "o\r\n", decoder.ready.items);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+}
+
+test "telnet_character_fallback_after_insist_limit" {
+    const allocator = std.testing.allocator;
+    var decoder = Decoder.initClient(allocator);
+    defer decoder.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try decoder.beginNegotiation(.character, &out);
+
+    const refused = [_]u8{ 0xFF, cmd_wont, opt_echo };
+    var attempt: u32 = 0;
+    while (attempt < insist_limit) : (attempt += 1) {
+        out.clearRetainingCapacity();
+        try decoder.process(&refused, &out);
+        try std.testing.expectEqualSlices(
+            u8,
+            &.{ 0xFF, cmd_do, opt_echo },
+            out.items,
+        );
+    }
+    out.clearRetainingCapacity();
+    try decoder.process(&refused, &out);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+    try std.testing.expectEqual(Mode.none, decoder.state.mode);
+    try std.testing.expect(decoder.state.insist_count > insist_limit);
+
     try decoder.beginNegotiation(.line, &out);
     try std.testing.expectEqual(Mode.line, decoder.state.mode);
     try std.testing.expectEqualSlices(

@@ -205,6 +205,7 @@ fn ServerSession(comptime Transport: type) type {
         ) TelnetServerError!?[]u8 {
             var line: std.ArrayList(u8) = .empty;
             errdefer line.deinit(self.allocator);
+            self.decoder.state.server.ctrl_d = false;
             const deadline = makeDeadline(self.io, self.timeout_ms);
             while (true) {
                 if (self.decoder.state.mode == .line) {
@@ -281,7 +282,10 @@ fn ServerSession(comptime Transport: type) type {
                         return null;
                     },
                     .ended => return null,
-                    .data => |data| try self.processInput(data, failure),
+                    .data => |data| {
+                        try self.processInput(data, failure);
+                        if (self.decoder.state.server.ctrl_d) return null;
+                    },
                 }
             }
         }
@@ -865,6 +869,36 @@ test "t170_serve_mulser" {
     try std.testing.expect(std.mem.indexOf(u8, sent2, "ran:whoami\r\n") != null);
     try std.testing.expectEqual(@as(usize, 1), runner.commands.items.len);
     try std.testing.expectEqualStrings("whoami", runner.commands.items[0]);
+}
+
+// spec `t170_ctrl_d_ends_session`
+test "t170_ctrl_d_ends_session" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const events = [_]FakeTcpEvent{
+        .{ .data = &.{
+            0xFF, telnet.cmd_do, telnet.opt_echo,
+            0xFF, telnet.cmd_do, telnet.opt_sga,
+        } },
+        .{ .data = &.{0x04} },
+    };
+    var client = FakeTcpClient.init(t.ctx.allocator, &events);
+    defer client.deinit();
+    try setClientPeer(&client, "192.0.2.10");
+    const connections = [_]*FakeTcpClient{&client};
+    var listener = FakeTcpServer.init(connections[0..]);
+    var runner = FakeRunner{ .allocator = t.ctx.allocator };
+    defer runner.deinit();
+
+    _ = try runTelnetServerWith(&t.ctx, &.{}, &listener, &runner, null);
+    const sent = try joinSent(t.ctx.allocator, &client);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        sent,
+        "Welcome 192.0.2.10\r\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(u8, sent, "$ ") != null);
+    try std.testing.expectEqual(@as(usize, 0), runner.commands.items.len);
 }
 
 // spec `t170_allowed_clients_reject`

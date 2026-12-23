@@ -23,7 +23,7 @@
     "not_implemented_returns": 255,
     "not_implemented_unique_files": 101,
     "not_implemented_unique_returns": 255,
-    "library_partial": 5,
+    "library_partial": 4,
     "library_unchecked": 0
   },
   "tools": [
@@ -22418,7 +22418,7 @@
       "spec": {
         "path": "spec/netwox/telnet/170.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -29927,14 +29927,6 @@
       "path": "spec/netwib/proto-smb.md",
       "status": "partial",
       "checked": 16,
-      "unchecked": 0,
-      "unchecked_items": []
-    },
-    {
-      "module": "proto-telnet",
-      "path": "spec/netwib/proto-telnet.md",
-      "status": "partial",
-      "checked": 3,
       "unchecked": 0,
       "unchecked_items": []
     }

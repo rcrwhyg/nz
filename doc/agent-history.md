@@ -912,6 +912,13 @@
      全部 error-status / trap-type / SNMPv3 flags / security-model 文字与长
      字段折行。新增 6 组 array 展示验收；`proto-snmp` 从 partial 转为
      implemented，partial 库 spec 由 6 降为 5。
+226. **TELNET 服务端控制状态与协议收口**：`net/telnet.zig` 新增
+     `ServerState`，将 `IAC IP/SUSP` 与输入数据 `0x03/0x04/0x1A` 映射到
+     `ctrl_c/ctrl_d/ctrl_z`；工具 170 按原版在行读取前清除 `ctrl_d` 并以
+     Ctrl-D 结束会话。新增服务端协商角色、不支持选项回复、跨分片协商、
+     坚持上限回退与工具 170 Ctrl-D 验收；核实上游 `telnet.c` 明确不实现
+     RFC 855 SB/SE、LINEMODE 回退字符模式，修正为非目标后 `proto-telnet`
+     从 partial 转为 implemented，partial 库 spec 由 5 降为 4。
 
 ## 当前闸与状态
 
