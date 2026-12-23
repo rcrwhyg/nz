@@ -4,13 +4,14 @@
 
 ## 待拍板
 
-- GUI 技术选型（第 6 闸前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案闸 6 前按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
-- 工具 0 最终呈现/传输形态及是否调整/重构：待未来 native GUI/TUI 选型与 E1 机器接口设计确定；能力面继续保留并可测，详见 [interface-architecture.md](interface-architecture.md)。
+- GUI/TUI 技术选型（M0-M5 后、闸 6/M6 前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案在现代化核心契约稳定后按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
+- 工具 0 最终呈现/传输形态及是否删除或降为兼容适配器：在现代化 M0 决定；规范模型、会话和机器接口由 M1/M2 承接能力面，详见 [interface-architecture.md](interface-architecture.md)。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
-- **对齐后现代化启动决策（M0，对齐收口后）**：5.39.0 CLI / 工具 0 行协议去留、工具 0 主路径、旧明文工具默认可见性、后置审计在新产品中的位置。清单与问题底账见 [modernization.md](modernization.md)。当前闸 5 不提前改旧语义。
+- **现代化 M0 契约决策（第一阶段 tag 后）**：5.39.0 CLI / 工具 0 行协议删除或兼容适配范围、默认产品面和命名空间、API/schema 版本与弃用规则、旧明文工具默认可见性、后置审计位置、平台与依赖门槛。M0 必须给出逐项删除/保留清单和退出验收，见 [modernization.md](modernization.md)。当前闸 5 不提前改旧语义。
 
 ## 已关闭
 
+- **两阶段路线与现代化顺序（2026-12-23 拍板）**：闸 5 完整收口即第一阶段完成并打 tag 永久保留；随后主线按 `M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7` 进入现代化。下一阶段主旨是现代化工具，过时兼容和载体果断删除，现代接口、安全模型和协议果断新增；契约/版本、测试基础设施、安全元数据和性能基线在 M0-M4 按 [modernization.md](modernization.md) 的退出条件落地。
 - **工具接口架构（方案 C，2026-12-21 拍板）**：人类、机器/AI、GUI 同为一等消费者；由单一工具模型（registry + `ArgSchema` + 文本/执行元数据）派生多视图；机器/AI 使用机器可读 schema 与显式 opt-in 的 JSON/NDJSON 及结构化错误；工具 0 能力面保留但最终形态待定。详见 [interface-architecture.md](interface-architecture.md)。
 - **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内

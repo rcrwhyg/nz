@@ -1,6 +1,6 @@
 # nz
 
-Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全集，再扩展现代协议。
+Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全集，并以第一阶段完整复刻为基线进入现代化。
 
 对照源（只读、不进 git）：`netw-ib-ox-ag-5.39.0/`。细则见 `.cursor/rules/`；agent 迁移、历史决策与当前进展见 `doc/agent-history.md`。
 
@@ -11,7 +11,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 | 库 | netwib | `nz-net` | `dat/sys/net/pkt/shw` **能力**，不复制 C API |
 | 解析 | toolarg/arg | `nz-arg` | netwox 风格参数语义（无第三方参数库） |
 | CLI | netwox | `nz` | 223 个工具能力全覆盖 + **工具 0**（GUI 契约） |
-| GUI | netwag | 计划中的 `nz-gui` | lessons 工作流；native GUI（闸 6 前重新选型，禁止 webview） |
+| GUI | netwag | 计划中的 `nz-gui` | lessons 工作流；现代化 M0-M5 后、闸 6/M6 前选型（禁止 webview） |
 
 依赖方向：`nz-arg` / `nz-net` → CLI → GUI。禁止在库能力未定义时堆工具特例。`nz-arg` ↛ `nz-net`（MVP）。设计见 `doc/nz-arg/`。
 
@@ -23,7 +23,11 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 3. 按模板写 spec（先库，再工具族）
 4. 包 + CLI 注册表 + 工具 0 — **已完成**（Rust 期实现；2026-12 迁移 Zig 时按既有 spec 移植回 Zig）
 5. 按族实现工具 — **当前**（一次一工具；已接 CLI 入口：工具 0–72、87–96、97、99–100、102–109、110–129、133–147、148–149、150–158、159–164、165–170、171–173、174–185、186–223；其中 218 是只输出验证说明与映射的信息型入口。入口覆盖不等于功能对齐；闸 5 完成度以 `doc/alignment-matrix.md` 的 `verified` 工具数为准，人工行为审计记录在 `doc/alignment-verified.json`）
-6. native GUI
+6. native GUI（在现代化 M0-M5 完成后进入；对应 M6）
+
+闸 5 完整收口后打第一阶段 tag 永久保留，随后先执行 `doc/modernization.md` 的
+`M0 → M1 → M2 → M3 → M4 → M5`，再进入闸 6/M6；M7 在 GUI 主线之后负责打包、
+生态和外部接口。当前仍是闸 5，不提前执行现代化条目。
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
 
@@ -75,6 +79,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 
 - `doc/` 对照摘录与缺口；对齐基线/报告/矩阵见 `doc/alignment-baseline.json`、`doc/alignment-report.json`、`doc/alignment-matrix.md`
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
+- `doc/modernization.md` 对齐后现代化的已确认路线、契约、M0-M7 退出条件与代表场景
 - `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）

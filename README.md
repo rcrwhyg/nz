@@ -2,7 +2,7 @@
 
 [简体中文](README.zh.md)
 
-Zig revival of Laurent Constantin's **netwib + netwox + netwag 5.39.0**, covering the full capability set and later adding modern protocols.
+Two-phase Zig revival of Laurent Constantin's **netwib + netwox + netwag 5.39.0**: first reproduce the full capability set, then evolve into a modern network toolkit.
 
 Repository: <https://github.com/rcrwhyg/nz>
 License: [GPL-3.0-only](LICENSE)
@@ -14,9 +14,11 @@ License: [GPL-3.0-only](LICENSE)
 | Library | netwib | `nz-net` | Network capabilities, not a C API clone |
 | Args | toolarg/arg | `nz-arg` | netwox-style CLI parsing (no third-party arg library) |
 | CLI | netwox | `nz` | Numeric tool IDs plus named subcommands |
-| GUI | netwag | `nz-gui` | Native GUI workbench, no webview (toolkit to be chosen before gate 6) |
+| GUI | netwag | `nz-gui` | Native GUI workbench after modernization M0-M5 (gate 6/M6), no webview |
 
 Current gate: gate 5 alignment audit. All 205 CLI entries are dispatched, including the information-only entry for tool 218; the 19 deferred upstream tools are scheduled. Entry coverage is not functional parity; see `doc/alignment-matrix.md` for the current 224-tool audit state.
+
+Gate 5 completion closes phase 1 and produces an immutable baseline tag. The mainline then runs modernization M0-M5 before gate 6/M6; see `doc/modernization.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 

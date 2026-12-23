@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全集，并在对齐完成后扩展现代协议。
+分两阶段复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0**：先完整复刻能力全集，再进化为现代化网络工具箱。
 
 仓库：<https://github.com/rcrwhyg/nz>
 许可证：[GPL-3.0-only](LICENSE)
@@ -14,9 +14,11 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 | 库 | netwib | `nz-net` | 网络能力，不复制 C API |
 | 解析 | toolarg/arg | `nz-arg` | nz 风格参数解析（无第三方参数库） |
 | CLI | netwox | `nz` | 数字工具号 + 具名子命令（双模式） |
-| GUI | netwag | `nz-gui` | native GUI 工作台，不用 webview（选型闸 6 前拍板） |
+| GUI | netwag | `nz-gui` | 现代化 M0-M5 后、闸 6/M6 实施的 native GUI 工作台，不用 webview |
 
 当前处于第 5 闸对齐审计：205 个 CLI 入口已接入，其中工具 218 是只输出验证说明与映射的信息型入口；19 个 deferred 原版工具已排期。入口覆盖不等于功能对齐，224 个工具的当前审计状态见 `doc/alignment-matrix.md`。
+
+闸 5 完整收口后第一阶段结束并打不可变 tag；随后主线执行现代化 M0-M5，再进入闸 6/M6，详见 `doc/modernization.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 
