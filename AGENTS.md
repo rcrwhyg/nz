@@ -22,7 +22,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 2. 写 `.cursor/skills/` 正文
 3. 按模板写 spec（先库，再工具族）
 4. 包 + CLI 注册表 + 工具 0 — **已完成**（Rust 期实现；2026-12 迁移 Zig 时按既有 spec 移植回 Zig）
-5. 按族实现工具 — **当前**（一次一工具；已实现：工具 0–72、87–96、97、99–100、102–109、110–129、133–147、148–149、150–158、159–164、165–170、171–173、174–185、186–217、219–223，以 capability ledger 为进度源）
+5. 按族实现工具 — **当前**（一次一工具；已接 CLI 入口：工具 0–72、87–96、97、99–100、102–109、110–129、133–147、148–149、150–158、159–164、165–170、171–173、174–185、186–217、219–223。入口覆盖不等于功能对齐；闸 5 完成度以 `doc/alignment-matrix.md` 的 `verified` 工具数为准，人工行为审计记录在 `doc/alignment-verified.json`）
 6. native GUI
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
@@ -57,7 +57,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 
 ## 测试「100%」
 
-硬门槛：该单元 spec 每条验收都有自动化测试且全绿。库代码行覆盖目标 ≥ 95%（缺口写进 spec）。Zig 侧暂无可靠的强制覆盖率工具：**覆盖率降为参考指标**（本地 kcov 可选，不进 CI 硬门），CI 硬门改为「全包 `zig build test` 全绿 + spec 验收全覆盖」。特权路径用 pcap 回放 / 假接口 / 构建开关隔离，CI 不依赖 root。
+硬门槛：该单元 spec 每条验收都有自动化测试且全绿。库代码行覆盖目标 ≥ 95%（缺口写进 spec）。Zig 侧暂无可靠的强制覆盖率工具：**覆盖率降为参考指标**（本地 kcov 可选，不进 CI 硬门），CI 硬门为「全包 `zig build test` 全绿 + spec 验收全覆盖 + `python3 scripts/audit_alignment.py --check` 通过」。对齐认证还必须逐工具人工核验行为后写入 `doc/alignment-verified.json`；不得把参数/spec 自动检查或 CLI 入口存在称为完整对齐。特权路径用 pcap 回放 / 假接口 / 构建开关隔离，CI 不依赖 root。
 
 ## 工程基础设施
 
@@ -73,7 +73,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 
 ## 文档地图
 
-- `doc/` 对照摘录与缺口（含 `doc/nz-arg/` 解析器设计）
+- `doc/` 对照摘录与缺口；对齐基线/报告/矩阵见 `doc/alignment-baseline.json`、`doc/alignment-report.json`、`doc/alignment-matrix.md`
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
 - `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）

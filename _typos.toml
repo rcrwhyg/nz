@@ -18,6 +18,8 @@ ND = "ND"
 # SMTP HELO command (RFC 5321).
 HELO = "HELO"
 helo = "helo"
+# Upstream netwox tool titles 134, 135 and 222 spell HTML this way.
+HMTL = "HMTL"
 # Tool 191 canonical password word/syllable tables.
 thr = "thr"
 thw = "thw"

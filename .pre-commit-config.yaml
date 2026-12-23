@@ -21,6 +21,13 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: alignment-matrix
+        name: alignment matrix
+        entry: python3 scripts/audit_alignment.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: zig-fmt
         name: zig fmt
         entry: zig fmt --check src lib build.zig build.zig.zon

@@ -16,7 +16,7 @@ License: [GPL-3.0-only](LICENSE)
 | CLI | netwox | `nz` | Numeric tool IDs plus named subcommands |
 | GUI | netwag | `nz-gui` | Native GUI workbench, no webview (toolkit to be chosen before gate 6) |
 
-Current gate: packages `lib/nz_net` and `lib/nz_arg`, the CLI registry, tool 0, and user tools 1–4. Tools 5–223 and the GUI are not implemented yet.
+Current gate: gate 5 alignment audit. All 204 executable CLI entries are dispatched; the 19 deferred upstream tools are scheduled, and tool 218 is registered-only pending its informational entry. Entry coverage is not functional parity; see `doc/alignment-matrix.md` for the current 224-tool audit state.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 

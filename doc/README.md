@@ -14,6 +14,9 @@
 | [gaps.md](gaps.md) | 动手写代码前仍待拍板的缺口 |
 | [nz-arg/](nz-arg/README.md) | 自研参数解析 crate：调研 / 设计 / 路线 |
 | [agent-history.md](agent-history.md) | agent 迁移、项目记忆与当前进展 |
+| [alignment-baseline.json](alignment-baseline.json) | 从本地 netwox 5.39.0 源码提取的 224 工具机器可读契约 |
+| [alignment-report.json](alignment-report.json) | 基线对当前 Zig 入口、schema、spec、树与源码证据的结构化审计 |
+| [alignment-matrix.md](alignment-matrix.md) | 对齐审计状态模型与 224 工具矩阵 |
 | [evolution.md](evolution.md) | 完整复刻完成后的演进方向与能力边界 |
 | [netwib/](netwib/README.md) | 库能力摘录（进行中） |
 | [netwox/](netwox/README.md) | 工具/协议摘录（进行中） |
