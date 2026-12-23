@@ -1,15 +1,19 @@
 //! 伪造发送通道（对照 `spec/netwib/net-spoof.md`；首期切片）。
 //!
-//! 已实现：链路路径 `LinkSpoof` + `send(frame)`（Linux AF_PACKET 裸
-//! syscall），以及 IPv4/IPv6 `IpSpoof` 策略与 Linux raw/link 发送；
-//! 假后端（记录发出的帧）供测试。待续（见 spec）：macOS BPF 后端、Windows。
+//! 已实现：链路路径 `LinkSpoof` + `send(frame)`（Linux AF_PACKET 裸 syscall、
+//! macOS BPF write），IPv4/IPv6 `IpSpoof` 策略与 Linux raw/link、macOS raw
+//! IPv4 发送；假后端（记录发出的帧）供测试。待续（见 spec）：Windows、
+//! macOS raw IPv6。
 //!
-//! 真路径需 CAP_NET_RAW/root；CI 全走假后端。仅本机/实验室/书面授权目标。
+//! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
+//! `require-privileged-tests` 禁止跳过。仅本机/实验室/书面授权目标。
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
+const bpf = @import("bpf.zig");
 const ethernet = @import("ethernet.zig");
 const ip = @import("ip.zig");
 const sniff = @import("sniff.zig");
@@ -49,7 +53,8 @@ pub const LinkSpoof = struct {
     pub fn open(io: std.Io, device: []const u8) err.Error!LinkSpoof {
         _ = io;
         if (comptime builtin.target.os.tag == .linux) return openLinux(device);
-        return err.Error.NotImplemented; // macOS BPF 后端（net-spoof 1b）
+        if (comptime builtin.target.os.tag == .macos) return openMac(device);
+        return err.Error.NotImplemented;
     }
 
     fn openLinux(device: []const u8) err.Error!LinkSpoof {
@@ -60,9 +65,25 @@ pub const LinkSpoof = struct {
         return .{ .fd = fd, .ifindex = index };
     }
 
+    fn openMac(device: []const u8) err.Error!LinkSpoof {
+        const opened = try bpf.openWriteDevice(device);
+        if (opened.dlt != bpf.dlt_en10mb) {
+            bpf.closeHandle(opened.fd);
+            return err.Error.NotImplemented;
+        }
+        return .{ .fd = opened.fd, .ifindex = 0 };
+    }
+
     /// 发出一帧完整以太网帧（目标 MAC/ethertype 取自帧本身）。
     pub fn send(self: *LinkSpoof, frame: []const u8) err.Error!void {
-        try af_packet.sendFrame(self.fd, self.ifindex, frame);
+        if (comptime builtin.target.os.tag == .linux) {
+            try af_packet.sendFrame(self.fd, self.ifindex, frame);
+            return;
+        }
+        if (comptime builtin.target.os.tag == .macos) {
+            return bpf.writeFrame(self.fd, frame);
+        }
+        return err.Error.NotImplemented;
     }
 
     /// 链路通道的 DLT（当前仅以太网）。
@@ -73,7 +94,11 @@ pub const LinkSpoof = struct {
 
     /// 关闭通道。
     pub fn close(self: *LinkSpoof) void {
-        af_packet.closeSocket(self.fd);
+        if (comptime builtin.target.os.tag == .linux) {
+            af_packet.closeSocket(self.fd);
+        } else if (comptime builtin.target.os.tag == .macos) {
+            bpf.closeHandle(self.fd);
+        }
     }
 };
 
@@ -234,7 +259,28 @@ pub const RawIpSpoof = struct {
         if (comptime builtin.target.os.tag == .linux) {
             return openForFamilyLinux(family);
         }
+        if (comptime builtin.target.os.tag == .macos) {
+            return openForFamilyMac(family);
+        }
         return err.Error.NotImplemented;
+    }
+
+    fn openForFamilyMac(family: IpFamily) err.Error!RawIpSpoof {
+        if (family != .ipv4) return err.Error.NotImplemented;
+        const fd = mac_socket(mac_af_inet, mac_sock_raw, mac_ipproto_raw);
+        if (fd < 0) return err.Error.System;
+        errdefer _ = mac_close(fd);
+        var enabled: c_int = 1;
+        if (mac_setsockopt(
+            fd,
+            mac_ipproto_ip,
+            mac_ip_hdrincl,
+            &enabled,
+            @sizeOf(c_int),
+        ) != 0) {
+            return err.Error.System;
+        }
+        return .{ .fd = fd, .family = family };
     }
 
     fn openForFamilyLinux(family: IpFamily) err.Error!RawIpSpoof {
@@ -275,8 +321,40 @@ pub const RawIpSpoof = struct {
 
     /// 发送一条从 IPv4 或 IPv6 头开始的报文。
     pub fn send(self: *RawIpSpoof, packet: []const u8) err.Error!void {
-        if (comptime builtin.target.os.tag != .linux) return err.Error.NotImplemented;
-        return self.sendLinux(packet);
+        if (comptime builtin.target.os.tag == .linux) {
+            return self.sendLinux(packet);
+        }
+        if (comptime builtin.target.os.tag == .macos) {
+            return self.sendMac(packet);
+        }
+        return err.Error.NotImplemented;
+    }
+
+    fn sendMac(self: *RawIpSpoof, packet: []const u8) err.Error!void {
+        if (self.family != .ipv4) return err.Error.NotImplemented;
+        const packet_family = familyForPacket(packet) orelse
+            return err.Error.InvalidParameter;
+        if (packet_family != .ipv4 or packet.len < minimumPacketLength(.ipv4)) {
+            return err.Error.InvalidParameter;
+        }
+        var address = MacSockaddrIn{
+            .len = @sizeOf(MacSockaddrIn),
+            .family = @intCast(mac_af_inet),
+            .port = 0,
+            .address = packet[16..20].*,
+            .zero = @splat(0),
+        };
+        const result = mac_sendto(
+            self.fd,
+            packet.ptr,
+            packet.len,
+            0,
+            &address,
+            @sizeOf(MacSockaddrIn),
+        );
+        if (result < 0 or @as(usize, @intCast(result)) != packet.len) {
+            return err.Error.System;
+        }
     }
 
     fn sendLinux(self: *RawIpSpoof, packet: []const u8) err.Error!void {
@@ -331,6 +409,8 @@ pub const RawIpSpoof = struct {
     pub fn close(self: *RawIpSpoof) void {
         if (comptime builtin.target.os.tag == .linux) {
             _ = std.os.linux.close(self.fd);
+        } else if (comptime builtin.target.os.tag == .macos) {
+            _ = mac_close(self.fd);
         }
     }
 };
@@ -341,9 +421,45 @@ const IPPROTO_IPV6: u64 = 41;
 const IP_HDRINCL: u64 = 3;
 const IPV6_HDRINCL: u64 = 36;
 const IPPROTO_RAW: u64 = 255;
+const mac_af_inet: c_int = 2;
+const mac_sock_raw: c_int = 3;
+const mac_ipproto_raw: c_int = 255;
+const mac_ipproto_ip: c_int = 0;
+const mac_ip_hdrincl: c_int = 2;
+
+extern "c" fn socket(domain: c_int, socket_type: c_int, protocol: c_int) c_int;
+extern "c" fn setsockopt(
+    fd: c_int,
+    level: c_int,
+    option_name: c_int,
+    option_value: *const anyopaque,
+    option_len: u32,
+) c_int;
+extern "c" fn sendto(
+    fd: c_int,
+    buffer: [*]const u8,
+    length: usize,
+    flags: c_int,
+    destination: *const anyopaque,
+    destination_len: u32,
+) isize;
+extern "c" fn close(fd: c_int) c_int;
+
+const mac_socket = socket;
+const mac_setsockopt = setsockopt;
+const mac_sendto = sendto;
+const mac_close = close;
 
 const SockaddrIn = extern struct {
     family: u16,
+    port: u16,
+    address: [4]u8,
+    zero: [8]u8,
+};
+
+const MacSockaddrIn = extern struct {
+    len: u8,
+    family: u8,
     port: u16,
     address: [4]u8,
     zero: [8]u8,
@@ -545,23 +661,50 @@ test "spoof_link_rejects_non_ether" {
     try std.testing.expectEqualSlices(u8, &frame, fake.sent.items[0]);
 }
 
-// spec `spoof_real_ignored_in_ci`
-test "spoof_real_ignored_in_ci" {
+// spec `spoof_real_privileged_probe`
+test "spoof_real_privileged_probe" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
     var available = false;
+    var last_error: ?err.Error = null;
 
-    if (LinkSpoof.open(io, "lo")) |link_value| {
-        var link = link_value;
-        link.close();
-        available = true;
-    } else |open_error| switch (open_error) {
-        error.NotAvailable,
-        error.NotImplemented,
-        error.System,
-        => {},
-        else => return open_error,
+    const snapshot = system_inventory.SystemLocalConfiguration.query(
+        std.testing.allocator,
+        io,
+    ) catch |query_error| {
+        if (build_options.require_privileged_tests) return query_error;
+        return error.SkipZigTest;
+    };
+    defer {
+        snapshot.deinit();
+        std.testing.allocator.destroy(snapshot);
+    }
+
+    var device_name: ?[]const u8 = null;
+    var loopback_name: ?[]const u8 = null;
+    for (snapshot.devices) |device| {
+        if (device.hardware_type == .ethernet) {
+            device_name = device.real_name;
+            break;
+        }
+        if (device.hardware_type == .loopback and loopback_name == null) {
+            loopback_name = device.real_name;
+        }
+    }
+    if (device_name == null) device_name = loopback_name;
+    if (device_name) |device| {
+        if (LinkSpoof.open(io, device)) |link_value| {
+            var link = link_value;
+            link.close();
+            available = true;
+        } else |open_error| switch (open_error) {
+            error.NotAvailable,
+            error.NotImplemented,
+            error.System,
+            => last_error = open_error,
+            else => return open_error,
+        }
     }
 
     if (RawIpSpoof.open(io)) |raw_value| {
@@ -572,11 +715,16 @@ test "spoof_real_ignored_in_ci" {
         error.NotAvailable,
         error.NotImplemented,
         error.System,
-        => {},
+        => last_error = open_error,
         else => return open_error,
     }
 
-    if (!available) return error.SkipZigTest;
+    if (!available) {
+        if (build_options.require_privileged_tests) {
+            return last_error orelse err.Error.NotAvailable;
+        }
+        return error.SkipZigTest;
+    }
 }
 
 test "spoof_ip_strategy_parses_all_names" {

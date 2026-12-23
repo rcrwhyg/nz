@@ -2,7 +2,9 @@
 
 - 模块：net / spoof
 - 对照：`netwib-doc_html/` sniff/spoof 段 + `net/spoof*.h`
-- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + IPv4/IPv6 IP 策略与 Linux raw IP/link 回退；macOS raw/BPF、Windows 与 link 路径分片待续）
+- 状态：partial（假后端 + Linux AF_PACKET 链路发送 + macOS BPF 链路写 +
+  macOS raw IPv4 + IPv4/IPv6 IP 策略与 Linux raw IP/link 回退；Windows、
+  macOS raw IPv6 与 link 路径分片待续）
 
 ## 能力
 
@@ -13,7 +15,10 @@
 
 组包本身走 [pkt.md](pkt.md)（自动 checksum vs 字面高级字段；`ip4-id` / `tcp-seqnum` 未指定则随机）。本 spec 只负责发出去。
 
-默认测试用**假后端**：记下发出的字节与选用的路径，不打真网。真路径 `privileged-tests`；CI 不对公网、不依赖 root。仅本机 / 实验室 / 书面授权目标。
+默认测试用**假后端**：记下发出的字节与选用的路径，不打真网。真路径由
+`privileged-tests` 控制；GitHub Actions 的 Linux/macOS runner 以 sudo 执行
+打开/关闭探针，`require-privileged-tests` 禁止跳过，不向网络发送帧。仅本机 /
+实验室 / 书面授权目标。
 
 ## Zig 形状
 
@@ -23,17 +28,20 @@
 
 - `LinkSpoof.open(io, device)`：Linux 走 AF_PACKET 裸 syscall（零 libc，
   `socket(AF_PACKET, SOCK_RAW)/ioctl(SIOCGIFINDEX)/sendto`，见
-  `doc/syscall-surface.md`）；其他平台返回 `NotImplemented`（macOS BPF 待交付）。
+  `doc/syscall-surface.md`）；macOS 打开可写 `/dev/bpfN`、绑定 Ethernet 并
+  设置 `BIOCSHDRCMPLT` 后 `write()` 伪造帧；其他平台返回 `NotImplemented`。
 - `LinkSpoof.dlt()` / `FakeSpoof.dlt()`：报告通道 DLT；链路通道当前为 `ether`。
 - `send(frame)`：帧须含完整以太网头（≥ 14 字节）；目标 MAC 与 ethertype
   取自帧本身（`sockaddr_ll` 的 `sll_halen/address/protocol`）。
 - `sendLinkFrame(channel, frame)` 在发送前强制通道 `dlt() == .ether`；
   非 Ethernet（如假 raw 通道）返回 `InvalidParameter` 且不写出；`IpSpoof`
   的 link 路径及假后端验收复用该护栏。
-- `spoof_real_ignored_in_ci` 只尝试打开真实链路与 raw IPv4 后端，不做真实
-  发包；权限、平台或设备不可用时跳过，任一后端成功即验证并立即关闭。
+- `spoof_real_privileged_probe` 优先选 Ethernet 设备打开真实链路，并打开
+  raw IPv4 后端；不做真实发包。本地无权限时跳过；GitHub Actions
+  Linux/macOS runner 以 sudo 运行且 `-Drequire-privileged-tests=true` 禁止
+  skip，权限/设备失败即失败。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
-- 真路径需 CAP_NET_RAW/root；CI 全走假后端。
+- 真路径需 CAP_NET_RAW/root；CI 特权步骤真实打开并关闭后端，不发送数据。
 
 ### IP 路径首期
 
@@ -42,17 +50,19 @@
   `best`；`best` 等计划按 link/raw 顺序与源 MAC 模式表示。
 - `IpSpoof.open` 惰性选择后端；`RawIpSpoof` 在 Linux 按报文版本走
   `AF_INET` 或 `AF_INET6` 的 `SOCK_RAW/IPPROTO_RAW`，分别设置
-  `IP_HDRINCL` / `IPV6_HDRINCL` 裸 syscall，其他平台返回 `NotImplemented`。
+  `IP_HDRINCL` / `IPV6_HDRINCL` 裸 syscall；macOS 通过 libc raw socket
+  支持 IPv4 `IP_HDRINCL` 打开与发送，macOS IPv6 与 Windows 返回
+  `NotImplemented`。
 - link 路径按目的 IPv4/IPv6 查询本机路由与 ARP/邻居，按版本写
   EtherType `0x0800` / `0x86DD` 并构造 Ethernet 头后复用 `LinkSpoof`；
   主路径失败按策略回退。
-- 已知缺口：link 路径尚未按 IPv4/IPv6 最小 MTU 分片；macOS raw/link、
+- 已知缺口：link 路径尚未按 IPv4/IPv6 最小 MTU 分片；macOS raw IPv6、
   Windows 后端仍待交付。
 
 ### 待续
 
 - `IpSpoof` link 路径 IPv4 分片（依赖 `pkt/ipfrag`）
-- macOS raw/BPF 后端与 Windows 后端
+- macOS raw IPv6 与 Windows 后端
 
 ## 非目标
 
@@ -71,15 +81,17 @@
   link 目的地址与 EtherType
 - [x] `spoof_ip_link_frame_ipv6`：IPv6 Ethernet 封装逐字节正确
 - [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
-- [x] `spoof_real_ignored_in_ci`：真实链路/raw 后端可打开时验证并关闭；权限或平台不可用时跳过，不发真实帧
+- [x] `spoof_real_privileged_probe`：优先 Ethernet 的真实链路/raw IPv4 后端
+  打开并关闭，不发帧；CI 用 `-Drequire-privileged-tests=true` 禁止跳过
 
-常规 CI 以假后端验证行为；特权环境中的真后端只做打开/关闭探针，不发真帧。
+常规本地 CI 以假后端验证行为；GitHub Actions 特权步骤真开平台后端并关闭，
+不向网络发送帧。
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 raw socket 发送在 CI 测不到（无 root），
-Linux AF_PACKET/raw IPv4/IPv6 路径仅编译期检查；link 路径分片与平台后端缺口
-见上，测试覆盖以假后端与纯组包辅助函数为主。
+库代码目标 ≥ 95%。缺口与理由：真实发送内容不在 CI 执行；平台后端仅验证
+打开/关闭探针，link 路径分片、macOS raw IPv6 与 Windows 后端仍按已知缺口
+记录。
 
 ## 依赖
 

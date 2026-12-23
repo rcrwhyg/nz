@@ -32,8 +32,16 @@ jobs:
       - name: Test (root CLI)
         run: zig build test
 
-      - name: Test (nz_net)
-        run: zig build test
+      - name: Test (nz_net privileged real paths)
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: |
+          local_cache="$RUNNER_TEMP/nz-net-local-cache"
+          global_cache="$RUNNER_TEMP/nz-net-global-cache"
+          mkdir -p "$local_cache" "$global_cache"
+          sudo env "PATH=$PATH" \
+            ZIG_LOCAL_CACHE_DIR="$local_cache" \
+            ZIG_GLOBAL_CACHE_DIR="$global_cache" \
+            zig build test -Drequire-privileged-tests=true
         working-directory: lib/nz_net
 
       - name: Test (nz_arg)

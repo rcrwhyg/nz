@@ -4,10 +4,12 @@
 //! 链路头剥离与 DLT 映射、带超时 `read()`；假后端（预置帧）供测试注入。
 //! 待续（见 spec）：重组/重排读过滤器、`--losepriv` 降权与过滤器扩展。
 //!
-//! 真路径需 CAP_NET_RAW/root；CI 全走假后端。
+//! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
+//! `require-privileged-tests` 禁止跳过。
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const err = @import("../err.zig");
 const af_packet = @import("af_packet.zig");
 const bpf = @import("bpf.zig");
@@ -349,8 +351,8 @@ test "sniff_filter_compiles_and_attaches_on_real_path" {
     );
 }
 
-// spec `sniff_real_ignored_in_ci`
-test "sniff_real_ignored_in_ci" {
+// spec `sniff_real_privileged_probe`
+test "sniff_real_privileged_probe" {
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -358,7 +360,10 @@ test "sniff_real_ignored_in_ci" {
     const snapshot = system_inventory.SystemLocalConfiguration.query(
         allocator,
         threaded.io(),
-    ) catch return error.SkipZigTest;
+    ) catch |query_error| {
+        if (build_options.require_privileged_tests) return query_error;
+        return error.SkipZigTest;
+    };
     defer {
         snapshot.deinit();
         allocator.destroy(snapshot);
@@ -366,12 +371,23 @@ test "sniff_real_ignored_in_ci" {
 
     var device_name: ?[]const u8 = null;
     for (snapshot.devices) |device| {
-        if (device.hardware_type == .loopback or device.hardware_type == .ethernet) {
+        if (device.hardware_type == .ethernet) {
             device_name = device.real_name;
             break;
         }
     }
-    const device = device_name orelse return error.SkipZigTest;
+    if (device_name == null) {
+        for (snapshot.devices) |device| {
+            if (device.hardware_type == .loopback) {
+                device_name = device.real_name;
+                break;
+            }
+        }
+    }
+    const device = device_name orelse {
+        if (build_options.require_privileged_tests) return error.NotAvailable;
+        return error.SkipZigTest;
+    };
 
     var channel = Sniff.open(
         threaded.io(),
@@ -383,7 +399,10 @@ test "sniff_real_ignored_in_ci" {
         error.NotImplemented,
         error.System,
         error.UserDefined,
-        => return error.SkipZigTest,
+        => {
+            if (build_options.require_privileged_tests) return open_error;
+            return error.SkipZigTest;
+        },
         else => return open_error,
     };
     defer channel.close();

@@ -9,7 +9,10 @@
 
 打开嗅探通道，按网卡与 BPF/pcap 过滤读包，并报告该通道 DLT。可选挂上 IP 重组与 TCP 序号重排（语义见 [pkt.md](pkt.md)，允许丢包）。
 
-默认测试走**假后端**：注入事先准备的帧（或 [record.md](record.md) 回放），不打开真网卡。真路径可 `cfg` + `privileged-tests`；CI 不依赖 root、不对公网。macOS CI 不假设 BPF 设备可用。
+本地默认测试走**假后端**：注入事先准备的帧（或 [record.md](record.md) 回放），
+不打开真网卡。GitHub Actions 在 Linux/macOS runner 上通过 `sudo` 运行
+`lib/nz_net` 测试并传 `-Drequire-privileged-tests=true`；真实 AF_PACKET /
+BPF 探测权限不足会失败而不会跳过，仍不对公网。
 
 过滤语义对齐 libpcap BPF 的常用子集（`host`/`net`/`port`/`portrange`/`tcp`/`udp`/`icmp`/`arp`、`and/or/not`、括号）。**决策（2026-12-09，方案 A）**：自研 BPF 子集编译器（纯 Zig，Linux `SO_ATTACH_FILTER` 与 macOS `BIOCSETF` 共用字节码），不链 libpcap；超出子集显式报错。假后端可用预过滤夹具代替。
 
@@ -39,7 +42,8 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - `FakeSniff.fromFrames(frames)`：按序交出预置帧，返回类型与真通道一致
   （错误联合），同一段调用代码可注入两种后端；`FakeSniff.withFilter`
   在构造时编译同一套 BPF 程序，读取时跳过不匹配帧，`close()` 释放程序。
-- 真路径需 CAP_NET_RAW/root；CI 全走假后端。
+- 真路径需 CAP_NET_RAW/root；CI 的 Linux/macOS runner 以受控 root 身份执行
+  真实打开/关闭探针，本地无权限时仍可跳过。
 - `OpenOptions.rawip`：底层仍按原链路 DLT 打开并挂接 BPF；读路径按源 DLT
   剥离 Ethernet 头，只交付 IPv4/IPv6 报文，非 IP 帧继续读下一帧；`dlt()`
   固定报告 `raw`。Linux/macOS 共用提取逻辑，未知 DLT 不伪装为 raw。
@@ -68,16 +72,22 @@ Linux 打开通道后可降权到 nobody（工具 7 `--losepriv`）；降权失�
 - [x] `bpf_filter_official_ip_or_not_ip`：官方 net_sniff 过滤器 `ip or not ip`（恒真）
 - [x] `sniff_rawip_dlt_raw`：rawip 模式 DLT 为 `raw`；Ethernet IPv4/IPv6 帧剥链后交付 IP 包，非 IP 帧跳过
 
-CI 全走假后端；Linux/macOS 真路径只做编译期与 ABI 检查（BPF 头布局经 C 探针核对），真机捕获需 root（本机 /dev/bpf* 600）。
+默认与无特权本地测试走假后端；Actions 的 Linux/macOS runner 以 sudo 实际
+执行 `sniff_real_privileged_probe` 打开/关闭本机 Ethernet 或回环通道并验证
+DLT，`require-privileged-tests` 禁止把权限失败降级为 skip。真实抓包内容与
+发送仍不在 CI 进行。
 
 后续分期：
 
 - [x] `sniff_fake_filter_host_predicate`：假后端使用编译后的 `host 1.2.3.4` 只交付匹配帧
-- [x] `sniff_real_ignored_in_ci`：无权限/BPF 或设备不可用时跳过；有权限时打开本机回环/以太网通道验证 DLT 并关闭
+- [x] `sniff_real_privileged_probe`：优先选 Ethernet、其次回环，打开真实
+  AF_PACKET/BPF 通道验证 DLT 并关闭；CI 开启 `require-privileged-tests`
+  后权限不足直接失败，不再跳过
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：真 BPF 过滤器与 macOS BPF 后端在 CI 测不到；Linux AF_PACKET 路径仅编译期检查（CI 无 root），缺口写「仅假后端计入覆盖」。
+库代码目标 ≥ 95%。缺口与理由：真实 BPF 过滤执行与数据帧接收仍只在假后端
+计入覆盖；真实平台分支只在 Actions 特权步骤做打开/关闭探针。
 
 ## 落地记录
 
@@ -89,9 +99,10 @@ macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥�
 - `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
   拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放
   host 匹配、host 不匹配与 ARP 三帧，只交付目标 IPv4 帧。
-- `sniff_real_ignored_in_ci` 通过系统设备表选第一块 loopback/ethernet；
-  真实打开失败于权限、设备或平台能力时跳过，成功时验证 DLT 与 `ended()`
-  并通过 `defer` 关闭。CI 仍不要求 root 或 BPF 设备。
+- `sniff_real_privileged_probe` 通过系统设备表优先选 Ethernet、否则回环；
+  默认本地无权限时跳过；GitHub Actions 特权步骤使用
+  `-Drequire-privileged-tests=true` 在 Linux/macOS 上以 sudo 真开 AF_PACKET /
+  BPF，权限或设备失败即测试失败，成功后验证 DLT 与 `ended()` 并关闭。
 
 ## 依赖
 

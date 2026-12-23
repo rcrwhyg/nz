@@ -808,6 +808,13 @@
      `DnsQuery` 注入点与 `ReverseResolution`、假后端反向回放，覆盖前向
      顺序、PTR、hosts/resolv.conf 与假解析器四组测试；`net-host` 从
      partial 转为 implemented，partial 库 spec 由 9 降为 8。
+211. **真实 sniff/spoof 平台分支进入 Actions**：`lib/nz_net/build.zig` 增加
+     `-Drequire-privileged-tests=true`，Linux/macOS CI job 以 `sudo` 和隔离
+     的临时 Zig 缓存运行 `nz_net` 测试，权限不足时不再接受
+     `SkipZigTest`。补齐 macOS BPF O_RDWR/`BIOCSHDRCMPLT` 链路写与 raw IPv4
+     `IP_HDRINCL` 后端；`sniff_real_privileged_probe` 与
+     `spoof_real_privileged_probe` 优先选择 Ethernet、否则回环，并在特权
+     Actions 中真实打开/关闭 AF_PACKET/BPF/raw 后端（不发送帧、不访问公网）。
 
 ## 当前闸与状态
 
