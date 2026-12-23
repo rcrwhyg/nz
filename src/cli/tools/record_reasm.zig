@@ -98,6 +98,7 @@ fn parseOptions(
             const dlt: ?nz_net.pkt.reasm.Dlt = switch (dlt_kind) {
                 .ether => .ether,
                 .raw => .raw,
+                .ppp => .ppp,
                 .null, .loop, .linux_sll, .opaque_link => null,
             };
             return .{ .options = .{

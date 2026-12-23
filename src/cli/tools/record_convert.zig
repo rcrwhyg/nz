@@ -118,6 +118,7 @@ fn convertibleDlt(kind: dlt_compat.DltKind) ?nz_net.pkt.conv.Dlt {
         .raw => .raw,
         .null => .null,
         .loop => .loop,
+        .ppp => .ppp,
         .linux_sll => .linux_sll,
         .opaque_link => null,
     };
@@ -413,6 +414,45 @@ test "t016_new_dlt_conversion" {
     try std.testing.expectEqualSlices(u8, packet[6..12], sll_packet[6..12]);
     try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, sll_packet[14..16]);
     try std.testing.expectEqualSlices(u8, packet[14..], sll_packet[16..]);
+
+    const ppp_path = try tempPath(t.ctx.allocator, "ppp");
+    defer deleteQuietly(t.ctx.io, ppp_path);
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", source_path, "-t", "ether", "-F", ppp_path, "-T", "ppp" },
+        null,
+    );
+    var ppp_reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, ppp_path, null);
+    defer ppp_reader.close();
+    const ppp_packet = (try ppp_reader.next()).?;
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0x21 }, ppp_packet[0..4]);
+    try std.testing.expectEqualSlices(u8, packet[14..], ppp_packet[4..]);
+
+    const ppp_ether_path = try tempPath(t.ctx.allocator, "ppp-ether");
+    defer deleteQuietly(t.ctx.io, ppp_ether_path);
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", ppp_path, "-t", "ppp", "-F", ppp_ether_path, "-T", "ether" },
+        null,
+    );
+    var ppp_ether_reader = try RecordReader.open(
+        t.ctx.io,
+        t.ctx.allocator,
+        ppp_ether_path,
+        null,
+    );
+    defer ppp_ether_reader.close();
+    const ppp_ether_packet = (try ppp_ether_reader.next()).?;
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x08, 0x00 },
+        ppp_ether_packet[0..14],
+    );
+    try std.testing.expectEqualSlices(
+        u8,
+        packet[14..],
+        ppp_ether_packet[14..],
+    );
 
     const ether_path = try tempPath(t.ctx.allocator, "ether");
     defer deleteQuietly(t.ctx.io, ether_path);

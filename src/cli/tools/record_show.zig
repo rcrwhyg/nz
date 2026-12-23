@@ -174,7 +174,7 @@ fn renderPacket(
     switch (options.dlt_kind) {
         .ether => try renderEthernet(ctx, packet, options),
         .raw => try renderRawIp(ctx, packet, options),
-        .null, .loop, .linux_sll, .opaque_link => try renderEncodedPart(ctx, "Data", packet, options.data_encode),
+        .null, .loop, .ppp, .linux_sll, .opaque_link => try renderEncodedPart(ctx, "Data", packet, options.data_encode),
     }
 }
 

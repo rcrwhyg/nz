@@ -101,6 +101,29 @@ pub const IpReassembler = struct {
                 6 => self.pushIpv6(packet, 0, packet),
                 else => .passthrough,
             };
+        } else if (dlt == .raw4) {
+            return self.pushIpv4(packet, 0, packet);
+        } else if (dlt == .raw6) {
+            return self.pushIpv6(packet, 0, packet);
+        } else if (dlt == .ppp) {
+            if (packet.len < ppp_header_len) return .passthrough;
+            const protocol = std.mem.readInt(u16, packet[2..4], .big);
+            const payload = packet[ppp_header_len..];
+            if (protocol == ppp_proto_ipv4) {
+                return self.pushIpv4(
+                    packet,
+                    ppp_header_len,
+                    payload,
+                );
+            }
+            if (protocol == ppp_proto_ipv6) {
+                return self.pushIpv6(
+                    packet,
+                    ppp_header_len,
+                    payload,
+                );
+            }
+            return .passthrough;
         } else return .passthrough;
     }
 
@@ -286,6 +309,19 @@ pub const IpReassembler = struct {
             self.freeGroup(group_index);
             return ethernet_bytes;
         }
+        if (self.dlt.? == .ppp) {
+            const ppp_bytes = wrapPppHeader(
+                self.allocator,
+                first.packet[0..ppp_header_len],
+                ip_bytes,
+            ) catch |wrap_error| {
+                self.allocator.free(ip_bytes);
+                return wrap_error;
+            };
+            self.allocator.free(ip_bytes);
+            self.freeGroup(group_index);
+            return ppp_bytes;
+        }
 
         self.freeGroup(group_index);
         return ip_bytes;
@@ -374,6 +410,19 @@ pub const IpReassembler = struct {
             self.freeGroup(group_index);
             return ethernet_bytes;
         }
+        if (self.dlt.? == .ppp) {
+            const ppp_bytes = wrapPppHeader(
+                self.allocator,
+                first.packet[0..ppp_header_len],
+                ip_bytes,
+            ) catch |wrap_error| {
+                self.allocator.free(ip_bytes);
+                return wrap_error;
+            };
+            self.allocator.free(ip_bytes);
+            self.freeGroup(group_index);
+            return ppp_bytes;
+        }
 
         self.freeGroup(group_index);
         return ip_bytes;
@@ -387,6 +436,23 @@ pub const IpReassembler = struct {
     }
 };
 
+fn wrapPppHeader(
+    allocator: std.mem.Allocator,
+    header: []const u8,
+    payload: []const u8,
+) err.Error![]u8 {
+    const total_len = std.math.add(
+        usize,
+        ppp_header_len,
+        payload.len,
+    ) catch return err.Error.InvalidParameter;
+    const bytes = allocator.alloc(u8, total_len) catch
+        return err.Error.OutOfMemory;
+    @memcpy(bytes[0..ppp_header_len], header);
+    @memcpy(bytes[ppp_header_len..], payload);
+    return bytes;
+}
+
 /// 兼容旧名称；该类型现同时重组 IPv4 与 IPv6 分片。
 pub const Ipv4Reassembler = IpReassembler;
 
@@ -399,6 +465,9 @@ const Ipv6FragmentInfo = struct {
 };
 
 const ipv6_fragment_header_len: usize = 8;
+const ppp_header_len: usize = 4;
+const ppp_proto_ipv4: u16 = 0x0021;
+const ppp_proto_ipv6: u16 = 0x0057;
 
 fn ipv6FragmentInfo(
     packet: *const ipv6.Ipv6Packet,
@@ -755,6 +824,21 @@ fn tcpStreamInfo(dlt: ?Dlt, packet: []const u8) ?TcpStreamInfo {
     } else if (dlt_type == .raw) {
         if (packet.len == 0) return null;
         version = packet[0] >> 4;
+    } else if (dlt_type == .raw4) {
+        version = 4;
+    } else if (dlt_type == .raw6) {
+        version = 6;
+    } else if (dlt_type == .ppp) {
+        if (packet.len < ppp_header_len) return null;
+        const protocol = std.mem.readInt(u16, packet[2..4], .big);
+        if (protocol == ppp_proto_ipv4) {
+            version = 4;
+        } else if (protocol == ppp_proto_ipv6) {
+            version = 6;
+        } else {
+            return null;
+        }
+        ip_bytes = packet[ppp_header_len..];
     } else return null;
 
     switch (version) {
@@ -876,6 +960,164 @@ test "ipfrag_reassemble_two_frags" {
     try std.testing.expectEqualStrings("abcdefghijkl", decoded.payload);
     try std.testing.expect(!decoded.packet.more_fragments);
     try std.testing.expectEqual(@as(u16, 0), decoded.packet.fragment_offset);
+}
+
+test "ipfrag_reassemble_typed_raw_and_ppp_dlts" {
+    const allocator = std.testing.allocator;
+    const source = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 10 });
+    const destination = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 20 });
+    const packet = try (ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x4242,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(allocator, "abcdefghijkl");
+    defer allocator.free(packet);
+    const fragments = try ipfrag.split(allocator, packet, 8, 0);
+    defer ipfrag.freeFragments(allocator, fragments);
+    try std.testing.expectEqual(@as(usize, 2), fragments.len);
+
+    var raw4 = IpReassembler.init(allocator, .raw4);
+    defer raw4.deinit();
+    try std.testing.expect((try raw4.push(fragments[1])) == .pending);
+    const raw_result = try raw4.push(fragments[0]);
+    try std.testing.expect(raw_result == .packet);
+    defer allocator.free(raw_result.packet);
+    const decoded_raw = try ipv4.Ipv4Packet.decode(raw_result.packet);
+    try std.testing.expectEqualStrings("abcdefghijkl", decoded_raw.payload);
+
+    const ipv6_packet = try testIpv6Packet(
+        allocator,
+        17,
+        "0123456789abcdefghij",
+    );
+    defer allocator.free(ipv6_packet);
+    const ipv6_fragments = try ipfrag.split(
+        allocator,
+        ipv6_packet,
+        8,
+        0,
+    );
+    defer ipfrag.freeFragments(allocator, ipv6_fragments);
+    var raw6 = IpReassembler.init(allocator, .raw6);
+    defer raw6.deinit();
+    try std.testing.expect(
+        (try raw6.push(ipv6_fragments[2])) == .pending,
+    );
+    try std.testing.expect(
+        (try raw6.push(ipv6_fragments[0])) == .pending,
+    );
+    const raw6_result = try raw6.push(ipv6_fragments[1]);
+    try std.testing.expect(raw6_result == .packet);
+    defer allocator.free(raw6_result.packet);
+    const decoded_raw6 = try ipv6.Ipv6Packet.decode(raw6_result.packet);
+    try std.testing.expectEqualStrings(
+        "0123456789abcdefghij",
+        decoded_raw6.payload,
+    );
+
+    const ppp_header = [_]u8{ 0xFF, 0x03, 0x00, 0x21 };
+    var ppp_fragments: [2][]u8 = undefined;
+    var wrapped_count: usize = 0;
+    defer {
+        for (ppp_fragments[0..wrapped_count]) |bytes| {
+            allocator.free(bytes);
+        }
+    }
+    for (fragments, 0..) |fragment, index| {
+        ppp_fragments[index] = try allocator.alloc(
+            u8,
+            ppp_header.len + fragment.len,
+        );
+        wrapped_count += 1;
+        @memcpy(
+            ppp_fragments[index][0..ppp_header.len],
+            &ppp_header,
+        );
+        @memcpy(
+            ppp_fragments[index][ppp_header.len..],
+            fragment,
+        );
+    }
+
+    var ppp = IpReassembler.init(allocator, .ppp);
+    defer ppp.deinit();
+    try std.testing.expect((try ppp.push(ppp_fragments[1])) == .pending);
+    const ppp_result = try ppp.push(ppp_fragments[0]);
+    try std.testing.expect(ppp_result == .packet);
+    defer allocator.free(ppp_result.packet);
+    try std.testing.expectEqualSlices(
+        u8,
+        &ppp_header,
+        ppp_result.packet[0..4],
+    );
+    const decoded_ppp = try ipv4.Ipv4Packet.decode(
+        ppp_result.packet[4..],
+    );
+    try std.testing.expectEqualStrings("abcdefghijkl", decoded_ppp.payload);
+
+    var tcp_header = tcp.TcpHeader{
+        .source_port = 1234,
+        .destination_port = 80,
+        .sequence_number = 10,
+        .acknowledgement_number = 0,
+        .data_offset = null,
+        .cwr = false,
+        .ece = false,
+        .fin = false,
+        .syn = false,
+        .rst = false,
+        .psh = false,
+        .ack = false,
+        .urg = false,
+        .window = 1024,
+        .checksum = null,
+        .urgent_pointer = 0,
+    };
+    const tcp_bytes = try tcp_header.encodeWithIpv4Pseudo(
+        allocator,
+        source,
+        destination,
+        .tcp,
+        "tcp",
+    );
+    defer allocator.free(tcp_bytes);
+    const tcp_packet = try (ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x5151,
+        .dont_fragment = true,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .tcp,
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(allocator, tcp_bytes);
+    defer allocator.free(tcp_packet);
+    const typed_info = tcpStreamInfo(.raw4, tcp_packet) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u32, 10), typed_info.sequence);
+
+    const ppp_tcp = try allocator.alloc(u8, 4 + tcp_packet.len);
+    defer allocator.free(ppp_tcp);
+    @memcpy(ppp_tcp[0..4], &ppp_header);
+    @memcpy(ppp_tcp[4..], tcp_packet);
+    const ppp_info = tcpStreamInfo(.ppp, ppp_tcp) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u32, 10), ppp_info.sequence);
 }
 
 test "ipfrag_reassemble_non_raw_dlt_passthrough" {

@@ -939,6 +939,13 @@
      新增 4 组默认值/向量/SACK/畸形拒绝验收并从 `pkt.zig` 导出；`pkt` 仍因
      IPv6 扩展内 option、重叠分片、稀有 DLT 与完整 TCP 流重组保持 partial
      （计数 4 不变）。
+230. **PPP 与 typed raw DLT 补齐**：`conv.Dlt` 增加 `raw4`、`raw6`、`ppp`，
+     PPP 按上游 4 字节头和 IP4/IP6 protocol 编码；`IpReassembler` 与
+     `TcpReorderer` 识别 typed raw/PPP，PPP 分片重组保留原链路头。
+     `dlt_compat` 将 ppp 提升为实际转换类别，工具 16/18 可映射 PPP。
+     新增 conv、重组和 record-convert 验收；`pkt` 仍因 ARP/RARP/IPX 跨
+     DLT 转换、重叠分片与 IPv6 原子分片规范化保持 partial（计数 4 不变），
+     并将 IPv6 扩展内 option 语义和完整 TCP 字节流重组更正为上游非目标。
 
 ## 当前闸与状态
 
@@ -949,6 +956,7 @@
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec 与对齐报告，再实现/接库层，更新验收和审计产物。
 - GUI 闸未开，native 选型待拍板。
+- **2026-12-23，对齐后现代化口径**：当前对齐用于筛查并补齐功能；对齐结束后进入现代化改造。旧设计/取舍/兼容载体应摒弃的不再永久冻结。调研与建议日程见 `doc/modernization.md`。闸 5 仍禁止提前改旧工具语义。
 
 ## 已固化的工作流
 

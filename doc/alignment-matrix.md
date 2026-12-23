@@ -279,5 +279,5 @@
 |---|---|---:|---:|---|
 | `net-sock` | partial | 20 | 0 | `spec/netwib/net-sock.md` |
 | `net-spoof` | partial | 8 | 0 | `spec/netwib/net-spoof.md` |
-| `pkt` | partial | 70 | 0 | `spec/netwib/pkt.md` |
+| `pkt` | partial | 72 | 0 | `spec/netwib/pkt.md` |
 | `proto-smb` | partial | 17 | 0 | `spec/netwib/proto-smb.md` |

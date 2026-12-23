@@ -1,8 +1,8 @@
 //! 报文 DLT 转换（对照 `spec/netwib/pkt.md` conv）。
 //!
-//! 当前支持 Ethernet、raw IP、NULL、LOOP 与 Linux SLL，采用 `fillblank`
-//! 语义：能从 IP 版本或输入链路头推断的 EtherType 自动填入，无法获得的
-//! Ethernet 地址位一律填零。
+//! 当前支持 Ethernet、raw/raw4/raw6、NULL、LOOP、PPP 与 Linux SLL，采用
+//! `fillblank` 语义：能从 IP 版本或输入链路头推断的协议字段自动填入，
+//! 无法获得的 Ethernet 地址位与 PPP address/control 一律填零。
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -14,7 +14,16 @@ const packet_ipv4 = @import("ipv4.zig");
 const packet_ipv6 = @import("ipv6.zig");
 
 /// 当前 conv 支持的链路层类型。
-pub const Dlt = enum { ether, raw, null, loop, linux_sll };
+pub const Dlt = enum {
+    ether,
+    raw,
+    raw4,
+    raw6,
+    null,
+    loop,
+    ppp,
+    linux_sll,
+};
 
 const af_inet: u32 = 2;
 const af_inet6: u32 = if (builtin.target.os.tag == .macos) 30 else 10;
@@ -22,6 +31,9 @@ const linux_sll_hatype_ether: u16 = 1;
 const linux_sll_pkttype_host: u16 = 0;
 const linux_sll_pkttype_broadcast: u16 = 1;
 const linux_sll_halen_ether: u16 = 6;
+const ppp_header_len: usize = 4;
+const ppp_proto_ipv4: u16 = 0x0021;
+const ppp_proto_ipv6: u16 = 0x0057;
 const ip_family_header_len: usize = 4;
 const linux_sll_header_len: usize = 16;
 
@@ -53,9 +65,12 @@ pub fn convert(
 fn decodeLink(input_dlt: Dlt, packet: []const u8) err.Error!DecodedLink {
     return switch (input_dlt) {
         .ether => decodeEthernet(packet),
-        .raw => decodeRaw(packet),
+        .raw => decodeRaw(packet, null),
+        .raw4 => decodeRaw(packet, .ipv4),
+        .raw6 => decodeRaw(packet, .ipv6),
         .null => decodeIpFamilyHeader(.null, packet),
         .loop => decodeIpFamilyHeader(.loop, packet),
+        .ppp => decodePpp(packet),
         .linux_sll => decodeLinuxSll(packet),
     };
 }
@@ -72,7 +87,10 @@ fn decodeEthernet(packet: []const u8) err.Error!DecodedLink {
     };
 }
 
-fn decodeRaw(packet: []const u8) err.Error!DecodedLink {
+fn decodeRaw(
+    packet: []const u8,
+    expected: ?packet_ethernet.EthernetType,
+) err.Error!DecodedLink {
     if (packet.len == 0) return err.Error.InvalidParameter;
     const ether_type: packet_ethernet.EthernetType = switch (packet[0] >> 4) {
         4 => blk: {
@@ -85,7 +103,27 @@ fn decodeRaw(packet: []const u8) err.Error!DecodedLink {
         },
         else => return err.Error.InvalidParameter,
     };
+    if (expected) |wanted| {
+        if (!ether_type.eql(wanted)) return err.Error.InvalidParameter;
+    }
     return .{ .protocol = ether_type, .payload = packet };
+}
+
+fn decodePpp(packet: []const u8) err.Error!DecodedLink {
+    if (packet.len < ppp_header_len) return err.Error.InvalidParameter;
+    const protocol = std.mem.readInt(u16, packet[2..4], .big);
+    const payload = packet[ppp_header_len..];
+    return switch (protocol) {
+        ppp_proto_ipv4 => blk: {
+            _ = try packet_ipv4.Ipv4Packet.decode(payload);
+            break :blk .{ .protocol = .ipv4, .payload = payload };
+        },
+        ppp_proto_ipv6 => blk: {
+            _ = try packet_ipv6.Ipv6Packet.decode(payload);
+            break :blk .{ .protocol = .ipv6, .payload = payload };
+        },
+        else => err.Error.InvalidParameter,
+    };
 }
 
 fn decodeIpFamilyHeader(input_dlt: Dlt, packet: []const u8) err.Error!DecodedLink {
@@ -147,10 +185,22 @@ fn encodeLink(
 ) err.Error![]u8 {
     return switch (output_dlt) {
         .raw => allocator.dupe(u8, link.payload) catch err.Error.OutOfMemory,
+        .raw4 => encodeTypedRaw(allocator, link, .ipv4),
+        .raw6 => encodeTypedRaw(allocator, link, .ipv6),
         .ether => encodeEthernet(allocator, link),
         .null, .loop => encodeFamilyHeader(allocator, link),
+        .ppp => encodePpp(allocator, link),
         .linux_sll => encodeLinuxSll(allocator, link),
     };
+}
+
+fn encodeTypedRaw(
+    allocator: std.mem.Allocator,
+    link: DecodedLink,
+    expected: packet_ethernet.EthernetType,
+) err.Error![]u8 {
+    if (!link.protocol.eql(expected)) return err.Error.InvalidParameter;
+    return allocator.dupe(u8, link.payload) catch err.Error.OutOfMemory;
 }
 
 fn encodeEthernet(
@@ -175,6 +225,26 @@ fn encodeFamilyHeader(
     errdefer allocator.free(bytes);
     std.mem.writeInt(u32, bytes[0..4], link.protocol.asU16(), .big);
     @memcpy(bytes[ip_family_header_len..], link.payload);
+    return bytes;
+}
+
+fn encodePpp(
+    allocator: std.mem.Allocator,
+    link: DecodedLink,
+) err.Error![]u8 {
+    const protocol: u16 = if (link.protocol.eql(.ipv4))
+        ppp_proto_ipv4
+    else if (link.protocol.eql(.ipv6))
+        ppp_proto_ipv6
+    else
+        return err.Error.InvalidParameter;
+    const total_len = ppp_header_len + link.payload.len;
+    var bytes = allocator.alloc(u8, total_len) catch
+        return err.Error.OutOfMemory;
+    bytes[0] = 0;
+    bytes[1] = 0;
+    std.mem.writeInt(u16, bytes[2..4], protocol, .big);
+    @memcpy(bytes[ppp_header_len..], link.payload);
     return bytes;
 }
 
@@ -427,6 +497,88 @@ test "conv_null_loop_host_order_and_ip_family" {
     try canonical_ipv6.appendSlice(allocator, &.{ 0, 0, 0x86, 0xDD });
     try canonical_ipv6.appendSlice(allocator, raw6);
     try expectConvertedPayload(allocator, .null, .raw, canonical_ipv6.items, raw6);
+}
+
+test "conv_ppp_and_typed_raw_dlts" {
+    const allocator = std.testing.allocator;
+    const raw4 = try testIpv4Packet(allocator);
+    defer allocator.free(raw4);
+    const raw6 = try testIpv6Packet(allocator);
+    defer allocator.free(raw6);
+
+    try expectConvertedPayload(
+        allocator,
+        .raw4,
+        .raw,
+        raw4,
+        raw4,
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .raw4, .raw6, raw4),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .raw6, .raw4, raw6),
+    );
+
+    const ppp4 = try convert(allocator, .raw4, .ppp, raw4);
+    defer allocator.free(ppp4);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0x00, 0x21 },
+        ppp4[0..4],
+    );
+    try std.testing.expectEqualSlices(u8, raw4, ppp4[4..]);
+    try expectConvertedPayload(allocator, .ppp, .raw4, ppp4, raw4);
+
+    const ppp6 = try convert(allocator, .raw6, .ppp, raw6);
+    defer allocator.free(ppp6);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0x00, 0x57 },
+        ppp6[0..4],
+    );
+    try expectConvertedPayload(allocator, .ppp, .raw6, ppp6, raw6);
+
+    const ppp_to_ether = try convert(
+        allocator,
+        .ppp,
+        .ether,
+        ppp4,
+    );
+    defer allocator.free(ppp_to_ether);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x08, 0x00 },
+        ppp_to_ether[0..14],
+    );
+    try std.testing.expectEqualSlices(u8, raw4, ppp_to_ether[14..]);
+
+    const addressed_ppp = try allocator.dupe(u8, ppp4);
+    defer allocator.free(addressed_ppp);
+    addressed_ppp[0] = 0xFF;
+    addressed_ppp[1] = 0x03;
+    try expectConvertedPayload(
+        allocator,
+        .ppp,
+        .raw,
+        addressed_ppp,
+        raw4,
+    );
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .ppp, .raw4, ppp6),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .ppp, .raw, &.{ 0, 0, 0 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .ppp, .raw, &.{ 0, 0, 0x08, 0x00 }),
+    );
 }
 
 test "conv_known_dlt_matrix_roundtrip" {

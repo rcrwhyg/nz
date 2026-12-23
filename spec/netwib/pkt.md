@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；IPv6 扩展内 option 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + IPv4 options 类型化编解码 + TCP 头编解码/options（IPv4/IPv6 伪头）+ TCP options 类型化编解码 + ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/raw4/raw6/null/loop/ppp/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；ARP/RARP/IPX 跨 DLT 转换与重叠片冲突策略待续）
 
 ## 能力
 
@@ -25,7 +25,7 @@
 另：
 
 - **layer / packet**：按 DLT 从链路或 IP 起解。组包时自动填：以太网 type、IP protocol、IPv4 ihl/totlen/checksum、IPv6 payload length、UDP len/checksum、TCP doff/checksum、ICMP checksum。
-- **conv**：DLT 之间转换（工具 16）。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
+- **conv**：DLT 之间转换（工具 16）。支持 ether、raw/raw4/raw6、null、loop、ppp 与 linux-sll；PPP 使用上游 4 字节头（IP4=`0x0021`、IP6=`0x0057`，fillblank 时 address/control 为零）。缺字段策略对照 `newfield`：blank（不填）/ fill（计算）/ fillblank（能算则算，否则空白）；默认 fillblank。
 - **ipfrag**：IPv4/IPv6 **分片**均已实现（对照 `ipfrag.h`）。片载荷大小向上取整到 8 字节；IPv4 首片可因 options 更大，IPv6 在 Hop-by-Hop / Destination / Routing 不可分片链后插入 Fragment 头；0 表示不限制。**重组**在对照库不在 `ipfrag` 里，但工具 7 `--ipreas` 与工具 18 需要，放进本 spec 以免每工具一套；当前重组覆盖 IPv4，允许丢包。
 
 校验和策略见 `nz-packet-codec`：未指定高级字段则算；指定则字面写入（不必先组包再改字节）。`ip4-id`、TCP seq 未指定则随机（随机可注入 RNG 以便测）。
@@ -40,6 +40,8 @@ IPv4 options / IPv6 ext / TCP options：长度须 4 字节对齐；IPv4/TCP opti
 ## 非目标
 
 - 不是 Wireshark 式协议树；DNS/DHCP 等「extended」解码可后置到 shw/应用 spec
+- IPv6 Hop-by-Hop/Destination options 保持上游不透明字节，不解析 option 类型树
+- 不把 TCP 字节流拼装当作 netwib 复刻能力；上游只提供序号重排，完整应用流重组不属于本 spec
 - 不在本 spec 做 IO（sniff/spoof）
 - 不对公网发包
 
@@ -154,8 +156,21 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 - `null` 支持 4 字节主机字节序地址族并回退到 canonical EtherType；`loop`
   按 4 字节网络序解析地址族；`linux_sll` 实现 16 字节头、Ethernet 地址复制
   与广播前导映射。无法获得的目标地址位填零，非 IPv4/IPv6 载荷显式拒绝。
-- `pkt/reasm.zig` 只在 `.ether`/`.raw` 下解析，其余新增 DLT 保持
-  `passthrough`，避免枚举扩张改变旧的重组语义。
+- `pkt/reasm.zig` 在 `.ether`/`.raw`/`.raw4`/`.raw6`/`.ppp` 下解析；
+  `.null`/`.loop`/`.linux_sll` 的非 IP 固定头输入保持 `passthrough`。
+
+## conv PPP 与 typed raw DLT（2026-12-10）
+
+- `conv.Dlt` 补齐上游 `conv.c` 支持的 `raw4`、`raw6`、`ppp`：`raw4`/`raw6`
+  强制 IP 版本匹配；PPP 解码 IP4=`0x0021`、IP6=`0x0057`，编码时按
+  fillblank 写 zero address/control；源/目的以太网地址继续为零填充。
+- `reasm.IpReassembler` 与 `TcpReorderer` 识别 typed raw 和 PPP；PPP
+  分片重组保留首片 PPP 头，再恢复重组后的 IP 报文。
+- `dlt_compat` 将 `ppp` 从 opaque 提升为实际转换类别，工具 16 可通过
+  `--input-dlt/--output-dlt ppp` 与 ether/raw/null/loop/linux-sll 互转；
+  工具 18 的 PPP 输入可进入 IP 重组/TCP 重排。
+- [x] `conv_ppp_and_typed_raw_dlts`
+- [x] `ipfrag_reassemble_typed_raw_and_ppp_dlts`
 
 ## checksum 重算首期（2026-12-16）
 
@@ -237,11 +252,11 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。缺口与理由：IPv6 五类扩展头已具备类型化编解码、链迭代
-与 array 展示，但 Hop-by-Hop/Destination 内部 option 仍保持原始字节；ICMPv6
-已覆盖 netwib 的 11 种报文及 5 种 Neighbor Discovery options；IPv4/IPv6
-重组首期均允许缺片丢弃且尚未定义重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态
-（其它 htype/ptype 显式拒绝）；稀有 DLT、全部 ICMP 码点后续列出。
+库代码目标 ≥ 95%。缺口与理由：ICMPv6 已覆盖 netwib 的 11 种报文及 5 种
+Neighbor Discovery options；IPv4/IPv6 重组首期均允许缺片丢弃且尚未定义
+重叠片冲突策略；ARP 仅 Ethernet/IPv4 形态（其它 htype/ptype 显式拒绝）；
+conv 尚未覆盖上游对 ARP/RARP/IPX 载荷的跨 DLT 转换；稀有 DLT 与全部 ICMP
+码点后续列出。IPv6 扩展内 option 与完整 TCP 流重组已明确列为非目标。
 
 ## 依赖
 
