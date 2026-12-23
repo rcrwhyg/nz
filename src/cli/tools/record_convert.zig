@@ -2,7 +2,8 @@
 //!
 //! 对照 `spec/netwox/record/016.md` 与 `tools/000016.c`：输入 record 按内容
 //! 嗅探，输出编码由 `--recordencode` 选择；相同 DLT 原样拷贝，不同 DLT
-//! 走 `nz_net.pkt.conv`。当前库层转换首期覆盖 `ether <-> raw`。
+//! 走 `nz_net.pkt.conv`。当前覆盖 `ether`、`raw`、`null`、`loop` 与
+//! `linux-sll`。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -89,11 +90,9 @@ pub fn runRecordConvert(
 
             var conversion: ?Conversion = null;
             if (!std.mem.eql(u8, input_dlt_text, output_dlt_text)) {
-                if (input_kind == .ether and output_kind == .raw) {
-                    conversion = .{ .input = .ether, .output = .raw };
-                } else if (input_kind == .raw and output_kind == .ether) {
-                    conversion = .{ .input = .raw, .output = .ether };
-                } else {
+                const input_dlt = convertibleDlt(input_kind);
+                const output_dlt = convertibleDlt(output_kind);
+                if (input_dlt == null or output_dlt == null) {
                     if (failure) |f| {
                         f.* = .{
                             .conversion_not_implemented = .{
@@ -104,12 +103,24 @@ pub fn runRecordConvert(
                     }
                     return RecordConvertError.NotImplemented;
                 }
+                conversion = .{ .input = input_dlt.?, .output = output_dlt.? };
             }
 
             try convertRecord(ctx, source_path, destination_path, encoding, conversion, failure);
             return ctx.allocator.alloc(u8, 0);
         },
     }
+}
+
+fn convertibleDlt(kind: dlt_compat.DltKind) ?nz_net.pkt.conv.Dlt {
+    return switch (kind) {
+        .ether => .ether,
+        .raw => .raw,
+        .null => .null,
+        .loop => .loop,
+        .linux_sll => .linux_sll,
+        .opaque_link => null,
+    };
 }
 
 fn convertRecord(
@@ -361,6 +372,58 @@ test "t016_raw_to_ether_fillblank" {
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, converted[6..12]);
     try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, converted[12..14]);
     try std.testing.expectEqualSlices(u8, packet[14..], converted[14..]);
+}
+
+// spec `t016_new_dlt_conversion`
+test "t016_new_dlt_conversion" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const source_path = try tempPath(t.ctx.allocator, "source");
+    defer deleteQuietly(t.ctx.io, source_path);
+    const packet = try samplePacket(&t.ctx);
+    defer t.ctx.allocator.free(packet);
+    try writePcapRecord(&t.ctx, source_path, &.{packet});
+
+    for ([_][]const u8{ "null", "loop" }) |dlt_name| {
+        const destination_path = try tempPath(t.ctx.allocator, dlt_name);
+        defer deleteQuietly(t.ctx.io, destination_path);
+        _ = try runRecordConvert(
+            &t.ctx,
+            &.{ "-f", source_path, "-t", "ether", "-F", destination_path, "-T", dlt_name },
+            null,
+        );
+        var reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, destination_path, null);
+        defer reader.close();
+        const converted = (try reader.next()).?;
+        try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0x08, 0 }, converted[0..4]);
+        try std.testing.expectEqualSlices(u8, packet[14..], converted[4..]);
+    }
+
+    const sll_path = try tempPath(t.ctx.allocator, "linux-sll");
+    defer deleteQuietly(t.ctx.io, sll_path);
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", source_path, "-t", "ether", "-F", sll_path, "-T", "linux-sll" },
+        null,
+    );
+    var sll_reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, sll_path, null);
+    defer sll_reader.close();
+    const sll_packet = (try sll_reader.next()).?;
+    try std.testing.expectEqualSlices(u8, &.{ 0x00, 0x01, 0x00, 0x01, 0x00, 0x06 }, sll_packet[0..6]);
+    try std.testing.expectEqualSlices(u8, packet[6..12], sll_packet[6..12]);
+    try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, sll_packet[14..16]);
+    try std.testing.expectEqualSlices(u8, packet[14..], sll_packet[16..]);
+
+    const ether_path = try tempPath(t.ctx.allocator, "ether");
+    defer deleteQuietly(t.ctx.io, ether_path);
+    _ = try runRecordConvert(
+        &t.ctx,
+        &.{ "-f", sll_path, "-t", "linux-sll", "-F", ether_path, "-T", "ether" },
+        null,
+    );
+    var ether_reader = try RecordReader.open(t.ctx.io, t.ctx.allocator, ether_path, null);
+    defer ether_reader.close();
+    try std.testing.expectEqualSlices(u8, packet, (try ether_reader.next()).?);
 }
 
 test "t016_invalid_dlt_fails" {

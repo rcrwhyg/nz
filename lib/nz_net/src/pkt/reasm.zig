@@ -94,14 +94,14 @@ pub const IpReassembler = struct {
                 return self.pushIpv6(packet, link_header_len, ip_bytes);
             }
             return .passthrough;
-        } else {
+        } else if (dlt == .raw) {
             if (packet.len == 0) return .passthrough;
             return switch (packet[0] >> 4) {
                 4 => self.pushIpv4(packet, 0, packet),
                 6 => self.pushIpv6(packet, 0, packet),
                 else => .passthrough,
             };
-        }
+        } else return .passthrough;
     }
 
     fn pushIpv4(
@@ -585,10 +585,10 @@ fn tcpFlowInfo(dlt: Dlt, packet: []const u8) ?TcpFlowInfo {
             return null;
         }
         ip_bytes = decoded_eth.payload;
-    } else {
+    } else if (dlt == .raw) {
         if (packet.len == 0) return null;
         version = packet[0] >> 4;
-    }
+    } else return null;
 
     switch (version) {
         4 => {
@@ -677,6 +677,31 @@ test "ipfrag_reassemble_two_frags" {
     try std.testing.expectEqualStrings("abcdefghijkl", decoded.payload);
     try std.testing.expect(!decoded.packet.more_fragments);
     try std.testing.expectEqual(@as(u16, 0), decoded.packet.fragment_offset);
+}
+
+test "ipfrag_reassemble_non_raw_dlt_passthrough" {
+    const allocator = std.testing.allocator;
+    const first_headers = ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x4242,
+        .dont_fragment = false,
+        .more_fragments = true,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 10 }),
+        .destination = ipv4.Ipv4Address.fromBytes(.{ 192, 168, 1, 20 }),
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    };
+    const first = try first_headers.encodeWithPayload(allocator, "abcdefgh");
+    defer allocator.free(first);
+
+    var reassembler = IpReassembler.init(allocator, .null);
+    defer reassembler.deinit();
+    try std.testing.expect((try reassembler.push(first)) == .passthrough);
 }
 
 fn testIpv6Packet(

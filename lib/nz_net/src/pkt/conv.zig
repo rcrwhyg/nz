@@ -1,9 +1,11 @@
-//! 报文 DLT 转换首期切片（对照 `spec/netwib/pkt.md` conv）。
+//! 报文 DLT 转换（对照 `spec/netwib/pkt.md` conv）。
 //!
-//! 当前实现 `ether <-> raw`，采用 `fillblank` 语义：能从 IP 版本推断的
-//! EtherType 自动填入，无法获得的 Ethernet 地址位一律填零。
+//! 当前支持 Ethernet、raw IP、NULL、LOOP 与 Linux SLL，采用 `fillblank`
+//! 语义：能从 IP 版本或输入链路头推断的 EtherType 自动填入，无法获得的
+//! Ethernet 地址位一律填零。
 
 const std = @import("std");
+const builtin = @import("builtin");
 const err = @import("../err.zig");
 const ethernet = @import("../net/ethernet.zig");
 const ip = @import("../net/ip.zig");
@@ -12,12 +14,29 @@ const packet_ipv4 = @import("ipv4.zig");
 const packet_ipv6 = @import("ipv6.zig");
 
 /// 当前 conv 支持的链路层类型。
-pub const Dlt = enum { ether, raw };
+pub const Dlt = enum { ether, raw, null, loop, linux_sll };
+
+const af_inet: u32 = 2;
+const af_inet6: u32 = if (builtin.target.os.tag == .macos) 30 else 10;
+const linux_sll_hatype_ether: u16 = 1;
+const linux_sll_pkttype_host: u16 = 0;
+const linux_sll_pkttype_broadcast: u16 = 1;
+const linux_sll_halen_ether: u16 = 6;
+const ip_family_header_len: usize = 4;
+const linux_sll_header_len: usize = 16;
+
+const DecodedLink = struct {
+    protocol: packet_ethernet.EthernetType,
+    payload: []const u8,
+    source: ?ethernet.EthernetAddress = null,
+    destination: ?ethernet.EthernetAddress = null,
+};
 
 /// 在两种 DLT 之间转换单包。
 ///
-/// 相同 DLT 返回原包拷贝；当前只支持 `ether <-> raw`，其它转换或非
-/// IP 载荷返回 `InvalidParameter`。
+/// 相同 DLT 返回原包拷贝；其余组合按 IP 类型与链路信息执行
+/// `fillblank` 转换。截断头、非法地址族和非 IPv4/IPv6 载荷返回
+/// `InvalidParameter`。
 pub fn convert(
     allocator: std.mem.Allocator,
     input_dlt: Dlt,
@@ -27,25 +46,33 @@ pub fn convert(
     if (input_dlt == output_dlt) {
         return allocator.dupe(u8, packet) catch err.Error.OutOfMemory;
     }
-    if (input_dlt == .ether and output_dlt == .raw) {
-        return etherToRaw(allocator, packet);
-    }
-    if (input_dlt == .raw and output_dlt == .ether) {
-        return rawToEther(allocator, packet);
-    }
-    return err.Error.InvalidParameter;
+    const link = try decodeLink(input_dlt, packet);
+    return encodeLink(allocator, output_dlt, link);
 }
 
-fn etherToRaw(allocator: std.mem.Allocator, packet: []const u8) err.Error![]u8 {
+fn decodeLink(input_dlt: Dlt, packet: []const u8) err.Error!DecodedLink {
+    return switch (input_dlt) {
+        .ether => decodeEthernet(packet),
+        .raw => decodeRaw(packet),
+        .null => decodeIpFamilyHeader(.null, packet),
+        .loop => decodeIpFamilyHeader(.loop, packet),
+        .linux_sll => decodeLinuxSll(packet),
+    };
+}
+
+fn decodeEthernet(packet: []const u8) err.Error!DecodedLink {
     const decoded = try packet_ethernet.EthernetFrame.decode(packet);
     const ether_type = decoded.frame.resolvedEtherType();
-    if (!ether_type.eql(.ipv4) and !ether_type.eql(.ipv6)) {
-        return err.Error.InvalidParameter;
-    }
-    return allocator.dupe(u8, decoded.payload) catch err.Error.OutOfMemory;
+    try requireIpEtherType(ether_type);
+    return .{
+        .protocol = ether_type,
+        .payload = decoded.payload,
+        .source = decoded.frame.source,
+        .destination = decoded.frame.destination,
+    };
 }
 
-fn rawToEther(allocator: std.mem.Allocator, packet: []const u8) err.Error![]u8 {
+fn decodeRaw(packet: []const u8) err.Error!DecodedLink {
     if (packet.len == 0) return err.Error.InvalidParameter;
     const ether_type: packet_ethernet.EthernetType = switch (packet[0] >> 4) {
         4 => blk: {
@@ -58,13 +85,121 @@ fn rawToEther(allocator: std.mem.Allocator, packet: []const u8) err.Error![]u8 {
         },
         else => return err.Error.InvalidParameter,
     };
+    return .{ .protocol = ether_type, .payload = packet };
+}
+
+fn decodeIpFamilyHeader(input_dlt: Dlt, packet: []const u8) err.Error!DecodedLink {
+    if (packet.len < ip_family_header_len) return err.Error.InvalidParameter;
+    var word = std.mem.readInt(u32, packet[0..4], .big);
+    if (input_dlt == .null and (word & 0xFFFF) == 0) {
+        word = ((word >> 8) & 0xFFFF) | (word >> 24);
+    }
+    return .{
+        .protocol = try protocolFromFamilyWord(word),
+        .payload = packet[ip_family_header_len..],
+    };
+}
+
+fn decodeLinuxSll(packet: []const u8) err.Error!DecodedLink {
+    if (packet.len < linux_sll_header_len) return err.Error.InvalidParameter;
+    const pkttype = std.mem.readInt(u16, packet[0..2], .big);
+    const hatype = std.mem.readInt(u16, packet[2..4], .big);
+    const halen = std.mem.readInt(u16, packet[4..6], .big);
+    const protocol = packet_ethernet.EthernetType.fromU16(std.mem.readInt(u16, packet[14..16], .big));
+    try requireIpEtherType(protocol);
+
+    var source: ?ethernet.EthernetAddress = null;
+    var destination: ?ethernet.EthernetAddress = null;
+    if (hatype == linux_sll_hatype_ether) {
+        if (halen == linux_sll_halen_ether) {
+            source = ethernet.EthernetAddress.fromBytes(packet[6..12].*);
+        }
+        if (pkttype == linux_sll_pkttype_broadcast) {
+            destination = ethernet.EthernetAddress.fromBytes(.{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+        }
+    }
+    return .{
+        .protocol = protocol,
+        .payload = packet[linux_sll_header_len..],
+        .source = source,
+        .destination = destination,
+    };
+}
+
+fn requireIpEtherType(ether_type: packet_ethernet.EthernetType) err.Error!void {
+    if (!ether_type.eql(.ipv4) and !ether_type.eql(.ipv6)) {
+        return err.Error.InvalidParameter;
+    }
+}
+
+fn protocolFromFamilyWord(word: u32) err.Error!packet_ethernet.EthernetType {
+    return switch (word) {
+        0x0800, af_inet => .ipv4,
+        0x86DD, af_inet6 => .ipv6,
+        else => err.Error.InvalidParameter,
+    };
+}
+
+fn encodeLink(
+    allocator: std.mem.Allocator,
+    output_dlt: Dlt,
+    link: DecodedLink,
+) err.Error![]u8 {
+    return switch (output_dlt) {
+        .raw => allocator.dupe(u8, link.payload) catch err.Error.OutOfMemory,
+        .ether => encodeEthernet(allocator, link),
+        .null, .loop => encodeFamilyHeader(allocator, link),
+        .linux_sll => encodeLinuxSll(allocator, link),
+    };
+}
+
+fn encodeEthernet(
+    allocator: std.mem.Allocator,
+    link: DecodedLink,
+) err.Error![]u8 {
     const blank = ethernet.EthernetAddress.fromBytes(.{ 0, 0, 0, 0, 0, 0 });
     const frame = packet_ethernet.EthernetFrame{
-        .destination = blank,
-        .source = blank,
-        .ether_type = ether_type,
+        .destination = link.destination orelse blank,
+        .source = link.source orelse blank,
+        .ether_type = link.protocol,
     };
-    return frame.encodeWithPayload(allocator, packet);
+    return frame.encodeWithPayload(allocator, link.payload);
+}
+
+fn encodeFamilyHeader(
+    allocator: std.mem.Allocator,
+    link: DecodedLink,
+) err.Error![]u8 {
+    const total_len = ip_family_header_len + link.payload.len;
+    var bytes = allocator.alloc(u8, total_len) catch return err.Error.OutOfMemory;
+    errdefer allocator.free(bytes);
+    std.mem.writeInt(u32, bytes[0..4], link.protocol.asU16(), .big);
+    @memcpy(bytes[ip_family_header_len..], link.payload);
+    return bytes;
+}
+
+fn encodeLinuxSll(
+    allocator: std.mem.Allocator,
+    link: DecodedLink,
+) err.Error![]u8 {
+    const total_len = linux_sll_header_len + link.payload.len;
+    var bytes = allocator.alloc(u8, total_len) catch return err.Error.OutOfMemory;
+    errdefer allocator.free(bytes);
+
+    const broadcast = ethernet.EthernetAddress.fromBytes(.{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+    const pkttype: u16 = if (link.destination) |destination|
+        if (destination.eql(broadcast)) linux_sll_pkttype_broadcast else linux_sll_pkttype_host
+    else
+        linux_sll_pkttype_host;
+
+    std.mem.writeInt(u16, bytes[0..2], pkttype, .big);
+    std.mem.writeInt(u16, bytes[2..4], linux_sll_hatype_ether, .big);
+    std.mem.writeInt(u16, bytes[4..6], linux_sll_halen_ether, .big);
+    @memset(bytes[6..14], 0);
+    if (link.source) |source| @memcpy(bytes[6..12], &source.octets);
+    std.mem.writeInt(u16, bytes[14..16], link.protocol.asU16(), .big);
+    @memcpy(bytes[linux_sll_header_len..], link.payload);
+    return bytes;
 }
 
 test "conv_ether_to_raw_strips_l2" {
@@ -126,4 +261,227 @@ test "conv_raw_to_ether_fillblank" {
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, ethernet_packet[6..12]);
     try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, ethernet_packet[12..14]);
     try std.testing.expectEqualSlices(u8, raw, ethernet_packet[14..]);
+}
+
+fn testIpv4Packet(allocator: std.mem.Allocator) err.Error![]u8 {
+    const ip_packet = packet_ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x1234,
+        .dont_fragment = true,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = ip.Ipv4Address.fromBytes(.{ 192, 168, 1, 10 }),
+        .destination = ip.Ipv4Address.fromBytes(.{ 192, 168, 1, 20 }),
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    };
+    return ip_packet.encodeWithPayload(allocator, "xy");
+}
+
+fn testIpv6Packet(allocator: std.mem.Allocator) err.Error![]u8 {
+    const ip_packet = packet_ipv6.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = ip.Ipv6Address.fromBytes(.{
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+            0,    0,    0,    0,    0, 0, 0, 0x10,
+        }),
+        .destination = ip.Ipv6Address.fromBytes(.{
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+            0,    0,    0,    0,    0, 0, 0, 0x20,
+        }),
+        .payload = "xy",
+    };
+    return ip_packet.encode(allocator);
+}
+
+test "conv_ether_to_null_loop_linuxsll_vectors" {
+    const allocator = std.testing.allocator;
+    const raw = try testIpv4Packet(allocator);
+    defer allocator.free(raw);
+    const frame = packet_ethernet.EthernetFrame{
+        .destination = ethernet.EthernetAddress.fromBytes(.{ 0x02, 0x02, 0x03, 0x04, 0x05, 0x06 }),
+        .source = ethernet.EthernetAddress.fromBytes(.{ 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 }),
+        .ether_type = .ipv4,
+    };
+    const ethernet_bytes = try frame.encodeWithPayload(allocator, raw);
+    defer allocator.free(ethernet_bytes);
+
+    for ([_]Dlt{ .null, .loop }) |output_dlt| {
+        const converted = try convert(allocator, .ether, output_dlt, ethernet_bytes);
+        defer allocator.free(converted);
+        try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0x08, 0 }, converted[0..4]);
+        try std.testing.expectEqualSlices(u8, raw, converted[4..]);
+    }
+
+    const linux_sll = try convert(allocator, .ether, .linux_sll, ethernet_bytes);
+    defer allocator.free(linux_sll);
+    const expected_sll_header = [_]u8{
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x06,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+        0x00, 0x00, 0x08, 0x00,
+    };
+    try std.testing.expectEqualSlices(u8, &expected_sll_header, linux_sll[0..16]);
+    try std.testing.expectEqualSlices(u8, raw, linux_sll[16..]);
+
+    const blank_sll = try convert(allocator, .raw, .linux_sll, raw);
+    defer allocator.free(blank_sll);
+    const expected_blank_header = [_]u8{
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x06,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x08, 0x00,
+    };
+    try std.testing.expectEqualSlices(u8, &expected_blank_header, blank_sll[0..16]);
+    try std.testing.expectEqualSlices(u8, raw, blank_sll[16..]);
+}
+
+test "conv_linuxsll_broadcast_to_ether_addresses" {
+    const allocator = std.testing.allocator;
+    const raw = try testIpv4Packet(allocator);
+    defer allocator.free(raw);
+    const sll_bytes = try allocator.alloc(u8, 16 + raw.len);
+    defer allocator.free(sll_bytes);
+    @memcpy(sll_bytes[16..], raw);
+    const header = [_]u8{
+        0x00, 0x01, 0x00, 0x01, 0x00, 0x06,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+        0x00, 0x00, 0x08, 0x00,
+    };
+    @memcpy(sll_bytes[0..16], &header);
+
+    const ethernet_bytes = try convert(allocator, .linux_sll, .ether, sll_bytes);
+    defer allocator.free(ethernet_bytes);
+    try std.testing.expectEqualSlices(u8, &.{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, ethernet_bytes[0..6]);
+    try std.testing.expectEqualSlices(u8, &.{ 0x00, 0x01, 0x02, 0x03, 0x04, 0x05 }, ethernet_bytes[6..12]);
+    try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x00 }, ethernet_bytes[12..14]);
+    try std.testing.expectEqualSlices(u8, raw, ethernet_bytes[14..]);
+
+    const non_ether_sll = try allocator.dupe(u8, sll_bytes);
+    defer allocator.free(non_ether_sll);
+    std.mem.writeInt(u16, non_ether_sll[2..4], 2, .big);
+    const blank_addresses = try convert(allocator, .linux_sll, .ether, non_ether_sll);
+    defer allocator.free(blank_addresses);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, blank_addresses[0..6]);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 0, 0 }, blank_addresses[6..12]);
+}
+
+fn expectConvertedPayload(
+    allocator: std.mem.Allocator,
+    input_dlt: Dlt,
+    output_dlt: Dlt,
+    input: []const u8,
+    expected: []const u8,
+) !void {
+    const converted = try convert(allocator, input_dlt, output_dlt, input);
+    defer allocator.free(converted);
+    try std.testing.expectEqualSlices(u8, expected, converted);
+}
+
+test "conv_null_loop_host_order_and_ip_family" {
+    const allocator = std.testing.allocator;
+    const raw4 = try testIpv4Packet(allocator);
+    defer allocator.free(raw4);
+
+    var little_af_inet: [4]u8 = @splat(0);
+    std.mem.writeInt(u32, little_af_inet[0..4], af_inet, .little);
+    var null_packet = std.ArrayList(u8).empty;
+    defer null_packet.deinit(allocator);
+    try null_packet.appendSlice(allocator, &little_af_inet);
+    try null_packet.appendSlice(allocator, raw4);
+    try expectConvertedPayload(allocator, .null, .raw, null_packet.items, raw4);
+
+    var big_af_inet: [4]u8 = @splat(0);
+    std.mem.writeInt(u32, big_af_inet[0..4], af_inet, .big);
+    var loop_packet = std.ArrayList(u8).empty;
+    defer loop_packet.deinit(allocator);
+    try loop_packet.appendSlice(allocator, &big_af_inet);
+    try loop_packet.appendSlice(allocator, raw4);
+    try expectConvertedPayload(allocator, .loop, .raw, loop_packet.items, raw4);
+
+    const raw6 = try testIpv6Packet(allocator);
+    defer allocator.free(raw6);
+    var null_ipv6 = std.ArrayList(u8).empty;
+    defer null_ipv6.deinit(allocator);
+    var little_af_inet6: [4]u8 = @splat(0);
+    std.mem.writeInt(u32, little_af_inet6[0..4], af_inet6, .little);
+    try null_ipv6.appendSlice(allocator, &little_af_inet6);
+    try null_ipv6.appendSlice(allocator, raw6);
+    try expectConvertedPayload(allocator, .null, .raw, null_ipv6.items, raw6);
+
+    var loop_ipv6 = std.ArrayList(u8).empty;
+    defer loop_ipv6.deinit(allocator);
+    var big_af_inet6: [4]u8 = @splat(0);
+    std.mem.writeInt(u32, big_af_inet6[0..4], af_inet6, .big);
+    try loop_ipv6.appendSlice(allocator, &big_af_inet6);
+    try loop_ipv6.appendSlice(allocator, raw6);
+    try expectConvertedPayload(allocator, .loop, .raw, loop_ipv6.items, raw6);
+
+    var canonical_ipv6 = std.ArrayList(u8).empty;
+    defer canonical_ipv6.deinit(allocator);
+    try canonical_ipv6.appendSlice(allocator, &.{ 0, 0, 0x86, 0xDD });
+    try canonical_ipv6.appendSlice(allocator, raw6);
+    try expectConvertedPayload(allocator, .null, .raw, canonical_ipv6.items, raw6);
+}
+
+test "conv_known_dlt_matrix_roundtrip" {
+    const allocator = std.testing.allocator;
+    const raw = try testIpv4Packet(allocator);
+    defer allocator.free(raw);
+    const dlts = [_]Dlt{ .ether, .raw, .null, .loop, .linux_sll };
+
+    for (dlts) |source_dlt| {
+        const source = if (source_dlt == .raw)
+            try allocator.dupe(u8, raw)
+        else
+            try convert(allocator, .raw, source_dlt, raw);
+        defer allocator.free(source);
+        for (dlts) |destination_dlt| {
+            const destination = try convert(allocator, source_dlt, destination_dlt, source);
+            defer allocator.free(destination);
+            const back = try convert(allocator, destination_dlt, .raw, destination);
+            defer allocator.free(back);
+            try std.testing.expectEqualSlices(u8, raw, back);
+        }
+    }
+}
+
+test "conv_new_dlt_rejects_malformed" {
+    const allocator = std.testing.allocator;
+    const short_sll: [15]u8 = @splat(0);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .null, .raw, &.{ 0, 0, 0 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .loop, .raw, &.{ 0, 0, 0 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .linux_sll, .raw, &short_sll),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .null, .raw, &[_]u8{ 0, 0, 0, 99 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .loop, .raw, &[_]u8{ 0, 0, 0, 99 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .linux_sll, .raw, &[_]u8{
+            0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0x08, 0x06,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        convert(allocator, .raw, .ether, &.{ 0x50, 0, 0, 0 }),
+    );
 }

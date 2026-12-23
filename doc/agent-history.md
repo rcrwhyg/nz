@@ -783,6 +783,12 @@
     编解码、链迭代和 netwox array 展示；处理 Fragment 非零 offset 终止、
     选项填充、Routing/AH 对齐与 AH 最短长度校验。补充四组测试并从 `pkt`
     未完成能力中移除逐扩展展示，保留扩展内 option 语义解析。
+207. **`pkt/conv` 新增 DLT 转换**：`conv.Dlt` 扩展为 `ether`、`raw`、
+    `null`、`loop`、`linux_sll`，按上游 `pkt/conv.c` 与 `pkt/linkhdr.c`
+    实现公共协议/地址提取、NULL 主机序回退、LOOP 地址族映射和 16 字节
+    Linux SLL 头；无法获得的地址按 `fillblank` 填零。重组器只在
+    `.ether`/`.raw` 下解析，其余 DLT 明确透传；工具 16 与 `dlt_compat`
+    同步接通五个 DLT 名称，补充库向量、五类矩阵往返与 CLI 往返验收。
 
 ## 当前闸与状态
 

@@ -68,7 +68,7 @@ pub fn runRecordCsum(
             const checksum_dlt: ?nz_net.pkt.checksum.Dlt = switch (dlt_kind) {
                 .ether => .ether,
                 .raw => .raw,
-                .opaque_link => null,
+                .null, .loop, .linux_sll, .opaque_link => null,
             };
             try checksumRecord(ctx, source_path, destination_path, encoding, checksum_dlt, failure);
             return ctx.allocator.alloc(u8, 0);

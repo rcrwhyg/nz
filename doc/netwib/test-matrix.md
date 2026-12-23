@@ -52,6 +52,7 @@
 | `pkt_udphdr.c` | `pkt/udp.zig`：`udp_*`（3 条）、`udp_netwib_vector` | ✅ | 官方向量已搬 |
 | `pkt_tcphdr.c` | `pkt/tcp.zig`：`tcp_decode_ports_and_flags`、`tcp_netwib_vector`（官方向量）、`tcp_decode_rejects_truncated_and_bad_offset` | ⚠️ | 仅解码（工具 8/11 用，含 CWR/ECE）；编码/options/校验和待续 |
 | `pkt_linkhdr.c` | `pkt/ethernet.zig`：`ethernet_*`（4 条，含官方向量） | ⚠️ | 仅 Ethernet II；null/loop 等非 Ether DLT 未实现 |
+| `pkt_conv.c` | `pkt/conv.zig`：`conv_ether_to_null_loop_linuxsll_vectors`、`conv_linuxsll_broadcast_to_ether_addresses`、`conv_null_loop_host_order_and_ip_family`、`conv_known_dlt_matrix_roundtrip`、`conv_new_dlt_rejects_malformed` | ⚠️ | ether/raw/null/loop/linux-sll 已覆盖；PPP 与其余 DLT 待续 |
 | `pkt_ipfrag.c` | `pkt/ipfrag.zig`：`ipfrag_split_rounds_to_8`、`ipfrag_total_size_limit_and_no_fragment_passthrough`、`ipfrag_copies_only_fragmentable_options`、`ipfrag_rejects_impossible_limit_and_ipv6`、`ipfrag_ipv6_split_rounds_to_8`、`ipfrag_ipv6_unfragmentable_extensions_and_fragment_id`、`ipfrag_ipv6_rejects_existing_fragment`；`pkt/reasm.zig`：`ipfrag_reassemble_two_frags`、`ipfrag_reassemble_ipv6_fragments`、`ipfrag_reassemble_ipv6_unfragmentable_extensions` | ⚠️ | IPv4/IPv6 分片与重组首期已覆盖；重叠片策略、IPv6 原子分片规范化与 TCP 流重组待续 |
 | `pkt_icmp6nd.c` | `pkt/icmp6nd.zig`：`icmp6nd_init_defaults`、`icmp6nd_all_five_options_roundtrip`、`icmp6nd_iterator_and_redirect_truncation`、`icmp6nd_rejects_malformed_options` | ✅ | 5 种 ND options、默认值、迭代器、redirect 8 字节裁剪及畸形拒绝 |
 | `pkt_ip6ext.c` / `ip6exts` | `pkt/ip6ext.zig`：`ipv6_ext_all_header_types_roundtrip`、`ipv6_ext_chain_iterator_and_array_display`、`ipv6_ext_iterator_stops_after_nonzero_fragment`、`ipv6_ext_rejects_malformed_headers` | ✅ | Hop-by-Hop/Destination/Routing/Fragment/AH 编解码、链迭代与 array 字段 |
@@ -78,7 +79,7 @@
 ## 待提取队列（随实现进度）
 
 - `pkt_ip4opts` / `tcpopt(s)`：待 options 实现；`pkt_ip6ext` 已覆盖
-- `conv` / `layer` / `packet`：待对应能力实现
+- `conv` 其余 DLT / `layer` / `packet`：待对应能力实现
 - `net_conf*`：真平台读取用例，待特权/平台测试通道（pcap 回放/假接口）
 - `shw_*`：工具 13/14+ 后置
 - `sys_record` / `sys_iousual`：待 record/IO 抽象落地（工具 14–20）

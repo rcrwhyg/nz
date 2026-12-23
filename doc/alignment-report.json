@@ -1294,7 +1294,7 @@
       "spec": {
         "path": "spec/netwox/record/016.md",
         "status": "implemented",
-        "checked": 4,
+        "checked": 5,
         "unchecked": 0,
         "unchecked_items": []
       },
@@ -29934,7 +29934,7 @@
       "module": "pkt",
       "path": "spec/netwib/pkt.md",
       "status": "partial",
-      "checked": 52,
+      "checked": 58,
       "unchecked": 0,
       "unchecked_items": []
     },

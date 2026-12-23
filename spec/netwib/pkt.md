@@ -2,7 +2,7 @@
 
 - 模块：pkt（分层编解码）
 - 对照：`netwib-doc_html/netwib/pkt.html` + `pkt/*.h`
-- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether↔raw + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；扩展内 option 语义解析、conv 其它 DLT 与完整 TCP 流重组待续）
+- 状态：partial（Eth+IPv4+UDP 最小集 + ARP/RARP + TCP 头编解码/options（IPv4/IPv6 伪头）+ ICMPv4 子集 + ICMPv6 11 种类型与 5 种 ND options + IPv6 固定头/扩展链扫描/五类扩展头编解码展示/分片 + conv ether/raw/null/loop/linux-sll + checksum 重算 + IPv4/IPv6 分片与重组/TCP 序号重排首期已实现；扩展内 option 语义解析、其余 conv DLT 与完整 TCP 流重组待续）
 
 ## 能力
 
@@ -123,6 +123,12 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
 
 - [x] `conv_ether_to_raw_strips_l2`：ether→raw 去掉以太网头
 - [x] `conv_raw_to_ether_fillblank`：raw→ether 自动填 EtherType，地址位填零
+- [x] `conv_ether_to_null_loop_linuxsll_vectors`：ether→null/loop/linux-sll 的官方头向量与空白地址填充
+- [x] `conv_linuxsll_broadcast_to_ether_addresses`：linux-sll 广播目的与源地址映射到 Ethernet
+- [x] `conv_null_loop_host_order_and_ip_family`：NULL 主机字节序回退、LOOP 地址族与 IPv4/IPv6 映射
+- [x] `conv_known_dlt_matrix_roundtrip`：五种已支持 DLT 全组合往返
+- [x] `conv_new_dlt_rejects_malformed`：截断、未知地址族与 ARP 等非 IPv4/IPv6 载荷拒绝
+- [x] `ipfrag_reassemble_non_raw_dlt_passthrough`：重组器不把新增 DLT 误当 raw 输入
 - [x] `ipfrag_split_rounds_to_8`：请求片大小 1 时按 8 字节片切
 - [x] `ipfrag_reassemble_two_frags`：两片能拼回；缺片时行为有文档（丢或错误）
 - [x] `ipfrag_ipv6_split_rounds_to_8`：IPv6 Fragment 头、8 字节粒度、offset/MF 与同一 identification
@@ -137,6 +143,16 @@ ICMPv6 Neighbor Discovery options（`pkt/icmp6nd.zig`，2026-12-10）已覆盖�
   从 IP 版本推断 EtherType，无法获得的 Ethernet 地址字段填零。
 - 相同 DLT 返回原包拷贝；ARP/非 IP 载荷和未实现的 DLT 组合显式失败。
 - 该库切片供工具 16 `record-convert` 使用，后续可在此扩展其它 DLT。
+
+## conv DLT 扩展
+
+- `Dlt` 扩展为 `ether`、`raw`、`null`、`loop`、`linux_sll`；跨 DLT 转换统一
+  先解码为公共 IP 协议与可选 Ethernet 地址，再按 `fillblank` 构造目标头。
+- `null` 支持 4 字节主机字节序地址族并回退到 canonical EtherType；`loop`
+  按 4 字节网络序解析地址族；`linux_sll` 实现 16 字节头、Ethernet 地址复制
+  与广播前导映射。无法获得的目标地址位填零，非 IPv4/IPv6 载荷显式拒绝。
+- `pkt/reasm.zig` 只在 `.ether`/`.raw` 下解析，其余新增 DLT 保持
+  `passthrough`，避免枚举扩张改变旧的重组语义。
 
 ## checksum 重算首期（2026-12-16）
 

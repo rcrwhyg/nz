@@ -193,7 +193,7 @@ fn runWithOptions(
     const requested_dlt: nz_net.net.sniff.Dlt = switch (options.dlt_kind) {
         .ether => .ether,
         .raw => .raw,
-        .opaque_link => .other,
+        .null, .loop, .linux_sll, .opaque_link => .other,
     };
     if (channel.dlt() != requested_dlt) {
         if (failure) |f| {
