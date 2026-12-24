@@ -1,0 +1,399 @@
+{
+  "schema_version": 1,
+  "source_tag": "v0.1.0",
+  "compat_removed_at": "M3",
+  "groups": [
+    {
+      "disposition": "rewrite",
+      "reason": "淘汰旧载体或旧交互面，保留能力并改造成现代命令与结构化契约。",
+      "destinations": {
+        "0": "builtins (catalog/schema/doc/complete/form/run)",
+        "7": "sniff",
+        "30": "line-endings --to dos",
+        "49": "ping",
+        "57": "trace",
+        "65": "scan",
+        "97": "syslog send",
+        "102": "dns query",
+        "110": "bridge",
+        "118": "http request",
+        "125": "http serve",
+        "136": "http fetch",
+        "159": "snmp request",
+        "171": "dhcp lease",
+        "180": "ntp query",
+        "196": "whois",
+        "214": "trace-map"
+      }
+    },
+    {
+      "disposition": "keep",
+      "reason": "现代主线仍直接需要，保留稳定命令名并补齐统一契约、安全元数据与结构化输出。",
+      "destinations": {
+        "1": "net-conf",
+        "2": "debug-info",
+        "3": "host-info",
+        "4": "eth-info",
+        "6": "route-to",
+        "13": "dlt-info",
+        "24": "ip-calc",
+        "26": "file-dump",
+        "27": "file-md5",
+        "28": "bin-to-mixed",
+        "29": "mixed-to-bin",
+        "128": "file-split",
+        "129": "file-join",
+        "219": "file-hash"
+      }
+    },
+    {
+      "disposition": "keep",
+      "reason": "保留 information-only 入口，只解释第一阶段验证与现代化映射，不恢复旧测试执行器。",
+      "destinations": {
+        "218": "internal-validation"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "逐层组合和样例入口重复；能力统一并入 packet-send 的层选项、模板与 record 输入。",
+      "destinations": {
+        "32": "packet-send --layers eth",
+        "33": "packet-send --layers eth.arp",
+        "34": "packet-send --layers eth.ip4",
+        "35": "packet-send --layers eth.ip4.udp",
+        "36": "packet-send --layers eth.ip4.tcp",
+        "37": "packet-send --layers eth.ip4.icmp4",
+        "38": "packet-send --layers ip4",
+        "39": "packet-send --layers ip4.udp",
+        "40": "packet-send --layers ip4.tcp",
+        "41": "packet-send --layers ip4.icmp4",
+        "42": "packet-send --template fragment",
+        "43": "packet-send --template fragment,ip4opt:noop",
+        "44": "packet-send --template fragment,ip4opt:rr",
+        "45": "packet-send --template fragment,ip4opt:lsrr",
+        "46": "packet-send --template fragment,ip4opt:ts",
+        "47": "packet-send --template fragment,ip4opt:ipts",
+        "48": "packet-send --template fragment,ip4opt:ippts",
+        "140": "packet-send --layers eth.ip6",
+        "141": "packet-send --layers eth.ip6.udp",
+        "142": "packet-send --layers eth.ip6.tcp",
+        "143": "packet-send --layers eth.ip6.icmp6",
+        "144": "packet-send --layers ip6",
+        "145": "packet-send --layers ip6.udp",
+        "146": "packet-send --layers ip6.tcp",
+        "147": "packet-send --layers ip6.icmp6",
+        "192": "packet-send --template fragment,ip4opt:ssrr"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "record 生命周期操作分散为多个入口；统一到 record 子命令，保留回放、格式转换、重组与检索能力。",
+      "destinations": {
+        "14": "record send",
+        "15": "record show",
+        "16": "record convert",
+        "17": "record checksums",
+        "18": "record reassemble",
+        "19": "record slice",
+        "20": "record grep"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "抓包视图、端口识别、校验和与统计只是 sniff 的输出模式，不再保留独立入口。",
+      "destinations": {
+        "8": "sniff --ports",
+        "9": "sniff --ethernet",
+        "10": "sniff --stats",
+        "11": "sniff --checksums"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "协议类型与链路层伪装只是参数差异；统一到 ping、trace、scan 与 trace-map，保留全部诊断能力。",
+      "destinations": {
+        "5": "scan --protocol arp",
+        "50": "ping --protocol icmp --link-layer",
+        "51": "ping --protocol tcp",
+        "52": "ping --protocol tcp --link-layer",
+        "53": "ping --protocol udp",
+        "54": "ping --protocol udp --link-layer",
+        "55": "ping --protocol arp",
+        "56": "ping --protocol arp --link-layer",
+        "58": "trace --protocol icmp --link-layer",
+        "59": "trace --protocol tcp",
+        "60": "trace --protocol tcp --link-layer",
+        "61": "trace --protocol udp",
+        "62": "trace --protocol udp --link-layer",
+        "63": "trace --protocol ipproto",
+        "64": "trace --protocol ipproto --link-layer",
+        "66": "scan --protocol icmp --link-layer",
+        "67": "scan --protocol tcp",
+        "68": "scan --protocol tcp --link-layer",
+        "69": "scan --protocol udp",
+        "70": "scan --protocol udp --link-layer",
+        "71": "scan --protocol arp",
+        "72": "scan --protocol arp --link-layer",
+        "148": "ping --protocol nd",
+        "149": "ping --protocol nd --link-layer",
+        "150": "scan --protocol nd",
+        "151": "scan --protocol nd --link-layer",
+        "215": "trace-map --link-layer"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "通用客户端、服务端、多客户端、中继与性能测试入口合并到 tcp、udp 和 netbench，统一会话与结构化流。",
+      "destinations": {
+        "87": "tcp connect",
+        "88": "udp send",
+        "89": "tcp listen",
+        "90": "udp listen",
+        "91": "tcp listen --multi",
+        "92": "udp listen --multi",
+        "155": "netbench tcp server",
+        "156": "netbench tcp client",
+        "157": "netbench udp server",
+        "158": "netbench udp client",
+        "183": "tcp relay",
+        "184": "udp relay",
+        "185": "tcp relay --multi"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "能力只是目标命令的一种模式或选项；保留能力但取消独立工具入口。",
+      "destinations": {
+        "31": "line-endings --to unix",
+        "103": "dns query --version",
+        "104": "dns server --fixed",
+        "105": "dns server --answer",
+        "119": "http request --method HEAD",
+        "120": "http request --method POST",
+        "121": "http request --method PUT",
+        "122": "http request --method DELETE",
+        "123": "http request --method TRACE",
+        "124": "http request --method OPTIONS",
+        "160": "snmp request --walk",
+        "161": "snmp request --trap",
+        "162": "snmp request --trap2",
+        "163": "snmp request --inform",
+        "164": "snmp request --set",
+        "169": "net-conf --simple",
+        "179": "dhcp inform",
+        "181": "ntp serve",
+        "188": "syslog serve",
+        "197": "whois --guess",
+        "213": "ip-calc --list",
+        "220": "base64 encode",
+        "221": "base64 decode"
+      }
+    },
+    {
+      "disposition": "merge",
+      "reason": "下载校验与大小查询是 http fetch 的选项；取消 MD5 固化入口和独立尺寸命令。",
+      "destinations": {
+        "175": "http fetch --checksum",
+        "182": "http fetch --head"
+      }
+    },
+    {
+      "disposition": "restricted",
+      "reason": "高强度网络审计、洪泛、重置和爆破能力必须保留；现代目录默认隐藏，M3 接入显式授权范围与确认。",
+      "destinations": {
+        "73": "simulate-presence",
+        "74": "flood-ipfrag",
+        "75": "flood-eth",
+        "76": "synflood",
+        "77": "seqnum-check",
+        "78": "tcp-reset",
+        "79": "tcp-ack-syn",
+        "80": "arp-reply-loop",
+        "81": "icmp4-timestamp",
+        "82": "icmp4-dst-unreach",
+        "83": "icmp4-time-exceed",
+        "84": "icmp4-param-prob",
+        "85": "icmp4-src-quench",
+        "86": "icmp4-redirect",
+        "98": "syslog-flood",
+        "101": "telnet-brute",
+        "130": "ftp-brute",
+        "131": "http-brute",
+        "132": "http-proxy-brute"
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "Telnet 明文协议只作为 5.39.0 兼容与差分参照，不进入现代默认面，M3 随 compat 移除。",
+      "destinations": {
+        "99": null,
+        "100": null,
+        "170": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "明文 FTP 及其单向子命令已过时；现代主线不保留，M3 随 compat 移除。",
+      "destinations": {
+        "111": null,
+        "112": null,
+        "113": null,
+        "114": null,
+        "115": null,
+        "116": null,
+        "117": null,
+        "168": null,
+        "174": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "TFTP 无认证文件传输只保留为兼容与实验对照，现代主线不保留，M3 随 compat 移除。",
+      "destinations": {
+        "165": null,
+        "166": null,
+        "167": null,
+        "176": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "NNTP 协议与相关客户端入口已不属于现代网络工具箱主能力；仅兼容保留到 M3。",
+      "destinations": {
+        "107": null,
+        "108": null,
+        "109": null,
+        "172": null,
+        "173": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "IRC 客户端与服务探测不再作为现代主线能力；仅兼容保留到 M3。",
+      "destinations": {
+        "152": null,
+        "153": null,
+        "154": null,
+        "178": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "IDENT 协议已基本退出使用；仅兼容保留到 M3，v0.1.0 tag 永久留档。",
+      "destinations": {
+        "193": null,
+        "194": null,
+        "195": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "旧 SMTP 客户端、探测、服务端与转发入口不进入现代主线；仅兼容保留到 M3。",
+      "destinations": {
+        "106": null,
+        "177": null,
+        "189": null,
+        "223": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "旧 SMB/CIFS 客户端与服务端能力仅作实验和差分参照，不进入现代默认协议面；M3 随 compat 移除。",
+      "destinations": {
+        "198": null,
+        "199": null,
+        "200": null,
+        "201": null,
+        "202": null,
+        "203": null,
+        "204": null,
+        "205": null,
+        "206": null,
+        "207": null,
+        "208": null,
+        "209": null,
+        "217": null
+      }
+    },
+    {
+      "disposition": "compat_only",
+      "reason": "旧 HTML/URL 处理与爬虫工作流脱离现代协议和结构化分析主线；仅兼容保留到 M3。",
+      "destinations": {
+        "133": null,
+        "134": null,
+        "135": null,
+        "137": null,
+        "138": null,
+        "139": null,
+        "210": null,
+        "211": null,
+        "212": null,
+        "222": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "旧参数枚举查询器由 M1 schema 直接取代，没有独立现代命令价值。",
+      "destinations": {
+        "12": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "通用数字、字符串和 ASCII 转换与网络协议能力无直接关系，现代系统工具和数据视图已覆盖。",
+      "destinations": {
+        "21": null,
+        "22": null,
+        "23": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "本地目录权限体检不属于网络工具箱主能力。",
+      "destinations": {
+        "25": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "无认证、无加密的自研远程管理协议已过时，由系统 SSH 和文件传输设施取代；不再带入现代或 compat。",
+      "destinations": {
+        "93": null,
+        "94": null,
+        "95": null,
+        "96": null,
+        "126": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "XOR 不是现代密码学，作为 cipher 暴露会误导；不进入现代或 compat。",
+      "destinations": {
+        "127": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "通用进程等待和系统时钟不属于网络协议能力，由会话超时与系统时钟承担。",
+      "destinations": {
+        "186": null,
+        "187": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "趣味入口不属于专业网络工具目录。",
+      "destinations": {
+        "190": null,
+        "216": null
+      }
+    },
+    {
+      "disposition": "remove",
+      "reason": "旧口令生成器不符合现代秘密生成边界，密钥材料应由系统 CSPRNG 与凭据模型承担。",
+      "destinations": {
+        "191": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# 现代化阶段
+
+第一阶段已由不可变 tag `v0.1.0` 封存。本目录记录主线现代化 M0-M5 的
+契约、决策与验收；M6/M7 分别在 GUI 主线开始前和开始后另开 spec。
+
+| 单元 | 说明 | 状态 |
+|------|------|------|
+| [m0-contracts.md](m0-contracts.md) | 产品面、机器接口、版本、安全元数据与依赖边界决策 | implemented |
+| [m1-tool-model.md](m1-tool-model.md) | 单一规范工具模型、版本化契约与核心测试 SDK | implemented |
+
+M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposition.md)。
+规范数据在 [dispositions.json](dispositions.json)，由
+`scripts/gen_modern_disposition.py` 生成 Markdown；运行
+`python3 scripts/gen_modern_disposition.py --check` 校验 224 项覆盖、处置
+类别、现代去向和 restricted 集合。
