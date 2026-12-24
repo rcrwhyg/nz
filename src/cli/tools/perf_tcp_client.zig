@@ -23,8 +23,8 @@ const perf = nz_net.net.perf;
 pub const PerfTcpClientError = perf.ClientError || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
 };
 
 const Options = struct {
@@ -58,7 +58,6 @@ pub fn runPerfTcpClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var client = client_socket.openTcpClient(
                 ctx.io,
                 buildSockInfo(options),
@@ -89,7 +88,6 @@ pub fn runPerfTcpClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try execute(
                 ctx,
                 options,
@@ -126,26 +124,6 @@ fn execute(
     };
 }
 
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) PerfTcpClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
-    }
-}
-
 fn buildSockInfo(options: Options) SockInfo {
     return .{
         .socket_type = .tcp_client,
@@ -177,8 +155,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP client socket");
@@ -367,8 +345,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

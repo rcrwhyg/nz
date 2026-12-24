@@ -113,7 +113,7 @@ pub fn runWebGetWith(
             defer target.deinit(ctx.allocator);
             if (options.common.proxy_ip == null and target.scheme == .ftp) {
                 download_common.setUnsupported(failure, "FTP transport");
-                return WebGetError.NotImplemented;
+                return WebGetError.Unsupported;
             }
             try http_common.executeWithInjected(
                 ctx,
@@ -153,7 +153,7 @@ pub fn runWebGetFtpWith(
             defer target.deinit(ctx.allocator);
             if (target.scheme != .ftp or options.common.proxy_ip != null) {
                 download_common.setUnsupported(failure, "FTP URL");
-                return WebGetError.NotImplemented;
+                return WebGetError.Unsupported;
             }
             const destination_ip = try download_common.resolveHost(
                 resolver,

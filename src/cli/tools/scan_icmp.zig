@@ -95,7 +95,7 @@ pub fn runScanIcmp(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return ScanIcmpError.NotImplemented;
+                    return ScanIcmpError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", route.device_name);
@@ -226,7 +226,7 @@ fn runScan(
                         error.OutOfMemory => return error.OutOfMemory,
                         error.NotImplemented => {
                             setUnsupported(failure, "spoof IP is");
-                            return ScanIcmpError.NotImplemented;
+                            return ScanIcmpError.Unsupported;
                         },
                         else => {
                             setOperationFailure(failure, "send scan request");

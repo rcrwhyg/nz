@@ -5,8 +5,7 @@
 //! 校验和；坏包显示「包内值!=期望值」。解不出时打印 `... not decoded`
 //! 并继续。分片按未知载荷处理（只验 IP 头）。
 //!
-//! v1 待续：IPv6 头/ICMPv6（需 IPv6 编解码）；`--rawip`/`--ipreas`
-//! 显式 NotImplemented（与工具 7/8 一致）。
+//! `--rawip`/`--ipreas` 复用 `sniff_common.FilteredChannel`。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -24,8 +23,8 @@ const packet_checksum = nz_net.pkt.checksum;
 pub const SniffCsumError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现（显式拒绝）。
-    NotImplemented,
+    /// 底层通道或平台不支持（显式拒绝）。
+    Unsupported,
     /// 嗅探通道打开失败。
     Channel,
     /// 屏幕输出失败。
@@ -53,8 +52,6 @@ pub fn runSniffCsumWith(
     switch (outcome) {
         .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
         .parsed => |*values| {
-            if (values.getBool('r') == true) return notImplemented(failure, "rawip");
-            if (values.getBool('i') == true) return notImplemented(failure, "ipreas");
             const device = optionalNonEmpty(values.getString('d'));
             const filter = optionalNonEmpty(values.getString('f'));
             var channel = channel_factory.open(device, filter) catch |e| switch (e) {
@@ -67,7 +64,7 @@ pub fn runSniffCsumWith(
                             },
                         };
                     }
-                    return error.NotImplemented;
+                    return error.Unsupported;
                 },
                 error.InvalidParameter => {
                     if (failure) |f| f.* = .{ .invalid_argument = "filter" };
@@ -86,15 +83,24 @@ pub fn runSniffCsumWith(
                 },
             };
             defer channel.close();
+            var prepared = sniff_common.FilteredChannel(@TypeOf(channel)).init(
+                ctx.allocator,
+                ctx.io,
+                &channel,
+                values.getBool('r') == true,
+                values.getBool('i') == true,
+                false,
+            );
+            defer prepared.deinit();
 
             var buffer: [65536]u8 = undefined;
             while (true) {
-                const received = channel.read(&buffer, 1000) catch break;
+                const received = prepared.read(&buffer, 1000) catch break;
                 const packet = received orelse {
-                    if (channel.ended()) break;
+                    if (prepared.ended()) break;
                     continue;
                 };
-                verify(ctx, channel.dlt(), packet) catch return SniffCsumError.Output;
+                verify(ctx, prepared.dlt(), packet) catch return SniffCsumError.Output;
             }
             return ctx.allocator.dupe(u8, "");
         },
@@ -220,14 +226,25 @@ fn verify(ctx: *RunCtx, dlt: nz_net.net.sniff.Dlt, packet: []const u8) !void {
     }
 }
 
-/// IPv6：固定头 next header 直接是传输层时校验（扩展头链待续）。
+/// IPv6：沿扩展头链定位上层协议并校验传输层校验和。
 fn verifyIpv6(ctx: *RunCtx, bytes: []const u8) !void {
     const decoded = nz_net.pkt.Ipv6Packet.decode(bytes) catch {
         try ctx.stdout.print("IPv6 packet not decoded\n", .{});
         return;
     };
-    const payload = decoded.packet.payload;
-    const next_header = decoded.packet.next_header;
+    const scan = nz_net.pkt.locateIpv6UpperLayer(
+        decoded.packet.next_header,
+        decoded.packet.payload,
+    ) catch {
+        try ctx.stdout.print("IPv6 packet not decoded\n", .{});
+        return;
+    };
+    if (scan.has_fragment_header) {
+        try ctx.stdout.print("IPv6 packet not decoded\n", .{});
+        return;
+    }
+    const payload = decoded.packet.payload[scan.payload_offset..];
+    const next_header = scan.next_protocol;
     switch (next_header) {
         17, 6 => {
             const minimum: usize = if (next_header == 17) 8 else 20;
@@ -334,11 +351,6 @@ fn writeResult(
     }
 }
 
-fn notImplemented(failure: ?*Fail, what: []const u8) SniffCsumError {
-    if (failure) |f| f.* = .{ .not_implemented = what };
-    return error.NotImplemented;
-}
-
 fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
     const value = text orelse return null;
     return if (value.len == 0) null else value;
@@ -351,8 +363,8 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     try buf.print("{s}\n{s}\nOptions:", .{ meta.usage, meta.help });
     try buf.writeAll("\n  -d|--device   device to sniff (default: first ethernet)");
     try buf.writeAll("\n  -f|--filter   pcap filter (subset: host/net/port/tcp/udp/icmp/arp/ether host)");
-    try buf.writeAll("\n  -r|--rawip    sniff at IP level (advanced, not supported yet)");
-    try buf.writeAll("\n  -i|--ipreas   reassemble IP packets (advanced, not supported yet)");
+    try buf.writeAll("\n  -r|--rawip    sniff at IP level (advanced)");
+    try buf.writeAll("\n  -i|--ipreas   reassemble IP packets (advanced)");
     if (include_advanced) {
         try buf.writeAll("\n(advanced options listed above)");
     }
@@ -453,18 +465,22 @@ test "t011_undecodable_prints_not_decoded" {
     try std.testing.expectEqualStrings("IP packet not decoded\n", t.stdoutText());
 }
 
-// `--rawip` 显式拒绝
-test "t011_rawip_rejected" {
+// `--rawip` 使用库层 raw-IP 读取层
+test "t011_rawip_verifies_checksums" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var factory = sniff_common.FakeChannelFactory{ .frames = &.{} };
-    var failure: cli_mod.Fail = .none;
-    try std.testing.expectError(
-        error.NotImplemented,
-        runSniffCsumWith(&t.ctx, &.{"-r"}, &factory, &failure),
+    const frame = try udpFrame(t.ctx.allocator, false);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffCsumWith(
+        &t.ctx,
+        &.{"-r"},
+        &factory,
+        null,
     );
-    const message = try failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, message, "rawip") != null);
+    try std.testing.expectEqualStrings(
+        "1.2.3.4:1234->5.6.7.8:53 : IP:ok UDP:ok\n",
+        t.stdoutText(),
+    );
 }
 
 fn ipv6PseudoHeader(
@@ -549,6 +565,44 @@ test "t011_good_ipv6_udp_ok" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const frame = try v6UdpFrame(t.ctx.allocator);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffCsumWith(&t.ctx, &.{}, &factory, null);
+    try std.testing.expectEqualStrings(
+        "2001:db8::1->2001:db8::2 : UDP:ok\n",
+        t.stdoutText(),
+    );
+}
+
+// IPv6 扩展头链后校验 UDP
+test "t011_good_ipv6_extension_udp_ok" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const base = try v6UdpFrame(t.ctx.allocator);
+    defer t.ctx.allocator.free(base);
+    const eth = try nz_net.pkt.EthernetFrame.decode(base);
+    const decoded = try nz_net.pkt.Ipv6Packet.decode(eth.payload);
+    var payload: [19]u8 = undefined;
+    @memset(&payload, 0);
+    payload[0] = 17;
+    payload[1] = 1;
+    @memcpy(payload[8..], decoded.packet.payload);
+    const extended = nz_net.pkt.Ipv6Packet{
+        .traffic_class = decoded.packet.traffic_class,
+        .flow_label = decoded.packet.flow_label,
+        .next_header = 0,
+        .hop_limit = decoded.packet.hop_limit,
+        .source = decoded.packet.source,
+        .destination = decoded.packet.destination,
+        .payload = &payload,
+    };
+    const ip_bytes = try extended.encode(t.ctx.allocator);
+    defer t.ctx.allocator.free(ip_bytes);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = eth.frame.destination,
+        .source = eth.frame.source,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(t.ctx.allocator, ip_bytes);
+    defer t.ctx.allocator.free(frame);
     var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
     _ = try runSniffCsumWith(&t.ctx, &.{}, &factory, null);
     try std.testing.expectEqualStrings(

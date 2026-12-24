@@ -1,8 +1,8 @@
 //! 嗅探通道（对照 `spec/netwib/net-sniff.md`；首期切片）。
 //!
 //! 已实现：Linux AF_PACKET / macOS BPF 嗅探、BPF 子集过滤器、rawip
-//! 链路头剥离与 DLT 映射、带超时 `read()`、可叠加 IP 重组/TCP 重排读过滤器；
-//! 假后端（预置帧）供测试注入。待续（见 spec）：`--losepriv` 降权与过滤器扩展。
+//! 链路头剥离与 DLT 映射、带超时 `read()`、可叠加 IP 重组/TCP 重排读过滤器、
+//! 降权与假后端（预置帧）注入。
 //!
 //! 真路径需 CAP_NET_RAW/root；GitHub Actions 以 sudo 运行打开/关闭探针且
 //! `require-privileged-tests` 禁止跳过。

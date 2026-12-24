@@ -7,8 +7,8 @@
 //!   `basename.YYYYMMDD_HHMMSS.N`（v1 用 UTC）；超限先换文件再写触发包；
 //! - 暂停：`-p` 时 `p/P` 切换屏幕、`q/Q` 退出、其它键提示。
 //!
-//! 显式拒绝（返回 NotImplemented，不静默忽略）：`--rawip`、`--ipreas`、
-//! `--tcpreord`、非空过滤串（真 BPF 待续）。
+//! `--rawip`、`--ipreas`、`--tcpreord` 经 `sniff_common.FilteredChannel`
+//! 复用库层链路剥离/IP 重组/TCP 重排；过滤串交给嗅探通道 BPF 子集。
 //! v1 键盘按行读取（需回车且终端回显）；终端 raw 模式待续。
 
 const std = @import("std");
@@ -28,8 +28,8 @@ const RecordWriter = nz_net.sys.RecordWriter;
 pub const SniffToolError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现（显式拒绝）。
-    NotImplemented,
+    /// 底层通道或平台不支持（显式拒绝）。
+    Unsupported,
     /// 嗅探通道打开失败。
     Channel,
     /// record 读写失败。
@@ -173,9 +173,6 @@ pub fn runSniffWith(
         .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
         .parsed => |*values| {
             const options = try parseOptions(values, failure);
-            if (options.rawip) return notImplemented(failure, "rawip");
-            if (options.ipreas) return notImplemented(failure, "ipreas");
-            if (options.tcpreord) return notImplemented(failure, "tcpreord");
 
             var channel = channel_factory.open(options.device, options.filter) catch |e| switch (e) {
                 error.NotImplemented => {
@@ -187,7 +184,7 @@ pub fn runSniffWith(
                             },
                         };
                     }
-                    return error.NotImplemented;
+                    return error.Unsupported;
                 },
                 error.InvalidParameter => {
                     if (failure) |f| f.* = .{ .invalid_argument = "filter" };
@@ -206,13 +203,22 @@ pub fn runSniffWith(
                 },
             };
             defer channel.close();
+            var prepared = sniff_common.FilteredChannel(@TypeOf(channel)).init(
+                ctx.allocator,
+                ctx.io,
+                &channel,
+                options.rawip,
+                options.ipreas,
+                options.tcpreord,
+            );
+            defer prepared.deinit();
             if (options.lose_priv) {
                 channel_factory.dropPrivileges() catch {
                     if (failure) |f| f.* = .{ .operation_failed = "drop privileges" };
                     return SniffToolError.Channel;
                 };
             }
-            try runLoop(ctx, options, &channel, keys, failure);
+            try runLoop(ctx, options, &prepared, keys, failure);
             // 屏幕输出已流式写出；返回空串避免外层再补换行。
             return ctx.allocator.dupe(u8, "");
         },
@@ -261,7 +267,10 @@ fn parseOptions(values: *const nz_arg.ParsedArgs, failure: ?*Fail) SniffToolErro
         .screen = values.getBool('s') == true,
         .hdr_encode = hdr_encode,
         .data_encode = data_encode,
-        .outfile = optionalNonEmpty(values.getString('o')),
+        .outfile = if (values.isset('o'))
+            optionalNonEmpty(values.getString('o'))
+        else
+            null,
         .record_encode = record_encode,
         .split_size = values.getU32('c') orelse 0,
         .split_age = values.getU32('C') orelse 0,
@@ -272,11 +281,6 @@ fn parseOptions(values: *const nz_arg.ParsedArgs, failure: ?*Fail) SniffToolErro
 fn optionalNonEmpty(text: ?[]const u8) ?[]const u8 {
     const value = text orelse return null;
     return if (value.len == 0) null else value;
-}
-
-fn notImplemented(failure: ?*Fail, what: []const u8) SniffToolError {
-    if (failure) |f| f.* = .{ .not_implemented = what };
-    return error.NotImplemented;
 }
 
 fn runLoop(
@@ -395,7 +399,13 @@ fn displayPacket(ctx: *RunCtx, options: Options, packet: []const u8) error{ OutO
     const now_ns = std.Io.Timestamp.now(ctx.io, .real).nanoseconds;
     const sec = clampSeconds(@divFloor(now_ns, std.time.ns_per_s));
     const usec: u32 = @intCast(@divTrunc(@mod(now_ns, std.time.ns_per_s), 1000));
-    const header_len: usize = @min(packet.len, 14);
+    const header_len: usize = if (options.rawip)
+        switch (if (packet.len == 0) 0 else packet[0] >> 4) {
+            6 => @min(packet.len, 40),
+            else => @min(packet.len, 20),
+        }
+    else
+        @min(packet.len, 14);
     const header_text = try nz_net.dat.encodeBytes(ctx.allocator, packet[0..header_len], options.hdr_encode);
     defer ctx.allocator.free(header_text);
     const data_text = try nz_net.dat.encodeBytes(ctx.allocator, packet[header_len..], options.data_encode);
@@ -436,10 +446,10 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     try buf.writeAll("\n  -p|--pause        can pause (p toggles screen, q quits)");
     try buf.writeAll("\n  -H|--hdrencode    header encoding type (default: array)");
     try buf.writeAll("\n  -D|--dataencode   data encoding type (default: dump)");
-    try buf.writeAll("\n  -r|--rawip        sniff at IP level (advanced, not supported yet)");
+    try buf.writeAll("\n  -r|--rawip        sniff at IP level (advanced)");
     try buf.writeAll("\n  -x|--extended     display other protocols (advanced, default on)");
-    try buf.writeAll("\n  -i|--ipreas       reassemble IP packets (advanced, not supported yet)");
-    try buf.writeAll("\n  -t|--tcpreord     reorder TCP packets (advanced, not supported yet)");
+    try buf.writeAll("\n  -i|--ipreas       reassemble IP packets (advanced)");
+    try buf.writeAll("\n  -t|--tcpreord     reorder TCP packets (advanced)");
     try buf.writeAll("\n  -s|--screen       display to screen (advanced, default on)");
     try buf.writeAll("\n  -o|--outfile      save in record file (advanced)");
     try buf.writeAll("\n  -R|--recordencode encoding type for record file (advanced, default: bin)");
@@ -486,6 +496,27 @@ test "t007_help_parses" {
     const output = try runSniffWith(&t.ctx, &.{"--help"}, &factory, &keys, null);
     try std.testing.expect(std.mem.indexOf(u8, output, "outfile") != null);
     try std.testing.expect(std.mem.indexOf(u8, output, "recordencode") != null);
+}
+
+test "t007_outfile_requires_explicit_option" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const schema = tool_schemas.tool7Schema();
+    const outcome = try cli_mod.parseArgs(
+        t.ctx.allocator,
+        t.ctx.io,
+        &schema,
+        &.{},
+        .cli,
+        null,
+    );
+    switch (outcome) {
+        .help => return error.TestUnexpectedResult,
+        .parsed => |*values| {
+            const options = try parseOptions(values, null);
+            try std.testing.expectEqual(@as(?[]const u8, null), options.outfile);
+        },
+    }
 }
 
 // spec `t007_screen_default_on`：假通道包出现在屏幕输出
@@ -592,19 +623,56 @@ test "t007_split_size_rotates" {
     try std.testing.expectEqual(@as(usize, 3), count);
 }
 
-// 显式拒绝待续能力（不静默忽略）
-test "t007_deferred_flags_rejected" {
+// raw-IP + IP 重组 + TCP 重排共用库层读取过滤器
+test "t007_rawip_reassembly_reorder_supported" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var factory = FakeChannelFactory{ .frames = &.{} };
+    const source = nz_net.net.ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    const destination = nz_net.net.ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 2 });
+    const udp = try (nz_net.pkt.UdpDatagram{
+        .source_port = 12345,
+        .destination_port = 5353,
+        .length = null,
+        .checksum = null,
+        .payload = "test",
+    }).encodeWithIpv4Pseudo(t.ctx.allocator, source, destination, .udp);
+    defer t.ctx.allocator.free(udp);
+    const ip = try (nz_net.pkt.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 1,
+        .dont_fragment = false,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 64,
+        .protocol = .udp,
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(t.ctx.allocator, udp);
+    defer t.ctx.allocator.free(ip);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.ethernet.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 2 }),
+        .source = nz_net.net.ethernet.EthernetAddress.fromBytes(.{ 0x02, 0, 0, 0, 0, 1 }),
+        .ether_type = .ipv4,
+    }).encodeWithPayload(t.ctx.allocator, ip);
+    defer t.ctx.allocator.free(frame);
+    var factory = FakeChannelFactory{ .frames = &.{frame} };
     var keys = FakeKeySource{ .events = &.{} };
-    var failure: cli_mod.Fail = .none;
-    try std.testing.expectError(
-        error.NotImplemented,
-        runSniffWith(&t.ctx, &.{"-r"}, &factory, &keys, &failure),
+    _ = try runSniffWith(
+        &t.ctx,
+        &.{ "-r", "-i", "-t", "-H", "data", "-D", "data" },
+        &factory,
+        &keys,
+        null,
     );
-    const rawip_message = try failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, rawip_message, "rawip") != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        t.stdoutText(),
+        "len=32",
+    ) != null);
 }
 
 test "t007_losepriv_invokes_dropper" {

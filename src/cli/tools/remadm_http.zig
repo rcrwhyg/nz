@@ -32,8 +32,8 @@ const default_timeout_ms: u32 = http_server.default_timeout_ms;
 pub const RemadmHttpError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或响应通道失败。
     Channel,
     /// 标准输出失败。
@@ -71,7 +71,6 @@ pub fn runRemadmHttp(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var listener = client_socket.openTcpServer(
                 ctx.io,
                 buildSockInfo(options),
@@ -98,7 +97,6 @@ pub fn runRemadmHttpWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, listener, executor, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -329,20 +327,6 @@ fn appendHtmlEncodedMost(
     }
 }
 
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) RemadmHttpError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual remadm HTTP server");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "remadm HTTP IP options");
-        return error.NotImplemented;
-    }
-}
-
 fn buildSockInfo(options: Options) SockInfo {
     return .{
         .socket_type = .tcp_mulser,
@@ -484,8 +468,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "remadm HTTP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "remadm HTTP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "remadm HTTP server socket");
@@ -505,8 +489,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

@@ -25,7 +25,7 @@ pub const EthBridgeError = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无链路嗅探/发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开、轮询、读取或发送失败。
     Channel,
     /// 通道不是 Ethernet DLT。
@@ -209,7 +209,7 @@ const BridgeState = struct {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
                 setUnsupported(failure, "link spoof is");
-                return EthBridgeError.NotImplemented;
+                return EthBridgeError.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "spoof bridge packet");
@@ -242,7 +242,7 @@ pub fn runEthBridge(
         .options => |options| {
             if (comptime builtin.target.os.tag == .windows) {
                 setUnsupported(failure, "bridge polling is");
-                return EthBridgeError.NotImplemented;
+                return EthBridgeError.Unsupported;
             }
 
             var sniff0 = Sniff.open(
@@ -254,7 +254,7 @@ pub fn runEthBridge(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return EthBridgeError.NotImplemented;
+                    return EthBridgeError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device1);
@@ -273,7 +273,7 @@ pub fn runEthBridge(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return EthBridgeError.NotImplemented;
+                    return EthBridgeError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device2);
@@ -288,7 +288,7 @@ pub fn runEthBridge(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return EthBridgeError.NotImplemented;
+                        return EthBridgeError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device2);
@@ -303,7 +303,7 @@ pub fn runEthBridge(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return EthBridgeError.NotImplemented;
+                        return EthBridgeError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device1);

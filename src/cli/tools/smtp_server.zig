@@ -29,8 +29,8 @@ const default_timeout_ms: u32 = smtp_server.default_timeout_ms;
 pub const SmtpServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接失败。
     Channel,
     /// 邮件存储文件读写失败。
@@ -69,7 +69,6 @@ pub fn runSmtpServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var listener = client_socket.openTcpServer(
                 ctx.io,
                 buildSockInfo(options),
@@ -80,8 +79,8 @@ pub fn runSmtpServer(
                     return error.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP SMTP server");
-                    return error.NotImplemented;
+                    setUnsupported(failure, "TCP SMTP server");
+                    return error.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "TCP SMTP server", null);
@@ -108,24 +107,9 @@ pub fn runSmtpServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, listener, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) SmtpServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
     }
 }
 
@@ -348,8 +332,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(

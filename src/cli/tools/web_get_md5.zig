@@ -118,7 +118,7 @@ pub fn runWebGetMd5With(
             defer target.deinit(ctx.allocator);
             if (options.common.proxy_ip == null and target.scheme == .ftp) {
                 download_common.setUnsupported(failure, "FTP transport");
-                return WebGetMd5Error.NotImplemented;
+                return WebGetMd5Error.Unsupported;
             }
             const digest = try http_common.executeHashInjected(
                 ctx,
@@ -157,7 +157,7 @@ pub fn runWebGetMd5FtpWith(
             defer target.deinit(ctx.allocator);
             if (target.scheme != .ftp or options.common.proxy_ip != null) {
                 download_common.setUnsupported(failure, "FTP URL");
-                return WebGetMd5Error.NotImplemented;
+                return WebGetMd5Error.Unsupported;
             }
             const destination_ip = try download_common.resolveHost(
                 resolver,

@@ -197,7 +197,7 @@ pub fn runPingArp(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return PingArpError.NotImplemented;
+                    return PingArpError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", endpoint.device_name);
@@ -212,7 +212,7 @@ pub fn runPingArp(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return PingArpError.NotImplemented;
+                        return PingArpError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", endpoint.device_name);

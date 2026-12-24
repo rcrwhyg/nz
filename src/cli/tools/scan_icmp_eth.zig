@@ -117,7 +117,7 @@ pub fn runScanIcmpEth(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return ScanIcmpEthError.NotImplemented;
+                    return ScanIcmpEthError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device);
@@ -132,7 +132,7 @@ pub fn runScanIcmpEth(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return ScanIcmpEthError.NotImplemented;
+                        return ScanIcmpEthError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device);
@@ -276,7 +276,7 @@ fn runScanEth(
                                 error.OutOfMemory => return error.OutOfMemory,
                                 error.NotImplemented => {
                                     setUnsupported(failure, "link spoof is");
-                                    return ScanIcmpEthError.NotImplemented;
+                                    return ScanIcmpEthError.Unsupported;
                                 },
                                 else => {
                                     setOperationFailure(failure, "send scan request");
@@ -561,7 +561,7 @@ fn sendControlFrame(
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
             setUnsupported(failure, "link spoof is");
-            return ScanIcmpEthError.NotImplemented;
+            return ScanIcmpEthError.Unsupported;
         },
         else => {
             setOperationFailure(failure, "send control reply");

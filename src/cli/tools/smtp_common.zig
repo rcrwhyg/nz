@@ -26,8 +26,8 @@ const max_local_file_bytes: usize = 64 << 20;
 pub const Error = smtp.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟通道或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// 本地正文或附件读取失败。
     FileIo,
 };
@@ -91,27 +91,6 @@ pub fn parseConnectionOptions(
         .ip6_extensions = values.getString('O') orelse "",
         .timeout_ms = values.getU32('T') orelse fallback_timeout_ms,
     };
-}
-
-/// 校验当前真实 TCP 客户端支持范围。
-pub fn ensureTransportSupported(
-    options: ConnectionOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual SMTP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "SMTP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "SMTP TCP local binding");
-        return error.NotImplemented;
-    }
 }
 
 /// 打开真实 SMTP TCP 连接。
@@ -246,8 +225,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, subject);
-            return error.NotImplemented;
+            setUnsupported(failure, subject);
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, subject);
@@ -318,8 +297,8 @@ pub fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
 }
 
 /// 记录未实现能力。
-pub fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+pub fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 /// 记录操作失败。

@@ -30,8 +30,8 @@ const default_timeout_ms: u32 = 60000;
 pub const IdentServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听或接受连接失败。
     Channel,
     /// 服务端输出失败。
@@ -68,7 +68,6 @@ pub fn runIdentServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var server = client_socket.openTcpServer(
                 ctx.io,
@@ -80,8 +79,8 @@ pub fn runIdentServer(
                     return IdentServerError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP server");
-                    return IdentServerError.NotImplemented;
+                    setUnsupported(failure, "TCP server");
+                    return IdentServerError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "TCP mulser socket", null);
@@ -108,24 +107,9 @@ pub fn runIdentServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, server, failure);
             return ctx.allocator.dupe(u8, "");
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) IdentServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return IdentServerError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return IdentServerError.NotImplemented;
     }
 }
 
@@ -154,21 +138,99 @@ fn serve(
     server: anytype,
     failure: ?*Fail,
 ) IdentServerError!void {
-    var scratch: std.ArrayList(u8) = .empty;
-    defer scratch.deinit(ctx.allocator);
+    const AcceptResult = @TypeOf(server.accept());
+    const Transport = switch (@typeInfo(AcceptResult)) {
+        .error_union => |info| info.payload,
+        else => AcceptResult,
+    };
+    var output_mutex: std.Io.Mutex = .init;
+    var group: std.Io.Group = .init;
+    var failure_code = std.atomic.Value(u8).init(0);
+
+    const Worker = struct {
+        fn run(
+            worker_ctx: *RunCtx,
+            worker_options: Options,
+            transport: Transport,
+            mutex: *std.Io.Mutex,
+            shared_failure: *std.atomic.Value(u8),
+        ) void {
+            var arena = std.heap.ArenaAllocator.init(
+                std.heap.page_allocator,
+            );
+            defer arena.deinit();
+            var local_ctx = worker_ctx.*;
+            local_ctx.allocator = arena.allocator();
+            var client = transport;
+            defer client.close();
+            serveConnection(
+                &local_ctx,
+                worker_options,
+                &client,
+                mutex,
+            ) catch |worker_error| {
+                const code: u8 = switch (worker_error) {
+                    error.OutOfMemory => 1,
+                    error.Output => 3,
+                    else => 2,
+                };
+                _ = shared_failure.cmpxchgStrong(
+                    0,
+                    code,
+                    .acq_rel,
+                    .acquire,
+                );
+            };
+        }
+    };
 
     while (true) {
-        var client = server.accept() catch |accept_error| switch (accept_error) {
+        const client = server.accept() catch |accept_error| switch (accept_error) {
             error.DataEnded => break,
             error.NotAvailable => continue,
-            error.OutOfMemory => return error.OutOfMemory,
+            error.OutOfMemory => {
+                group.cancel(ctx.io);
+                return error.OutOfMemory;
+            },
             else => {
+                group.cancel(ctx.io);
                 setOperationFailure(failure, "TCP accept");
                 return IdentServerError.Channel;
             },
         };
-        defer client.close();
-        try serveConnection(ctx, options, &client, &scratch, failure);
+        group.concurrent(
+            ctx.io,
+            Worker.run,
+            .{ ctx, options, client, &output_mutex, &failure_code },
+        ) catch {
+            Worker.run(
+                ctx,
+                options,
+                client,
+                &output_mutex,
+                &failure_code,
+            );
+        };
+    }
+    group.await(ctx.io) catch {
+        setOperationFailure(failure, "IDENT worker");
+        return IdentServerError.Channel;
+    };
+    switch (failure_code.load(.acquire)) {
+        0 => return,
+        1 => return error.OutOfMemory,
+        2 => {
+            setOperationFailure(failure, "IDENT connection");
+            return IdentServerError.Channel;
+        },
+        3 => {
+            setOperationFailure(failure, "IDENT server output");
+            return IdentServerError.Output;
+        },
+        else => {
+            setOperationFailure(failure, "IDENT connection");
+            return IdentServerError.Channel;
+        },
     }
 }
 
@@ -176,26 +238,26 @@ fn serveConnection(
     ctx: *RunCtx,
     options: Options,
     client: anytype,
-    scratch: *std.ArrayList(u8),
-    failure: ?*Fail,
+    output_mutex: *std.Io.Mutex,
 ) IdentServerError!void {
     if (options.allowed_clients) |*allowed| {
         const remote_ip = client.remoteIp() orelse return;
         if (!allowed.contains(remote_ip)) {
-            scratch.clearRetainingCapacity();
+            var scratch: std.ArrayList(u8) = .empty;
+            defer scratch.deinit(ctx.allocator);
             remote_ip.writeText(
                 ctx.allocator,
-                scratch,
+                &scratch,
             ) catch return error.OutOfMemory;
+            output_mutex.lock(ctx.io) catch return error.Output;
+            defer output_mutex.unlock(ctx.io);
             ctx.stdout.print(
                 "IP address {s} is not allowed\n",
                 .{scratch.items},
             ) catch {
-                setOperationFailure(failure, "IDENT server output");
                 return IdentServerError.Output;
             };
             ctx.stdout.flush() catch {
-                setOperationFailure(failure, "IDENT server output");
                 return IdentServerError.Output;
             };
             return;
@@ -219,7 +281,8 @@ fn serveConnection(
         .ended, .timeout => return,
     };
 
-    scratch.clearRetainingCapacity();
+    var scratch: std.ArrayList(u8) = .empty;
+    defer scratch.deinit(ctx.allocator);
     scratch.appendSlice(
         ctx.allocator,
         request_line,
@@ -394,8 +457,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -579,7 +642,95 @@ test "t195_timeout_ends_session_without_reply" {
     try std.testing.expect(client.closed);
 }
 
-test "t195_rejects_unsupported_transport_and_invalid_values" {
+const ConcurrentIdentState = struct {
+    io: std.Io,
+    active: std.atomic.Value(usize) = .init(0),
+    overlap: std.atomic.Value(bool) = .init(false),
+    writes: std.atomic.Value(usize) = .init(0),
+    closed: std.atomic.Value(usize) = .init(0),
+};
+
+const ConcurrentIdentClient = struct {
+    state: *ConcurrentIdentState,
+    read_done: bool = false,
+    closed: bool = false,
+
+    pub fn read(
+        self: *ConcurrentIdentClient,
+        buffer: []u8,
+        timeout_ms: ?u32,
+    ) error{OutOfMemory}!client_socket.TcpReadResult {
+        _ = timeout_ms;
+        if (self.read_done) return .ended;
+        self.read_done = true;
+        _ = self.state.active.fetchAdd(1, .acq_rel);
+        var attempts: usize = 0;
+        while (attempts < 50 and self.state.active.load(.acquire) < 2) : (attempts += 1) {
+            self.state.io.sleep(.fromMilliseconds(1), .awake) catch break;
+        }
+        if (self.state.active.load(.acquire) >= 2) {
+            self.state.overlap.store(true, .release);
+        }
+        _ = self.state.active.fetchSub(1, .acq_rel);
+        const line = "80,40000\r\n";
+        @memcpy(buffer[0..line.len], line);
+        return .{ .data = buffer[0..line.len] };
+    }
+
+    pub fn write(
+        self: *ConcurrentIdentClient,
+        data: []const u8,
+    ) error{OutOfMemory}!void {
+        if (std.mem.indexOf(u8, data, ":USERID:UNIX:alice\r\n") == null) {
+            return error.OutOfMemory;
+        }
+        _ = self.state.writes.fetchAdd(1, .acq_rel);
+    }
+
+    pub fn remoteIp(self: *const ConcurrentIdentClient) ?IpAddress {
+        _ = self;
+        return null;
+    }
+
+    pub fn close(self: *ConcurrentIdentClient) void {
+        if (self.closed) return;
+        self.closed = true;
+        _ = self.state.closed.fetchAdd(1, .acq_rel);
+    }
+};
+
+const ConcurrentIdentServer = struct {
+    state: *ConcurrentIdentState,
+    remaining: usize = 2,
+
+    pub fn accept(self: *ConcurrentIdentServer) nz_net.err.Error!ConcurrentIdentClient {
+        if (self.remaining == 0) return error.DataEnded;
+        self.remaining -= 1;
+        return .{ .state = self.state };
+    }
+
+    pub fn close(self: *ConcurrentIdentServer) void {
+        _ = self;
+    }
+};
+
+test "t195_serves_clients_concurrently" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var state = ConcurrentIdentState{ .io = t.ctx.io };
+    var server = ConcurrentIdentServer{ .state = &state };
+    _ = try runIdentServerWith(
+        &t.ctx,
+        &.{ "--username", "alice" },
+        &server,
+        null,
+    );
+    try std.testing.expect(state.overlap.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 2), state.writes.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 2), state.closed.load(.acquire));
+}
+
+test "t195_invalid_values_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var server = FakeTcpServer.init(&.{});
@@ -612,22 +763,24 @@ test "t195_rejects_unsupported_transport_and_invalid_values" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        IdentServerError.NotImplemented,
-        runIdentServerWith(
-            &t.ctx,
-            &.{ "-d", "eth0" },
-            &server,
-            &failure,
-        ),
-    );
-    try std.testing.expectError(
-        IdentServerError.NotImplemented,
-        runIdentServerWith(
-            &t.ctx,
-            &.{ "-o", "00" },
-            &server,
-            &failure,
-        ),
-    );
+    const virtual = try parseOptions(&t.ctx, &.{ "-d", "eth0" }, &failure);
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
+    const options = try parseOptions(&t.ctx, &.{ "-o", "00" }, &failure);
+    switch (options) {
+        .help => return error.TestUnexpectedResult,
+        .options => |parsed_options| {
+            try std.testing.expectEqualStrings(
+                "00",
+                buildSockInfo(parsed_options).ip4_options,
+            );
+        },
+    }
 }

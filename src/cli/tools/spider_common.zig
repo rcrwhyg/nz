@@ -14,7 +14,7 @@ const http = nz_net.net.http;
 const spider = nz_net.net.spider;
 
 /// Spider 工具失败。
-pub const Error = nz_net.err.Error || error{ Parse, Output };
+pub const Error = nz_net.err.Error || error{ Parse, Unsupported, Output };
 
 /// 真实 HTTP fetcher 配置。
 pub const FetchOptions = struct {
@@ -269,7 +269,7 @@ fn failPipeline(
         },
         error.NotImplemented => {
             setUnsupported(failure, "spider URL");
-            return error.NotImplemented;
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "web spider");

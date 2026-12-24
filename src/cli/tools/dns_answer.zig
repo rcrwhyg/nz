@@ -5,8 +5,7 @@
 //! 端口后经 IP spoof 通道发出。测试注入假嗅探与假发送通道，不访问真实
 //! 网络。
 //!
-//! 首期 IPv6 支持扩展链定位后的 UDP；IPv4 分片暂不重组，遇到分片直接
-//! 忽略。
+//! IPv4/IPv6 分片先经 `IpReassembler` 重组，再解析扩展链后的 UDP/DNS。
 
 const std = @import("std");
 const nz_net = @import("nz_net");
@@ -34,7 +33,7 @@ pub const DnsAnswerError = error{
     /// 参数解析或配置校验失败。
     Parse,
     /// 平台暂无 sniff/spoof 后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开、读写或发送失败。
     Channel,
     /// DNS/IP/UDP 组包失败。
@@ -111,7 +110,7 @@ pub fn runDnsAnswerWith(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "sniff");
-                        return DnsAnswerError.NotImplemented;
+                        return DnsAnswerError.Unsupported;
                     },
                     error.InvalidParameter => {
                         if (failure) |f| f.* = .{ .invalid_argument = "filter" };
@@ -129,7 +128,7 @@ pub fn runDnsAnswerWith(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "spoof IP");
-                        return DnsAnswerError.NotImplemented;
+                        return DnsAnswerError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof IP channel", null);
@@ -228,6 +227,16 @@ fn serve(
     spoof_channel: anytype,
     failure: ?*Fail,
 ) DnsAnswerError!void {
+    const reassembly_dlt: ?nz_net.pkt.reasm.Dlt = switch (channel.dlt()) {
+        .ether => .ether,
+        .raw => .raw,
+        .other => null,
+    };
+    var reassembler = nz_net.pkt.reasm.IpReassembler.init(
+        ctx.allocator,
+        reassembly_dlt,
+    );
+    defer reassembler.deinit();
     var buffer: [capture_buffer_len]u8 = undefined;
     while (true) {
         const received = channel.read(&buffer, 1000) catch |read_error|
@@ -244,11 +253,26 @@ fn serve(
         };
 
         {
+            const feed = reassembler.push(packet) catch |reassembly_error|
+                switch (reassembly_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+            var owned: ?[]u8 = null;
+            defer if (owned) |assembled| ctx.allocator.free(assembled);
+            const effective = switch (feed) {
+                .passthrough => packet,
+                .pending, .rejected => continue,
+                .packet => |assembled| blk: {
+                    owned = assembled;
+                    break :blk assembled;
+                },
+            };
             const answer_ip = try handleSniffedPacket(
                 ctx,
                 options,
                 channel.dlt(),
-                packet,
+                effective,
                 failure,
             ) orelse continue;
             defer ctx.allocator.free(answer_ip);
@@ -257,7 +281,7 @@ fn serve(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "spoof IP");
-                    return DnsAnswerError.NotImplemented;
+                    return DnsAnswerError.Unsupported;
                 },
                 error.InvalidParameter => {
                     setOperationFailure(failure, "spoof IP send");
@@ -572,6 +596,14 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
 
 const harness = @import("../test_harness.zig");
 
+fn freeFragments(
+    allocator: std.mem.Allocator,
+    fragments: [][]u8,
+) void {
+    for (fragments) |fragment| allocator.free(fragment);
+    allocator.free(fragments);
+}
+
 const RecordingChannelFactory = struct {
     frames: []const []const u8,
     dlt_type: nz_net.net.sniff.Dlt = .raw,
@@ -880,6 +912,100 @@ test "t105_spoofs_swapped_ip_udp_answer" {
 
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "DNS_question") != null);
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "DNS_answer") != null);
+}
+
+test "t105_reassembles_ipv4_fragmented_query" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const dns_query = try buildDnsQuery(
+        t.ctx.allocator,
+        0x4321,
+        "www.example.com.",
+        .a,
+        .in,
+    );
+    const packet = try buildIpv4UdpQuery(
+        t.ctx.allocator,
+        .{ 192, 0, 2, 10 },
+        .{ 192, 0, 2, 53 },
+        40000,
+        53,
+        dns_query,
+    );
+    const fragments = try nz_net.pkt.ipfrag.split(
+        t.ctx.allocator,
+        packet,
+        8,
+        0,
+    );
+    defer freeFragments(t.ctx.allocator, fragments);
+    try std.testing.expect(fragments.len > 1);
+    const frames = try t.ctx.allocator.alloc([]const u8, fragments.len);
+    defer t.ctx.allocator.free(frames);
+    for (fragments, 0..) |fragment, index| {
+        frames[index] = fragment;
+    }
+    var channel_factory = RecordingChannelFactory{ .frames = frames };
+    var spoof_factory = FakeSpoofFactory{ .allocator = t.ctx.allocator };
+    defer spoof_factory.deinit();
+    _ = try runDnsAnswerWith(
+        &t.ctx,
+        &required_arguments,
+        &channel_factory,
+        &spoof_factory,
+        null,
+    );
+    try std.testing.expectEqual(@as(usize, 1), spoof_factory.sent.items.len);
+}
+
+test "t105_reassembles_ipv6_fragmented_query" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const dns_query = try buildDnsQuery(
+        t.ctx.allocator,
+        0x8765,
+        "www.example.com.",
+        .a,
+        .in,
+    );
+    const source = nz_net.net.Ipv6Address.fromGroups(
+        .{ 0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x10 },
+    );
+    const destination = nz_net.net.Ipv6Address.fromGroups(
+        .{ 0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x53 },
+    );
+    const packet = try buildIpv6UdpQuery(
+        t.ctx.allocator,
+        source,
+        destination,
+        40000,
+        53,
+        dns_query,
+    );
+    const fragments = try nz_net.pkt.ipfrag.split(
+        t.ctx.allocator,
+        packet,
+        8,
+        0,
+    );
+    defer freeFragments(t.ctx.allocator, fragments);
+    try std.testing.expect(fragments.len > 1);
+    const frames = try t.ctx.allocator.alloc([]const u8, fragments.len);
+    defer t.ctx.allocator.free(frames);
+    for (fragments, 0..) |fragment, index| {
+        frames[index] = fragment;
+    }
+    var channel_factory = RecordingChannelFactory{ .frames = frames };
+    var spoof_factory = FakeSpoofFactory{ .allocator = t.ctx.allocator };
+    defer spoof_factory.deinit();
+    _ = try runDnsAnswerWith(
+        &t.ctx,
+        &required_arguments,
+        &channel_factory,
+        &spoof_factory,
+        null,
+    );
+    try std.testing.expectEqual(@as(usize, 1), spoof_factory.sent.items.len);
 }
 
 // spec `t105_ignores_unimplemented_query`

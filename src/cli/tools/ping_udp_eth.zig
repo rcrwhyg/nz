@@ -71,7 +71,7 @@ pub fn runPingUdpEth(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return PingUdpEthError.NotImplemented;
+                    return PingUdpEthError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device);
@@ -86,7 +86,7 @@ pub fn runPingUdpEth(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return PingUdpEthError.NotImplemented;
+                        return PingUdpEthError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device);

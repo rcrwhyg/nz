@@ -40,10 +40,6 @@ pub fn runFtpRm(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ftp_common.ensureTransportSupported(
-                options.common,
-                failure,
-            );
             var control = try ftp_common.openControl(
                 ctx,
                 options.common,
@@ -69,10 +65,6 @@ pub fn runFtpRmWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ftp_common.ensureTransportSupported(
-                options.common,
-                failure,
-            );
             try execute(ctx, options, control, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },

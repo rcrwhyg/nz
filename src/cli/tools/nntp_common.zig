@@ -24,8 +24,8 @@ const max_local_file_bytes: usize = 64 << 20;
 pub const Error = nntp.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟通道或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// 本地正文或附件读取失败。
     FileIo,
     /// 终端列表输出失败。
@@ -90,27 +90,6 @@ pub fn parseConnectionOptions(
         .ip6_extensions = values.getString('O') orelse "",
         .timeout_ms = values.getU32('T') orelse default_timeout_ms,
     };
-}
-
-/// 校验当前真实 TCP 客户端支持范围。
-pub fn ensureTransportSupported(
-    options: ConnectionOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual NNTP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "NNTP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "NNTP TCP local binding");
-        return error.NotImplemented;
-    }
 }
 
 /// 打开真实 NNTP TCP 连接。
@@ -233,8 +212,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "NNTP TCP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "NNTP TCP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "NNTP TCP client");
@@ -303,8 +282,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

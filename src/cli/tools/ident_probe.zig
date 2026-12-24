@@ -56,7 +56,6 @@ pub fn runIdentProbe(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const service_info = buildServiceSockInfo(options);
             var service = try openClient(
                 ctx.io,
@@ -68,7 +67,7 @@ pub fn runIdentProbe(
             defer if (!service_closed) service.close();
 
             const local_port = service.localPort();
-            const ident_info = buildIdentSockInfo(options);
+            const ident_info = buildIdentSockInfo(options, service.localIp());
             var ident = try openClient(
                 ctx.io,
                 ident_info,
@@ -107,7 +106,6 @@ pub fn runIdentProbeWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const local_port = service_client.localPort();
             try ident_query.queryWithClient(
                 ctx,
@@ -138,34 +136,14 @@ fn openClient(
             return IdentProbeError.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP client");
-            return IdentProbeError.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return IdentProbeError.Unsupported;
         },
         else => {
             setOpenFailure(failure, subject, null);
             return IdentProbeError.Channel;
         },
     };
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) IdentProbeError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return IdentProbeError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return IdentProbeError.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return IdentProbeError.NotImplemented;
-    }
 }
 
 fn buildServiceSockInfo(options: Options) SockInfo {
@@ -188,10 +166,14 @@ fn buildServiceSockInfo(options: Options) SockInfo {
     };
 }
 
-fn buildIdentSockInfo(options: Options) SockInfo {
+fn buildIdentSockInfo(
+    options: Options,
+    local_ip: ?IpAddress,
+) SockInfo {
     return .{
         .socket_type = .tcp_client,
         .init_mode = .real,
+        .local_ip = local_ip,
         .remote_ip = options.destination_ip,
         .remote_port = options.destination_port,
     };
@@ -346,8 +328,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -466,12 +448,16 @@ test "t194_defaults_and_socket_info" {
             try std.testing.expectEqual(@as(u32, 60000), options.timeout_ms);
             const service_info = buildServiceSockInfo(options);
             try std.testing.expectEqual(@as(u16, 80), service_info.remote_port);
-            const ident_info = buildIdentSockInfo(options);
+            const ident_info = buildIdentSockInfo(
+                options,
+                try IpAddress.parse("192.0.2.10"),
+            );
             try std.testing.expectEqual(@as(u16, 113), ident_info.remote_port);
             try std.testing.expectEqual(
                 client_socket.InitMode.real,
                 ident_info.init_mode,
             );
+            try std.testing.expect(ident_info.local_ip != null);
         },
     }
 }
@@ -504,7 +490,7 @@ test "t194_timeout_zero_expires_immediately" {
     try std.testing.expectEqual(@as(usize, 0), ident.timeout_requests.items.len);
 }
 
-test "t194_rejects_unsupported_transport_and_invalid_values" {
+test "t194_invalid_values_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var service = FakeTcpClient.init(t.ctx.allocator, &.{});
@@ -539,60 +525,42 @@ test "t194_rejects_unsupported_transport_and_invalid_values" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        IdentProbeError.NotImplemented,
-        runIdentProbeWith(
-            &t.ctx,
-            &.{
-                "-i", "192.0.2.113",
-                "-R", "80",
-                "-d", "eth0",
-            },
-            &service,
-            &ident,
-            &failure,
-        ),
+    const virtual = try parseOptions(
+        &t.ctx,
+        &.{
+            "-i", "192.0.2.113",
+            "-R", "80",
+            "-d", "eth0",
+        },
+        &failure,
     );
-    try std.testing.expectError(
-        IdentProbeError.NotImplemented,
-        runIdentProbeWith(
-            &t.ctx,
-            &.{
-                "-i", "192.0.2.113",
-                "-R", "80",
-                "-I", "192.0.2.10",
-            },
-            &service,
-            &ident,
-            &failure,
-        ),
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildServiceSockInfo(options).init_mode,
+            );
+        },
+    }
+    const local = try parseOptions(
+        &t.ctx,
+        &.{
+            "-i", "192.0.2.113",
+            "-R", "80",
+            "-I", "192.0.2.10",
+            "-P", "12345",
+            "-o", "00",
+        },
+        &failure,
     );
-    try std.testing.expectError(
-        IdentProbeError.NotImplemented,
-        runIdentProbeWith(
-            &t.ctx,
-            &.{
-                "-i", "192.0.2.113",
-                "-R", "80",
-                "-P", "12345",
-            },
-            &service,
-            &ident,
-            &failure,
-        ),
-    );
-    try std.testing.expectError(
-        IdentProbeError.NotImplemented,
-        runIdentProbeWith(
-            &t.ctx,
-            &.{
-                "-i", "192.0.2.113",
-                "-R", "80",
-                "-o", "00",
-            },
-            &service,
-            &ident,
-            &failure,
-        ),
-    );
+    switch (local) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            const info = buildServiceSockInfo(options);
+            try std.testing.expect(info.local_ip != null);
+            try std.testing.expectEqual(@as(u16, 12345), info.local_port);
+            try std.testing.expectEqualStrings("00", info.ip4_options);
+        },
+    }
 }

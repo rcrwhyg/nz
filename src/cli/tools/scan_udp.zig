@@ -86,7 +86,7 @@ pub fn runScanUdp(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return ScanUdpError.NotImplemented;
+                    return ScanUdpError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", route.device_name);
@@ -219,7 +219,7 @@ fn runScan(
                         error.OutOfMemory => return error.OutOfMemory,
                         error.NotImplemented => {
                             setUnsupported(failure, "spoof IP is");
-                            return ScanUdpError.NotImplemented;
+                            return ScanUdpError.Unsupported;
                         },
                         else => {
                             setOperationFailure(failure, "send scan request");

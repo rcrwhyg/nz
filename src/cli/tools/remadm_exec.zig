@@ -19,8 +19,8 @@ const remadm = nz_net.net.remadm;
 pub const RemadmExecError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 或会话通道失败。
     Channel,
     /// 服务端认证、权限、超时或协议失败。
@@ -85,10 +85,6 @@ pub fn runRemadmExecWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try client_common.ensureTransportSupported(
-                options.transport,
-                failure,
-            );
             try execute(ctx, options, client, random_source, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -155,9 +151,12 @@ fn parseOptions(
             return .{ .options = .{
                 .transport = transport,
                 .command = values.getString('c').?,
-                .dst_file = client_common.optionalNonEmpty(
-                    values.getString('F'),
-                ),
+                .dst_file = if (values.isset('F'))
+                    client_common.optionalNonEmpty(
+                        values.getString('F'),
+                    )
+                else
+                    null,
             } };
         },
     }

@@ -34,7 +34,6 @@ pub fn runSmtpProbe(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try smtp_common.ensureTransportSupported(options, failure);
             var client = try smtp_common.openTcp(ctx, options, failure);
             defer client.close();
             try execute(ctx, options, &client, failure);
@@ -56,7 +55,6 @@ pub fn runSmtpProbeWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try smtp_common.ensureTransportSupported(options, failure);
             try execute(ctx, options, client, failure);
             return emptyResult(ctx);
         },

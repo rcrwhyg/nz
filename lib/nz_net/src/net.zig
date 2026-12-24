@@ -97,6 +97,7 @@ pub const LineReadResult = sock.LineReadResult;
 pub const TcpLineReader = sock.TcpLineReader;
 pub const SystemHostResolver = @import("net/host.zig").SystemHostResolver;
 pub const FakeHostResolver = @import("net/host.zig").FakeHostResolver;
+pub const ReverseResolution = @import("net/host.zig").ReverseResolution;
 pub const localToUrl = spider.localToUrl;
 pub const urlToLocal = spider.urlToLocal;
 

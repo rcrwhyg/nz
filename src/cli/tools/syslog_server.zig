@@ -28,8 +28,8 @@ const default_syslog_port: u16 = 514;
 pub const SyslogServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 套接字打开或接收失败。
     Channel,
     /// 屏幕输出失败。
@@ -95,7 +95,6 @@ pub fn runSyslogServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var server = client_socket.openUdpServer(
                 ctx.io,
@@ -107,8 +106,8 @@ pub fn runSyslogServer(
                     return SyslogServerError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP server");
-                    return SyslogServerError.NotImplemented;
+                    setUnsupported(failure, "UDP server");
+                    return SyslogServerError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "UDP server socket", null);
@@ -145,24 +144,9 @@ pub fn runSyslogServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, server, logger, failure);
             return ctx.allocator.dupe(u8, "");
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) SyslogServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual UDP server");
-        return SyslogServerError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return SyslogServerError.NotImplemented;
     }
 }
 
@@ -288,8 +272,8 @@ fn serve(
             switch (receive_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP receive");
-                    return SyslogServerError.NotImplemented;
+                    setUnsupported(failure, "UDP receive");
+                    return SyslogServerError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "UDP receive");
@@ -393,8 +377,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -591,7 +575,7 @@ test "t188_allowed_clients_reject" {
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "no [") == null);
 }
 
-test "t188_server_options_and_unsupported_transport" {
+test "t188_server_options_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const parsed = try parseOptions(&t.ctx, &.{}, null);
@@ -647,24 +631,32 @@ test "t188_server_options_and_unsupported_transport" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        SyslogServerError.NotImplemented,
-        runSyslogServerWith(
-            &t.ctx,
-            &.{ "-d", "eth0" },
-            &fake,
-            &logger,
-            &failure,
-        ),
+    const virtual = try parseOptions(
+        &t.ctx,
+        &.{ "-d", "eth0" },
+        &failure,
     );
-    try std.testing.expectError(
-        SyslogServerError.NotImplemented,
-        runSyslogServerWith(
-            &t.ctx,
-            &.{ "-o", "00" },
-            &fake,
-            &logger,
-            &failure,
-        ),
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
+    const options = try parseOptions(
+        &t.ctx,
+        &.{ "-o", "00" },
+        &failure,
     );
+    switch (options) {
+        .help => return error.TestUnexpectedResult,
+        .options => |parsed_options| {
+            try std.testing.expectEqualStrings(
+                "00",
+                buildSockInfo(parsed_options).ip4_options,
+            );
+        },
+    }
 }

@@ -145,7 +145,7 @@ DLT，`require-privileged-tests` 禁止把权限失败降级为 skip。真实抓
 2026-12-10：新增 `OpenOptions` 与 `Sniff.openWithOptions`；Linux AF_PACKET /
 macOS BPF 仍按底层链路 DLT 捕获并挂接过滤器，rawip 读路径剥离 Ethernet 头，
 只返回从 IPv4/IPv6 头开始的切片，`dlt()` 报告 `raw`。旧 `Sniff.open` 签名
-保持不变。工具 7 暂未切换，等待 record DLT 与展示层配套。
+保持不变。工具 7–11 已接入相应 DLT、`FilteredChannel` 与过滤器能力。
 
 - `FakeSniff.withFilter` 复用 `bpf_filter.compile` 与解释器执行过滤，构造后
   拥有程序并由 `close()` 释放；`sniff_fake_filter_host_predicate` 回放

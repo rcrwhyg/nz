@@ -66,7 +66,6 @@ pub fn runSnmpTrap(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             var client = try snmp_common.openUdp(ctx, options.client, failure);
             defer client.close();
             return execute(ctx, options, &client, failure);
@@ -88,7 +87,6 @@ pub fn runSnmpTrapWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             return execute(ctx, options, client, failure);
         },
     }
@@ -204,8 +202,8 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMP operation");
-            return error.NotImplemented;
+            snmp_common.setUnsupported(failure, "SNMP operation");
+            return error.Unsupported;
         },
         error.Channel, error.Timeout => {
             snmp_common.setOperationFailure(failure, "SNMP trap");
@@ -273,6 +271,8 @@ const base_args = [_][]const u8{
     ".1.3.6.1.4.1.9",
     "--agent",
     "192.0.2.10",
+    "--traptype",
+    "3",
     "--timestamp",
     "12345",
     "--oidname",
@@ -356,8 +356,8 @@ test "t161_sends_v1_trap_no_reply" {
     try std.testing.expectEqual(@as(u64, 12345), fields.timestamp);
 }
 
-// spec `t161_traptype_default_3`
-test "t161_traptype_default_3" {
+// spec `t161_traptype_proposed_3`
+test "t161_traptype_proposed_3" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var fake = FakeUdpClient.init(t.ctx.allocator, &.{});
@@ -388,6 +388,8 @@ test "t161_varbind_from_oidtype_value" {
             ".1.3.6.1.4.1.9",
             "--agent",
             "192.0.2.10",
+            "--traptype",
+            "3",
             "--timestamp",
             "12345",
             "--oidname",

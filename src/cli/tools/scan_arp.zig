@@ -102,7 +102,7 @@ pub fn runScanArp(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return ScanArpError.NotImplemented;
+                    return ScanArpError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", endpoint.device_name);
@@ -117,7 +117,7 @@ pub fn runScanArp(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return ScanArpError.NotImplemented;
+                        return ScanArpError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", endpoint.device_name);
@@ -243,7 +243,7 @@ fn runScan(
                         error.OutOfMemory => return error.OutOfMemory,
                         error.NotImplemented => {
                             setUnsupported(failure, "link spoof is");
-                            return ScanArpError.NotImplemented;
+                            return ScanArpError.Unsupported;
                         },
                         else => {
                             setOperationFailure(failure, "send scan request");

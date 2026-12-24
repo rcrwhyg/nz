@@ -155,7 +155,7 @@ fn loadConfig(
         },
         error.NotImplemented => {
             setUnsupported(failure, "spider URL");
-            return error.NotImplemented;
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "spider config");

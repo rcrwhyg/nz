@@ -32,6 +32,9 @@ jobs:
       - name: Test (root CLI)
         run: zig build test
 
+      - name: Test (root CLI, deferred tools explicitly enabled)
+        run: zig build test -Denable-deferred-tools=true
+
       - name: Test (nz_net privileged real paths)
         if: runner.os == 'Linux' || runner.os == 'macOS'
         run: |

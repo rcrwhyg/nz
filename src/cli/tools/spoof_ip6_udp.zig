@@ -28,7 +28,7 @@ pub const SpoofIp6UdpError = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无 raw/link 发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// IPv6/UDP 组帧失败。
@@ -265,7 +265,7 @@ fn runWithChannel(
                     },
                 };
             }
-            return SpoofIp6UdpError.NotImplemented;
+            return SpoofIp6UdpError.Unsupported;
         },
         else => {
             if (failure) |f| {

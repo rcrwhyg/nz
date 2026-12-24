@@ -62,7 +62,6 @@ pub fn runSnmpTrap2(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             var client = try snmp_common.openUdp(ctx, options.client, failure);
             defer client.close();
             return execute(ctx, options, &client, failure);
@@ -84,7 +83,6 @@ pub fn runSnmpTrap2With(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             return execute(ctx, options, client, failure);
         },
     }
@@ -189,8 +187,8 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMP operation");
-            return error.NotImplemented;
+            snmp_common.setUnsupported(failure, "SNMP operation");
+            return error.Unsupported;
         },
         error.Channel, error.Timeout => {
             snmp_common.setOperationFailure(failure, "SNMP trap2");

@@ -78,7 +78,6 @@
 - 不做 NNTPS/STARTTLS。
 - HEAD/BODY 暂不单独提供 CLI。
 - 真实 TCP 互操作不在 CI；本轮使用假通道回放，不访问公网。
-- 虚拟客户端、非零本地绑定和 IP 选项映射到现有 `NotImplemented` 边界。
 
 ## 依赖
 

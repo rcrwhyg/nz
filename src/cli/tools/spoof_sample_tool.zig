@@ -45,7 +45,7 @@ pub const RunError = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无 raw/link 发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// 样本构造、分片或 IPv4 组帧失败。
@@ -404,7 +404,7 @@ fn sendFragment(
                     },
                 };
             }
-            return RunError.NotImplemented;
+            return RunError.Unsupported;
         },
         else => {
             if (failure) |f| {

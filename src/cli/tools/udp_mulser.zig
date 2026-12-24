@@ -27,8 +27,8 @@ const receive_poll_ms: u32 = 1000;
 pub const UdpMulserError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 监听、接收或回写失败。
     Channel,
     /// 标准输出失败。
@@ -131,8 +131,8 @@ fn serve(
         ) catch |receive_error| switch (receive_error) {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
-                setNotImplemented(failure, "UDP receive");
-                return error.NotImplemented;
+                setUnsupported(failure, "UDP receive");
+                return error.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "UDP receive");
@@ -188,8 +188,8 @@ fn sendToSource(
     ) catch |send_error| switch (send_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP send");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP send");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP send");
@@ -318,8 +318,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP mulser");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP mulser");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP mulser socket");
@@ -339,8 +339,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

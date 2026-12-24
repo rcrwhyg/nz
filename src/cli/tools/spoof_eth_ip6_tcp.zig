@@ -29,7 +29,7 @@ pub const SpoofEthIp6TcpError = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无链路发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// 通道 DLT 不是 Ethernet。
@@ -127,7 +127,7 @@ pub fn runSpoofEthIp6Tcp(
                                 },
                             };
                         }
-                        return SpoofEthIp6TcpError.NotImplemented;
+                        return SpoofEthIp6TcpError.Unsupported;
                     },
                     else => {
                         if (failure) |f| {

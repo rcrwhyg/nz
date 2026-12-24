@@ -4,8 +4,7 @@
 //! raw IPv4 spoof 支持、raw IPv6 spoof 支持、逐网卡 hwtype 与
 //! sniff/spoof 通道探测。通道打不开时区分「不支持」（NotImplemented/
 //! NotAvailable → `not supported`）与其它错误（打印错误文本）。
-//! CI 全走假后端；真探测需 CAP_NET_RAW/root。IP spoof 路径待续
-//! （net-spoof 待续项），生产恒报 not supported。
+//! CI 默认走假后端；真探测需 CAP_NET_RAW/root。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -102,11 +101,16 @@ pub const SystemDltProvider = struct {
         return self.snapshot.listDevices(allocator);
     }
 
-    /// raw spoof 支持与否（IP 路径待续：恒不支持）。
+    /// raw spoof 支持与否：真实打开并立即关闭对应版本的 raw 套接字。
     pub fn probeRawSpoof(self: *const SystemDltProvider, comptime ipv6: bool) ChannelProbe {
-        _ = self;
-        _ = ipv6;
-        return .not_supported;
+        var raw = if (ipv6)
+            nz_net.net.spoof.RawIpSpoof.openIpv6(self.io) catch |e|
+                return probeFromError(e)
+        else
+            nz_net.net.spoof.RawIpSpoof.openIpv4(self.io) catch |e|
+                return probeFromError(e);
+        defer raw.close();
+        return .{ .supported = .raw };
     }
 
     /// sniff 通道探测（打开即关）。

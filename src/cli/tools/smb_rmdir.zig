@@ -71,7 +71,6 @@ pub fn runSmbRmdirWith(
             );
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options.common, failure);
             return smb_common.runPathOperationWithSession(
                 ctx,
                 options,

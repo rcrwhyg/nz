@@ -21,6 +21,8 @@ const ftp = nz_net.net.ftp;
 pub const Error = ftp.Error || error{
     /// 参数解析失败。
     Parse,
+    /// 当前平台或通道不支持请求的能力。
+    Unsupported,
     /// 终端输出失败。
     Output,
 };
@@ -115,27 +117,6 @@ pub fn parseBaseOptions(
     };
 }
 
-/// 校验首期支持的 TCP 通道能力。
-pub fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return Error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return Error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return Error.NotImplemented;
-    }
-}
-
 /// 构造真实 FTP 控制连接描述。
 pub fn buildSockInfo(options: Options) SockInfo {
     return .{
@@ -174,8 +155,8 @@ pub fn openControl(
             return Error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP client");
-            return Error.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return Error.Unsupported;
         },
         else => {
             setOpenFailure(failure, "TCP FTP control socket", null);
@@ -233,8 +214,8 @@ pub fn failFtp(
             return Error.Channel;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "FTP client");
-            return Error.NotImplemented;
+            setUnsupported(failure, "FTP client");
+            return Error.Unsupported;
         },
         error.FileIo => {
             setOperationFailure(failure, "FTP local file I/O");
@@ -323,7 +304,7 @@ fn addressFamily(address: IpAddress) client_socket.AddressFamily {
 fn mapSocketError(value: anyerror) ftp.Error {
     if (value == error.OutOfMemory) return error.OutOfMemory;
     if (value == error.InvalidParameter) return error.InvalidParameter;
-    if (value == error.NotImplemented) return error.NotImplemented;
+    if (value == error.NotImplemented) return error.Channel;
     return error.Channel;
 }
 
@@ -388,8 +369,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
 }
 
 /// 写入 not-implemented 失败负载。
-pub fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+pub fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 /// 写入打开失败负载。

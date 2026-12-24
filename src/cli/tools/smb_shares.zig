@@ -38,7 +38,6 @@ pub fn runSmbShares(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options, failure);
             var transport = try smb_common.openClient(
                 ctx.io,
                 smb_common.buildSockInfo(options),
@@ -67,7 +66,6 @@ pub fn runSmbSharesWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options, failure);
             return execute(ctx, options, session, failure);
         },
     }

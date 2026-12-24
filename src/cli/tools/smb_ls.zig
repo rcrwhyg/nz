@@ -41,7 +41,6 @@ pub fn runSmbLs(
             );
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options.common, failure);
             var transport = try smb_common.openClient(
                 ctx.io,
                 smb_common.buildSockInfo(options.common),
@@ -79,7 +78,6 @@ pub fn runSmbLsWith(
             );
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options.common, failure);
             return execute(ctx, options, session, failure);
         },
     }

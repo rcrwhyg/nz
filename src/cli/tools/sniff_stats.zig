@@ -5,8 +5,7 @@
 //! （ARP/IP4/IP6 相对 LINK；UDP/TCP/ICMP 相对 IP4+IP6）。字节数为解完
 //! 链路头后的长度（对齐 C）。最多每秒刷新一次（墙钟秒变化）。
 //!
-//! v1：IPv6 只读 next-header 归类传输层（扩展头待续）；非以太 DLT
-//! 仅计 LINK。
+//! IPv6 沿扩展头链定位传输层；非以太 DLT 仅计 LINK。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -22,8 +21,8 @@ const RunCtx = cli_mod.RunCtx;
 pub const SniffStatsError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现（显式拒绝）。
-    NotImplemented,
+    /// 底层通道或平台不支持（显式拒绝）。
+    Unsupported,
     /// 嗅探通道打开失败。
     Channel,
     /// 屏幕输出失败。
@@ -114,7 +113,7 @@ pub fn runSniffStatsWith(
                             },
                         };
                     }
-                    return error.NotImplemented;
+                    return error.Unsupported;
                 },
                 error.InvalidParameter => {
                     if (failure) |f| f.* = .{ .invalid_argument = "filter" };
@@ -179,8 +178,11 @@ fn analyze(dlt: nz_net.net.sniff.Dlt, packet: []const u8, stats: *NetStat) void 
         const decoded_ip = nz_net.pkt.Ipv6Packet.decode(decoded_eth.payload) catch return;
         stats.count_ip6 +|= 1;
         stats.size_ip6 +|= size;
-        // 固定头 next header 归类；扩展头链待续。
-        classifyTransport(decoded_ip.packet.next_header, stats, size);
+        const upper = nz_net.pkt.locateIpv6UpperLayer(
+            decoded_ip.packet.next_header,
+            decoded_ip.packet.payload,
+        ) catch return;
+        classifyTransport(upper.next_protocol, stats, size);
         return;
     }
     if (ether_type.eql(.{ .arp = {} })) {
@@ -423,6 +425,43 @@ test "t010_counts_ipv6_udp" {
     _ = try runSniffStatsWith(&t.ctx, &.{}, &factory, &clock, null);
     const values = countValues(t.stdoutText());
     try std.testing.expectEqual(@as(u32, 1), values[0]); // LINK
+    try std.testing.expectEqual(@as(u32, 1), values[3]); // IP6
+    try std.testing.expectEqual(@as(u32, 1), values[4]); // UDP
+}
+
+test "t010_counts_ipv6_extension_udp" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const base = try ipv6UdpFrame(t.ctx.allocator);
+    defer t.ctx.allocator.free(base);
+    const eth = try nz_net.pkt.EthernetFrame.decode(base);
+    const decoded = try nz_net.pkt.Ipv6Packet.decode(eth.payload);
+    var payload: [16]u8 = undefined;
+    @memset(&payload, 0);
+    payload[0] = 17;
+    payload[1] = 1;
+    @memcpy(payload[8..], decoded.packet.payload);
+    const extended = nz_net.pkt.Ipv6Packet{
+        .traffic_class = decoded.packet.traffic_class,
+        .flow_label = decoded.packet.flow_label,
+        .next_header = 0,
+        .hop_limit = decoded.packet.hop_limit,
+        .source = decoded.packet.source,
+        .destination = decoded.packet.destination,
+        .payload = &payload,
+    };
+    const ip_bytes = try extended.encode(t.ctx.allocator);
+    defer t.ctx.allocator.free(ip_bytes);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = eth.frame.destination,
+        .source = eth.frame.source,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(t.ctx.allocator, ip_bytes);
+    defer t.ctx.allocator.free(frame);
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    var clock = FakeClock{ .seconds = &.{1} };
+    _ = try runSniffStatsWith(&t.ctx, &.{}, &factory, &clock, null);
+    const values = countValues(t.stdoutText());
     try std.testing.expectEqual(@as(u32, 1), values[3]); // IP6
     try std.testing.expectEqual(@as(u32, 1), values[4]); // UDP
 }

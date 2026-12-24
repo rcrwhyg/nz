@@ -43,7 +43,6 @@ pub fn runDnsQuery(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options.client, failure);
             if (options.client.tcp) {
                 var client = try dns_common.openTcp(
                     ctx,
@@ -77,7 +76,6 @@ pub fn runDnsQueryWithUdp(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options.client, failure);
             return execute(false, ctx, options, client, failure);
         },
     }
@@ -96,7 +94,6 @@ pub fn runDnsQueryWithTcp(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options.client, failure);
             return execute(true, ctx, options, client, failure);
         },
     }
@@ -347,6 +344,7 @@ test "t102_default_udp_port_and_rr_defaults" {
     const parsed = try parseOptions(&t.ctx, &.{
         "-i", "192.0.2.1",
         "-n", "www.example.com",
+        "-y", "a",
     }, null);
     switch (parsed) {
         .help => return error.TestUnexpectedResult,
@@ -377,7 +375,7 @@ test "t102_sends_question_udp_default" {
     defer transport.deinit();
     _ = try runDnsQueryWithUdp(
         &t.ctx,
-        &.{ "-i", "192.0.2.1", "-n", "www.example.com" },
+        &.{ "-i", "192.0.2.1", "-n", "www.example.com", "-y", "a" },
         &transport,
         null,
     );
@@ -419,7 +417,7 @@ test "t102_tcp_when_flag_set" {
     defer transport.deinit();
     _ = try runDnsQueryWithTcp(
         &t.ctx,
-        &.{ "-i", "192.0.2.1", "-n", "www.example.com", "-C" },
+        &.{ "-i", "192.0.2.1", "-n", "www.example.com", "-y", "a", "-C" },
         &transport,
         null,
     );
@@ -496,7 +494,7 @@ test "t102_displays_answer_dump" {
     defer transport.deinit();
     _ = try runDnsQueryWithUdp(
         &t.ctx,
-        &.{ "-i", "192.0.2.1", "-n", "www.example.com" },
+        &.{ "-i", "192.0.2.1", "-n", "www.example.com", "-y", "a" },
         &transport,
         null,
     );

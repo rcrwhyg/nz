@@ -6,7 +6,7 @@
 //! 输出 `UDP\t{ip}\t{port}` / `TCP\t{ip}\t{port}`。
 //!
 //! v1 无 IP 重组：只处理首片（`fragment_offset == 0`），后续分片跳过。
-//! 非空 `--filter` 显式 NotImplemented（真 BPF 待续）。
+//! 非空 `--filter` 走 BPF 子集编译器，不支持表达式显式返回 `Unsupported`。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -22,8 +22,8 @@ const RunCtx = cli_mod.RunCtx;
 pub const SniffPortsError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现（显式拒绝）。
-    NotImplemented,
+    /// 底层通道或平台不支持（显式拒绝）。
+    Unsupported,
     /// 嗅探通道打开失败。
     Channel,
     /// 屏幕输出失败。
@@ -63,7 +63,7 @@ pub fn runSniffPortsWith(
                             },
                         };
                     }
-                    return error.NotImplemented;
+                    return error.Unsupported;
                 },
                 error.InvalidParameter => {
                     if (failure) |f| f.* = .{ .invalid_argument = "filter" };

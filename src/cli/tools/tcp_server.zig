@@ -25,8 +25,8 @@ const AddressFamily = client_socket.AddressFamily;
 pub const TcpServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或键盘通道失败。
     Channel,
     /// 标准输出失败。
@@ -135,8 +135,8 @@ fn serve(
         error.DataEnded => return,
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP server accept");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP server accept");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP accept");
@@ -274,8 +274,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP server socket");
@@ -295,8 +295,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

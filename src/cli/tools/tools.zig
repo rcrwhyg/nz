@@ -286,6 +286,29 @@ pub const trace_map_eth = @import("trace_map_eth.zig");
 pub const runTraceMapEth = trace_map_eth.runTraceMapEth;
 pub const runTraceMapEthWith = trace_map_eth.runTraceMapEthWith;
 pub const TraceMapEthError = trace_map_eth.TraceMapEthError;
+
+pub const netaudit = @import("netaudit.zig");
+pub const runSimulatePresence = netaudit.runSimulatePresence;
+pub const runFloodIpFrag = netaudit.runFloodIpFrag;
+pub const runFloodEth = netaudit.runFloodEth;
+pub const runSynFlood = netaudit.runSynFlood;
+pub const runSeqnumCheck = netaudit.runSeqnumCheck;
+pub const runTcpReset = netaudit.runTcpReset;
+pub const runTcpAckSyn = netaudit.runTcpAckSyn;
+pub const runArpReplyLoop = netaudit.runArpReplyLoop;
+pub const runIcmp4Timestamp = netaudit.runIcmp4Timestamp;
+pub const runIcmp4DstUnreach = netaudit.runIcmp4DstUnreach;
+pub const runIcmp4TimeExceeded = netaudit.runIcmp4TimeExceeded;
+pub const runIcmp4ParamProblem = netaudit.runIcmp4ParamProblem;
+pub const runIcmp4SourceQuench = netaudit.runIcmp4SourceQuench;
+pub const runIcmp4Redirect = netaudit.runIcmp4Redirect;
+
+pub const bruteforce = @import("bruteforce.zig");
+pub const runSyslogFlood = bruteforce.runSyslogFlood;
+pub const runTelnetBrute = bruteforce.runTelnetBrute;
+pub const runFtpBrute = bruteforce.runFtpBrute;
+pub const runHttpBrute = bruteforce.runHttpBrute;
+pub const runHttpProxyBrute = bruteforce.runHttpProxyBrute;
 pub const eth_bridge = @import("eth_bridge.zig");
 pub const runEthBridge = eth_bridge.runEthBridge;
 pub const runEthBridgeWith = eth_bridge.runEthBridgeWith;
@@ -1013,4 +1036,7 @@ test {
     _ = @import("telnet_client.zig");
     _ = @import("telnet_exec.zig");
     _ = @import("telnet_server.zig");
+    _ = @import("netaudit_packets.zig");
+    _ = @import("netaudit.zig");
+    _ = @import("bruteforce.zig");
 }

@@ -76,13 +76,13 @@ pub fn runConvStr(
         .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
         .parsed => |*values| {
             const input_text = values.getString('d').?;
-            var input_format: InputFormat = .string;
+            var input_format: ?InputFormat = null;
             var selected_inputs: u8 = 0;
             for (input_options) |option| {
-                if (values.getBool(option.key) orelse false) {
-                    input_format = option.format;
-                    selected_inputs += 1;
-                }
+                if (!values.isset(option.key)) continue;
+                if (!(values.getBool(option.key) orelse false)) continue;
+                input_format = option.format;
+                selected_inputs += 1;
             }
             if (selected_inputs > 1) {
                 if (failure) |f| {
@@ -90,8 +90,18 @@ pub fn runConvStr(
                 }
                 return ConvStrError.Parse;
             }
+            if (selected_inputs == 0) {
+                if (!values.isset('s') and (values.getBool('s') orelse false)) {
+                    input_format = .string;
+                } else {
+                    if (failure) |f| {
+                        f.* = .{ .invalid_argument = "one input encoding" };
+                    }
+                    return ConvStrError.Parse;
+                }
+            }
 
-            const decode_format: nz_net.dat.DecodeFormat = switch (input_format) {
+            const decode_format: nz_net.dat.DecodeFormat = switch (input_format.?) {
                 .string => .data,
                 .hexa => .hexa,
                 .mixed => .mixed,
@@ -108,7 +118,7 @@ pub fn runConvStr(
                         f.* = .{
                             .invalid_value = .{
                                 .field = "input",
-                                .value = input_format.name(),
+                                .value = input_format.?.name(),
                             },
                         };
                     }

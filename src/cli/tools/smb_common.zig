@@ -32,6 +32,8 @@ const windows_epoch_offset: u64 = 116_444_736_000_000_000;
 pub const Error = smb.Error || error{
     /// 参数解析失败。
     Parse,
+    /// 当前平台或通道不支持请求的能力。
+    Unsupported,
     /// 终端输出失败。
     Output,
     /// 本地文件读写失败。
@@ -308,27 +310,6 @@ pub fn parseTransferOptions(
     }
 }
 
-/// 拒绝当前 `net/sock` 首期尚不支持的虚拟/本地绑定/IP 选项路径。
-pub fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return Error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return Error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return Error.NotImplemented;
-    }
-}
-
 /// 从共用选项构造真实 TCP 客户端描述。
 pub fn buildSockInfo(options: Options) SockInfo {
     return .{
@@ -366,8 +347,8 @@ pub fn openClient(
             return Error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP client");
-            return Error.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return Error.Unsupported;
         },
         else => {
             setOpenFailure(failure, "TCP client socket");
@@ -407,7 +388,6 @@ pub fn runPathOperation(
     comptime operation: PathOperation,
     failure: ?*Fail,
 ) Error![]u8 {
-    try ensureTransportSupported(options.common, failure);
     var transport = try openClient(
         ctx.io,
         buildSockInfo(options.common),
@@ -471,7 +451,6 @@ pub fn runRenameOperation(
     comptime operation: RenameOperation,
     failure: ?*Fail,
 ) Error![]u8 {
-    try ensureTransportSupported(options.common, failure);
     var transport = try openClient(
         ctx.io,
         buildSockInfo(options.common),
@@ -726,8 +705,8 @@ pub fn failSmb(
             return Error.Channel;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "SMB client");
-            return Error.NotImplemented;
+            setUnsupported(failure, "SMB client");
+            return Error.Unsupported;
         },
         error.FileIo => {
             setOperationFailure(failure, "SMB local file I/O");
@@ -991,9 +970,9 @@ pub fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-/// 记录尚未实现的传输能力。
-pub fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+/// 记录不支持的传输能力。
+pub fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 /// 记录 TCP 打开失败。

@@ -268,6 +268,16 @@ pub const RawIpSpoof = struct {
         return openForFamily(io, .ipv4);
     }
 
+    /// 打开 raw IPv4 套接字；供通道探测复用。
+    pub fn openIpv4(io: std.Io) err.Error!RawIpSpoof {
+        return openForFamily(io, .ipv4);
+    }
+
+    /// 打开 raw IPv6 套接字；平台不支持时返回 `NotAvailable`。
+    pub fn openIpv6(io: std.Io) err.Error!RawIpSpoof {
+        return openForFamily(io, .ipv6);
+    }
+
     fn openForFamily(io: std.Io, family: IpFamily) err.Error!RawIpSpoof {
         _ = io;
         if (comptime builtin.target.os.tag == .linux) {

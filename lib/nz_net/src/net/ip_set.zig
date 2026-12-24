@@ -140,6 +140,82 @@ pub const IpAddressSet = struct {
         return list.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
     }
 
+    /// 按输入顺序展开有限集合（保留重复；`all` 返回参数错误）。
+    pub fn expandPreservingOrder(self: *const IpAddressSet, allocator: std.mem.Allocator) err.Error![]IpAddress {
+        var list: std.ArrayList(IpAddress) = .empty;
+        errdefer list.deinit(allocator);
+        for (self.includes.items) |include| {
+            switch (include) {
+                .all => return err.Error.InvalidParameter,
+                .single => |address| list.append(allocator, address) catch
+                    return err.Error.OutOfMemory,
+                .range => |range| {
+                    if (range.start.family_rank != range.end.family_rank) {
+                        return err.Error.InvalidParameter;
+                    }
+                    if (range.start.family_rank == 0) {
+                        var value: u32 = @truncate(range.start.value);
+                        const end: u32 = @truncate(range.end.value);
+                        while (true) {
+                            list.append(allocator, .{
+                                .v4 = Ipv4Address.fromU32(value),
+                            }) catch return err.Error.OutOfMemory;
+                            if (value == end) break;
+                            value += 1;
+                        }
+                    } else {
+                        var value: u128 = range.start.value;
+                        while (true) {
+                            list.append(allocator, .{
+                                .v6 = Ipv6Address.fromU128(value),
+                            }) catch return err.Error.OutOfMemory;
+                            if (value == range.end.value) break;
+                            value += 1;
+                        }
+                    }
+                },
+                .v4_cidr => |cidr| {
+                    var value: u32 = cidr.network;
+                    const last: u32 = cidr.broadcast;
+                    while (true) {
+                        if (!cidr.exclude_endpoints or
+                            (value != cidr.network and value != cidr.broadcast))
+                        {
+                            list.append(allocator, .{
+                                .v4 = Ipv4Address.fromU32(value),
+                            }) catch return err.Error.OutOfMemory;
+                        }
+                        if (value == last) break;
+                        value += 1;
+                    }
+                },
+                .v6_cidr => |cidr| {
+                    var value: u128 = cidr.network;
+                    const last: u128 = cidr.broadcast;
+                    while (true) {
+                        if (!cidr.exclude_endpoints or
+                            (value != cidr.network and value != cidr.broadcast))
+                        {
+                            list.append(allocator, .{
+                                .v6 = Ipv6Address.fromU128(value),
+                            }) catch return err.Error.OutOfMemory;
+                        }
+                        if (value == last) break;
+                        value += 1;
+                    }
+                },
+            }
+        }
+        var write: usize = 0;
+        for (list.items) |address| {
+            if (!self.contains(address)) continue;
+            list.items[write] = address;
+            write += 1;
+        }
+        list.shrinkRetainingCapacity(write);
+        return list.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
+    }
+
     /// 规范化为按族与数值排序、合并重叠/相邻项并扣除排除项后的区间。
     ///
     /// 不展开 CIDR，因此适合大范围输出；v4 区间总是在 v6 区间之前。
@@ -455,12 +531,14 @@ fn pushIncludeToken(allocator: std.mem.Allocator, set: *IpAddressSet, token: []c
     }
 }
 
-/// IP 集合迭代器（仅展开有限 include 项；v4 单值/范围/CIDR）。
+/// IP 集合迭代器（展开有限 include 项；支持 v4/v6 单值、范围和 CIDR）。
 pub const IpAddressSetIterator = struct {
     set: *const IpAddressSet,
     include_index: usize = 0,
     current_v4: ?u32 = null,
     end_v4: ?u32 = null,
+    current_v6: ?u128 = null,
+    end_v6: ?u128 = null,
 
     /// 下一个包含的地址；耗尽返回 null。
     pub fn next(self: *IpAddressSetIterator) ?IpAddress {
@@ -470,12 +548,34 @@ pub const IpAddressSetIterator = struct {
                 const end = self.end_v4.?;
                 if (current <= end) {
                     const address = IpAddress{ .v4 = Ipv4Address.fromU32(current) };
-                    self.current_v4 = current +| 1;
+                    if (current == end) {
+                        self.current_v4 = null;
+                        self.end_v4 = null;
+                    } else {
+                        self.current_v4 = current + 1;
+                    }
                     if (self.set.contains(address)) return address;
                     continue;
                 }
                 self.current_v4 = null;
                 self.end_v4 = null;
+            }
+            if (self.current_v6 != null and self.end_v6 != null) {
+                const current = self.current_v6.?;
+                const end = self.end_v6.?;
+                if (current <= end) {
+                    const address = IpAddress{ .v6 = Ipv6Address.fromU128(current) };
+                    if (current == end) {
+                        self.current_v6 = null;
+                        self.end_v6 = null;
+                    } else {
+                        self.current_v6 = current + 1;
+                    }
+                    if (self.set.contains(address)) return address;
+                    continue;
+                }
+                self.current_v6 = null;
+                self.end_v6 = null;
             }
 
             if (self.include_index >= self.set.includes.items.len) return null;
@@ -490,19 +590,36 @@ pub const IpAddressSetIterator = struct {
                     if (range.start.family_rank == 0 and range.end.family_rank == 0) {
                         self.current_v4 = @truncate(range.start.value);
                         self.end_v4 = @truncate(range.end.value);
+                    } else if (range.start.family_rank == 1) {
+                        self.current_v6 = range.start.value;
+                        self.end_v6 = range.end.value;
                     }
                 },
                 .v4_cidr => |cidr| {
                     self.include_index += 1;
                     if (cidr.exclude_endpoints and cidr.broadcast > cidr.network) {
-                        self.current_v4 = cidr.network +| 1;
-                        self.end_v4 = cidr.broadcast -| 1;
+                        if (cidr.broadcast > cidr.network + 1) {
+                            self.current_v4 = cidr.network + 1;
+                            self.end_v4 = cidr.broadcast - 1;
+                        }
                     } else {
                         self.current_v4 = cidr.network;
                         self.end_v4 = cidr.broadcast;
                     }
                 },
-                .all, .v6_cidr => {
+                .v6_cidr => |cidr| {
+                    self.include_index += 1;
+                    if (cidr.exclude_endpoints and cidr.broadcast > cidr.network) {
+                        if (cidr.broadcast > cidr.network + 1) {
+                            self.current_v6 = cidr.network + 1;
+                            self.end_v6 = cidr.broadcast - 1;
+                        }
+                    } else {
+                        self.current_v6 = cidr.network;
+                        self.end_v6 = cidr.broadcast;
+                    }
+                },
+                .all => {
                     self.include_index += 1;
                 },
             }
@@ -741,6 +858,38 @@ test "ip_v6_percent_excludes_endpoints" {
     try std.testing.expect(set.contains(.{ .v6 = Ipv6Address.fromGroups(.{ 0x2001, 0x0db8, 0, 0, 0, 0, 0, 1 }) }));
 }
 
+test "ip_iterator_expands_v6_range_and_cidr" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(
+        allocator,
+        "2001:db8::1-2001:db8::3,2001:db8::10/126",
+    );
+    defer set.deinit(allocator);
+    const expanded = try collectAddresses(allocator, &set);
+    defer allocator.free(expanded);
+    try std.testing.expectEqual(@as(usize, 7), expanded.len);
+    try std.testing.expect(expanded[0].eql(try IpAddress.parse("2001:db8::1")));
+    try std.testing.expect(expanded[2].eql(try IpAddress.parse("2001:db8::3")));
+    try std.testing.expect(expanded[3].eql(try IpAddress.parse("2001:db8::10")));
+    try std.testing.expect(expanded[6].eql(try IpAddress.parse("2001:db8::13")));
+}
+
+test "ip_iterator_terminates_at_max_address" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(
+        allocator,
+        "255.255.255.254-255.255.255.255,ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    );
+    defer set.deinit(allocator);
+    const expanded = try collectAddresses(allocator, &set);
+    defer allocator.free(expanded);
+    try std.testing.expectEqual(@as(usize, 4), expanded.len);
+    try std.testing.expect(expanded[1].eql(try IpAddress.parse("255.255.255.255")));
+    try std.testing.expect(expanded[3].eql(try IpAddress.parse(
+        "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    )));
+}
+
 test "ip_remove_exclude_and_invalid_parse" {
     const allocator = std.testing.allocator;
     var set = try IpAddressSet.parse(allocator, "all,!1.2.3.4");
@@ -836,4 +985,26 @@ test "ip_canonical_ranges_ipv6_and_all" {
     try std.testing.expect(all_ranges[1].end.eql(try IpAddress.parse(
         "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
     )));
+}
+
+test "ip_expand_preserving_order_keeps_duplicates_and_exclusions" {
+    const allocator = std.testing.allocator;
+    var set = try IpAddressSet.parse(
+        allocator,
+        "10.0.0.3,10.0.0.1-10.0.0.2,10.0.0.1,!10.0.0.2",
+    );
+    defer set.deinit(allocator);
+    const values = try set.expandPreservingOrder(allocator);
+    defer allocator.free(values);
+    try std.testing.expectEqual(@as(usize, 3), values.len);
+    try std.testing.expect(values[0].eql(try IpAddress.parse("10.0.0.3")));
+    try std.testing.expect(values[1].eql(try IpAddress.parse("10.0.0.1")));
+    try std.testing.expect(values[2].eql(try IpAddress.parse("10.0.0.1")));
+
+    var all = try IpAddressSet.parse(allocator, "all");
+    defer all.deinit(allocator);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        all.expandPreservingOrder(allocator),
+    );
 }

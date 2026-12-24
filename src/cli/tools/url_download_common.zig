@@ -14,7 +14,7 @@ const url_download = nz_net.net.url_download;
 pub const Error = error{
     OutOfMemory,
     Parse,
-    NotImplemented,
+    Unsupported,
     Channel,
 };
 
@@ -35,7 +35,7 @@ pub fn parseTarget(
         },
         error.NotImplemented => {
             setUnsupported(failure, "URL scheme");
-            return error.NotImplemented;
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "URL parse");
@@ -87,7 +87,7 @@ pub fn openControl(
         },
         error.NotImplemented => {
             setUnsupported(failure, "TCP FTP client");
-            return error.NotImplemented;
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "FTP TCP connect");

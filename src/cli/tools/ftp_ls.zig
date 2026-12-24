@@ -42,10 +42,6 @@ pub fn runFtpLs(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ftp_common.ensureTransportSupported(
-                options.common,
-                failure,
-            );
             var control = try ftp_common.openControl(
                 ctx,
                 options.common,
@@ -79,10 +75,6 @@ pub fn runFtpLsWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ftp_common.ensureTransportSupported(
-                options.common,
-                failure,
-            );
             try execute(ctx, options, control, data_backend, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -493,7 +485,7 @@ test "t111_anonymous_defaults" {
     try std.testing.expectEqualStrings("QUIT\r\n", control.sent.items[4]);
 }
 
-test "t111_rejects_unsupported_transport_and_invalid_values" {
+test "t111_invalid_values_and_virtual_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var control = FakeTcpClient.init(t.ctx.allocator, &.{});
@@ -521,14 +513,20 @@ test "t111_rejects_unsupported_transport_and_invalid_values" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        FtpLsError.NotImplemented,
-        runFtpLsWith(
-            &t.ctx,
-            &.{ "-i", "192.0.2.10", "-d", "eth0", "-D", "/pub" },
-            &control,
-            &backend,
-            &failure,
-        ),
+    const parsed = try parseOptions(
+        &t.ctx,
+        &.{ "-i", "192.0.2.10", "-d", "eth0", "-D", "/pub" },
+        &failure,
     );
+    switch (parsed) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            const info = ftp_common.buildSockInfo(options.common);
+            try std.testing.expectEqual(
+                nz_net.net.sock.InitMode.virt,
+                info.init_mode,
+            );
+            try std.testing.expectEqualStrings("eth0", info.device.?);
+        },
+    }
 }

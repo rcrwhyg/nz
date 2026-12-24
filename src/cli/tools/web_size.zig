@@ -117,7 +117,7 @@ pub fn runWebSizeWith(
             defer target.deinit(ctx.allocator);
             if (options.common.proxy_ip == null and target.scheme == .ftp) {
                 download_common.setUnsupported(failure, "FTP transport");
-                return WebSizeError.NotImplemented;
+                return WebSizeError.Unsupported;
             }
             const maybe_size = try http_common.loadSizeInjected(
                 ctx,
@@ -157,7 +157,7 @@ pub fn runWebSizeFtpWith(
             defer target.deinit(ctx.allocator);
             if (target.scheme != .ftp or options.common.proxy_ip != null) {
                 download_common.setUnsupported(failure, "FTP URL");
-                return WebSizeError.NotImplemented;
+                return WebSizeError.Unsupported;
             }
             const destination_ip = try download_common.resolveHost(
                 resolver,

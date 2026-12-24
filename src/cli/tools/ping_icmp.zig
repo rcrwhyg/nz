@@ -37,7 +37,7 @@ pub const PingIcmpError = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无 sniff/spoof 后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开、读写或路由解析失败。
     Channel,
     /// Ether 路径收到的嗅探通道不是 Ethernet DLT。
@@ -184,7 +184,7 @@ pub fn runRouted(
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
             setUnsupported(failure, "sniff is");
-            return PingIcmpError.NotImplemented;
+            return PingIcmpError.Unsupported;
         },
         else => {
             setOpenFailure(failure, "sniff channel", route.device_name);
@@ -467,7 +467,7 @@ pub fn runLoopWithProbe(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "spoof IP is");
-                    return PingIcmpError.NotImplemented;
+                    return PingIcmpError.Unsupported;
                 },
                 else => {
                     if (failure) |f| {

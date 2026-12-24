@@ -28,8 +28,8 @@ const display_radio_keys = [_]u8{ 'r', 'u', 'h', 's', 'n' };
 pub const SntpClientError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 套接字打开、发送或接收失败。
     Channel,
     /// SNTP 请求编码失败。
@@ -78,7 +78,6 @@ pub fn runSntpClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var client = client_socket.openUdpClient(
                 ctx.io,
@@ -90,8 +89,8 @@ pub fn runSntpClient(
                     return SntpClientError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP client");
-                    return SntpClientError.NotImplemented;
+                    setUnsupported(failure, "UDP client");
+                    return SntpClientError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "UDP socket", null);
@@ -117,25 +116,8 @@ pub fn runSntpClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             return query(ctx, options, client, failure);
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) SntpClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual UDP client");
-        return SntpClientError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return SntpClientError.NotImplemented;
     }
 }
 
@@ -304,8 +286,8 @@ fn query(
     client.send(request) catch |send_error| switch (send_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP send");
-            return SntpClientError.NotImplemented;
+            setUnsupported(failure, "UDP send");
+            return SntpClientError.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP send");
@@ -330,8 +312,8 @@ fn query(
             switch (receive_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP receive");
-                    return SntpClientError.NotImplemented;
+                    setUnsupported(failure, "UDP receive");
+                    return SntpClientError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "UDP receive");
@@ -463,8 +445,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -699,7 +681,7 @@ test "t180_ignores_mismatched_replies_until_valid" {
     try std.testing.expectEqual(@as(u32, 2000), fake.timeout_requests.items[0]);
 }
 
-test "t180_radio_conflict_and_advanced_transport_gap" {
+test "t180_radio_conflict_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var fake = FakeUdpClient.init(t.ctx.allocator, &.{});
@@ -716,16 +698,20 @@ test "t180_radio_conflict_and_advanced_transport_gap" {
     const conflict_text = try conflict_failure.renderAlloc(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, conflict_text, "mutually exclusive") != null);
 
-    var virtual_failure: Fail = .none;
-    const virtual = runSntpClientWith(
+    const virtual = try parseOptions(
         &t.ctx,
         &.{ "-i", "192.0.2.123", "-d", "eth0" },
-        &fake,
-        &virtual_failure,
+        null,
     );
-    try std.testing.expectError(SntpClientError.NotImplemented, virtual);
-    const virtual_text = try virtual_failure.renderAlloc(t.ctx.allocator);
-    try std.testing.expect(std.mem.indexOf(u8, virtual_text, "not implemented") != null);
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
 }
 
 test "t180_defaults_and_port_fallback" {

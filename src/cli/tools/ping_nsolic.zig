@@ -142,7 +142,7 @@ pub fn runPingNsolic(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return PingNsolicError.NotImplemented;
+                    return PingNsolicError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", endpoint.device_name);
@@ -157,7 +157,7 @@ pub fn runPingNsolic(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return PingNsolicError.NotImplemented;
+                        return PingNsolicError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", endpoint.device_name);

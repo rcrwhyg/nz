@@ -75,7 +75,7 @@ pub fn runTraceMapEth(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return TraceMapEthError.NotImplemented;
+                    return TraceMapEthError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device);
@@ -90,7 +90,7 @@ pub fn runTraceMapEth(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return TraceMapEthError.NotImplemented;
+                        return TraceMapEthError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device);
@@ -101,11 +101,11 @@ pub fn runTraceMapEth(
             try validateDlt(spoof.dlt(), "spoof dlt", failure);
 
             var random = spoof_common.SystemRandom{ .io = ctx.io };
-            var resolver = if (options.loop.resolve)
-                try trace_icmp.HostsResolver.init(ctx.allocator, ctx.io)
-            else
-                trace_icmp.HostsResolver{};
-            defer resolver.deinit(ctx.allocator);
+            var resolver = trace_icmp.SystemResolver.init(
+                ctx.allocator,
+                ctx.io,
+            );
+            defer resolver.deinit();
             try runWithChannels(
                 ctx,
                 options,

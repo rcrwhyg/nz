@@ -26,8 +26,8 @@ pub const RecordConvertError = error{
     Record,
     /// 单包 DLT 转换失败。
     Convert,
-    /// DLT 组合尚未实现。
-    NotImplemented,
+    /// 上游不支持的 DLT 组合。
+    Unsupported,
 } || error{OutOfMemory};
 
 const Conversion = struct {
@@ -101,7 +101,7 @@ pub fn runRecordConvert(
                             },
                         };
                     }
-                    return RecordConvertError.NotImplemented;
+                    return RecordConvertError.Unsupported;
                 }
                 conversion = .{ .input = input_dlt.?, .output = output_dlt.? };
             }

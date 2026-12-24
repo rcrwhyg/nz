@@ -27,8 +27,8 @@ pub const default_port: u16 = 23;
 pub const TelnetClientError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 或输入输出通道失败。
     Channel,
     /// TELNET 数据或状态非法。
@@ -90,7 +90,6 @@ pub fn runTelnetClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var client = client_socket.openTcpClient(
                 ctx.io,
@@ -123,29 +122,8 @@ pub fn runTelnetClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             return execute(ctx, options, client, input, failure);
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TelnetClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TELNET client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TELNET IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
     }
 }
 
@@ -409,8 +387,8 @@ fn writeAll(
     client.write(bytes) catch |write_error| switch (write_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP send");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP send");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP send");
@@ -429,8 +407,8 @@ fn readTcp(
         switch (read_error) {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
-                setNotImplemented(failure, "TCP receive");
-                return error.NotImplemented;
+                setUnsupported(failure, "TCP receive");
+                return error.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "TCP receive");
@@ -465,8 +443,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP client socket");
@@ -553,8 +531,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

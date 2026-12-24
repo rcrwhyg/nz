@@ -7,8 +7,8 @@
 **入口覆盖不等于功能对齐**；行为、参数、库依赖与验收审计见
 `doc/alignment-matrix.md` / `doc/alignment-report.json`。
 
-状态三源：`IMPLEMENTED_TOOL_IDS`（已接 CLI）、`DEFERRED_TOOL_IDS`（已排期，未登记）、
-其余登记项（仅登记、尚无 CLI）。`TOOL_ENTRIES` 本身已不含 deferred。
+状态三源：`IMPLEMENTED_TOOL_IDS`（已接 CLI）、`DEFERRED_TOOL_IDS`（feature-gated）、`TOOL_ENTRIES` + `DEFERRED_TOOL_ENTRIES`（登记全集）。
+feature-gated 工具默认不进入发布面，需显式 `-Denable-deferred-tools=true`。
 族归属取 `TOOL_TREE_PLACEMENTS` 的顶层族。
 
 ## 总账
@@ -16,278 +16,298 @@
 | 状态 | 数量 |
 |---|---:|
 | 原版全集（含工具 0） | 224 |
-| 已登记（不含 deferred） | 205 |
-| 已接 CLI | 205 |
+| 已登记 | 224 |
+| 已接 CLI | 224 |
 | 仅登记、尚无 CLI | 0 |
-| 已排期（deferred，未登记） | 19 |
-| **入口覆盖（已接 CLI / 已登记）** | **205 / 205（100.0%）** |
+| 默认发布可见 | 205 |
+| feature-gated（默认隐藏、显式开启） | 19 |
+| **入口覆盖（已接 CLI / 已登记）** | **224 / 224（100.0%）** |
 
 ## 按族
 
-| 族 | 全集 | 已接 CLI | 仅登记、尚无 CLI | 已排期 deferred |
-|---|---:|---:|---:|---:|
-| spoof-ip | 16 | 16 | 0 | 0 |
-| notnet | 15 | 15 | 0 | 0 |
-| notnet-file | 12 | 12 | 0 | 0 |
-| client-tcp-smb | 12 | 12 | 0 | 0 |
-| scan | 11 | 11 | 0 | 0 |
-| client-tcp-ftp | 11 | 11 | 0 | 0 |
-| spoof-eth | 10 | 10 | 0 | 0 |
-| ping | 10 | 10 | 0 | 0 |
-| traceroute | 10 | 10 | 0 | 0 |
-| record | 7 | 7 | 0 | 0 |
-| client-tcp-http | 7 | 7 | 0 | 0 |
-| client-tcp-http-spider | 6 | 6 | 0 | 0 |
-| client-udp-snmp | 6 | 6 | 0 | 0 |
-| netaudit-icmp | 6 | 0 | 0 | 6 |
-| info-remote | 5 | 5 | 0 | 0 |
-| sniff | 5 | 5 | 0 | 0 |
-| server-tcp-generic | 5 | 5 | 0 | 0 |
-| remadm | 5 | 5 | 0 | 0 |
-| client-tcp-nntp | 5 | 5 | 0 | 0 |
-| server-udp-generic | 4 | 4 | 0 | 0 |
-| client-tcp-irc | 4 | 4 | 0 | 0 |
-| bruteforce | 4 | 0 | 0 | 4 |
-| netaudit-tcp | 4 | 0 | 0 | 4 |
-| info-netw | 3 | 3 | 0 | 0 |
-| client-tcp-smtp | 3 | 3 | 0 | 0 |
-| client-udp-tftp | 3 | 3 | 0 | 0 |
-| info-local | 2 | 2 | 0 | 0 |
-| client-tcp-generic | 2 | 2 | 0 | 0 |
-| client-udp-generic | 2 | 2 | 0 | 0 |
-| client-udp-syslog | 2 | 1 | 0 | 1 |
-| client-tcp-telnet | 2 | 2 | 0 | 0 |
-| client-udp-dns | 2 | 2 | 0 | 0 |
-| server-udp-dns | 2 | 2 | 0 | 0 |
-| client-udp-dhcp | 2 | 2 | 0 | 0 |
-| client-tcp-ident | 2 | 2 | 0 | 0 |
-| client-tcp-whois | 2 | 2 | 0 | 0 |
-| server-arp | 2 | 0 | 0 | 2 |
-| ? | 1 | 1 | 0 | 0 |
-| server-tcp-http | 1 | 1 | 0 | 0 |
-| server-udp-tftp | 1 | 1 | 0 | 0 |
-| server-tcp-ftp | 1 | 1 | 0 | 0 |
-| server-tcp-telnet | 1 | 1 | 0 | 0 |
-| client-udp-ntp | 1 | 1 | 0 | 0 |
-| server-udp-ntp | 1 | 1 | 0 | 0 |
-| server-udp-syslog | 1 | 1 | 0 | 0 |
-| server-tcp-smtp | 1 | 1 | 0 | 0 |
-| server-tcp-ident | 1 | 1 | 0 | 0 |
-| server-tcp-smb | 1 | 1 | 0 | 0 |
-| netaudit-ip | 1 | 0 | 0 | 1 |
-| netaudit-eth | 1 | 0 | 0 | 1 |
+| 族 | 全集 | 已接 CLI | 默认发布 | feature-gated | 仅登记、尚无 CLI |
+|---|---:|---:|---:|---:|---:|
+| spoof-ip | 16 | 16 | 16 | 0 | 0 |
+| notnet | 15 | 15 | 15 | 0 | 0 |
+| notnet-file | 12 | 12 | 12 | 0 | 0 |
+| client-tcp-smb | 12 | 12 | 12 | 0 | 0 |
+| scan | 11 | 11 | 11 | 0 | 0 |
+| client-tcp-ftp | 11 | 11 | 11 | 0 | 0 |
+| spoof-eth | 10 | 10 | 10 | 0 | 0 |
+| ping | 10 | 10 | 10 | 0 | 0 |
+| traceroute | 10 | 10 | 10 | 0 | 0 |
+| record | 7 | 7 | 7 | 0 | 0 |
+| client-tcp-http | 7 | 7 | 7 | 0 | 0 |
+| client-tcp-http-spider | 6 | 6 | 6 | 0 | 0 |
+| client-udp-snmp | 6 | 6 | 6 | 0 | 0 |
+| netaudit-icmp | 6 | 6 | 0 | 6 | 0 |
+| info-remote | 5 | 5 | 5 | 0 | 0 |
+| sniff | 5 | 5 | 5 | 0 | 0 |
+| server-tcp-generic | 5 | 5 | 5 | 0 | 0 |
+| remadm | 5 | 5 | 5 | 0 | 0 |
+| client-tcp-nntp | 5 | 5 | 5 | 0 | 0 |
+| server-udp-generic | 4 | 4 | 4 | 0 | 0 |
+| client-tcp-irc | 4 | 4 | 4 | 0 | 0 |
+| netaudit-tcp | 4 | 4 | 0 | 4 | 0 |
+| bruteforce | 4 | 4 | 0 | 4 | 0 |
+| info-netw | 3 | 3 | 3 | 0 | 0 |
+| client-tcp-smtp | 3 | 3 | 3 | 0 | 0 |
+| client-udp-tftp | 3 | 3 | 3 | 0 | 0 |
+| info-local | 2 | 2 | 2 | 0 | 0 |
+| client-tcp-generic | 2 | 2 | 2 | 0 | 0 |
+| client-udp-generic | 2 | 2 | 2 | 0 | 0 |
+| client-udp-syslog | 2 | 2 | 1 | 1 | 0 |
+| client-tcp-telnet | 2 | 2 | 2 | 0 | 0 |
+| client-udp-dns | 2 | 2 | 2 | 0 | 0 |
+| server-udp-dns | 2 | 2 | 2 | 0 | 0 |
+| client-udp-dhcp | 2 | 2 | 2 | 0 | 0 |
+| client-tcp-ident | 2 | 2 | 2 | 0 | 0 |
+| client-tcp-whois | 2 | 2 | 2 | 0 | 0 |
+| server-arp | 2 | 2 | 0 | 2 | 0 |
+| ? | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-http | 1 | 1 | 1 | 0 | 0 |
+| server-udp-tftp | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-ftp | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-telnet | 1 | 1 | 1 | 0 | 0 |
+| client-udp-ntp | 1 | 1 | 1 | 0 | 0 |
+| server-udp-ntp | 1 | 1 | 1 | 0 | 0 |
+| server-udp-syslog | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-smtp | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-ident | 1 | 1 | 1 | 0 | 0 |
+| server-tcp-smb | 1 | 1 | 1 | 0 | 0 |
+| netaudit-ip | 1 | 1 | 0 | 1 | 0 |
+| netaudit-eth | 1 | 1 | 0 | 1 | 0 |
 
 ## 已接 CLI 入口的工具
 
-| id | 名称 | 标题 |
-|---:|---|---|
-| 0 | `gui-info` | Obtain information needed by netwag |
-| 1 | `net-conf` | Display network configuration |
-| 2 | `debug-info` | Display debugging information |
-| 3 | `host-info` | Display information about an IP address or a hostname |
-| 4 | `eth-info` | Display information about an Ethernet address |
-| 5 | `arp-scan` | Obtain Ethernet addresses of computers in an IP list |
-| 6 | `route-to` | Display how to reach an IP address |
-| 7 | `sniff` | Sniff |
-| 8 | `sniff-ports` | Sniff and display open ports |
-| 9 | `sniff-eth` | Sniff and display Ethernet addresses |
-| 10 | `sniff-stats` | Sniff and display network statistics |
-| 11 | `sniff-csum` | Sniff and verify checksums |
-| 12 | `param-values` | Display which values to use for netwox parameters |
-| 13 | `dlt-info` | Obtain DLT type for sniff and spoof for each device |
-| 14 | `record-spoof` | Spoof a record |
-| 15 | `record-show` | Display content of a record |
-| 16 | `record-convert` | Convert a record |
-| 17 | `record-csum` | Recompute checksums of packets in a record |
-| 18 | `record-reasm` | Reassemble IP packets of a record, and reorder TCP flow |
-| 19 | `record-slice` | Extract a range of packets from a record |
-| 20 | `record-grep` | Search for strings in packets from a record |
-| 21 | `conv-num` | Convert a number |
-| 22 | `conv-str` | Convert a string |
-| 23 | `ascii-table` | Display ASCII table |
-| 24 | `ip-calc` | Convert IP addresses ranges |
-| 25 | `dir-secure` | Test if a directory is secure |
-| 26 | `file-dump` | Dump a file |
-| 27 | `file-md5` | Compute MD5 of a file |
-| 28 | `bin-to-mixed` | Convert a binary file to readable and editable file |
-| 29 | `mixed-to-bin` | Convert a readable and editable file to a binary file |
-| 30 | `unix2dos` | Convert a file from unix to dos |
-| 31 | `dos2unix` | Convert a file from dos to unix |
-| 32 | `spoof-eth` | Spoof Ethernet packet |
-| 33 | `spoof-eth-arp` | Spoof EthernetArp packet |
-| 34 | `spoof-eth-ip4` | Spoof EthernetIp4 packet |
-| 35 | `spoof-eth-ip4-udp` | Spoof EthernetIp4Udp packet |
-| 36 | `spoof-eth-ip4-tcp` | Spoof EthernetIp4Tcp packet |
-| 37 | `spoof-eth-ip4-icmp4` | Spoof EthernetIp4Icmp4 packet |
-| 38 | `spoof-ip4` | Spoof Ip4 packet |
-| 39 | `spoof-ip4-udp` | Spoof Ip4Udp packet |
-| 40 | `spoof-ip4-tcp` | Spoof Ip4Tcp packet |
-| 41 | `spoof-ip4-icmp4` | Spoof Ip4Icmp4 packet |
-| 42 | `spoof-sample` | Spoof of packet samples : fragment |
-| 43 | `spoof-sample-noop` | Spoof of packet samples : fragment, ip4opt:noop |
-| 44 | `spoof-sample-rr` | Spoof of packet samples : fragment, ip4opt:rr |
-| 45 | `spoof-sample-lsrr` | Spoof of packet samples : fragment, ip4opt:lsrr |
-| 46 | `spoof-sample-ts` | Spoof of packet samples : fragment, ip4opt:ts |
-| 47 | `spoof-sample-ipts` | Spoof of packet samples : fragment, ip4opt:ipts |
-| 48 | `spoof-sample-ippts` | Spoof of packet samples : fragment, ip4opt:ippts |
-| 49 | `ping-icmp` | Ping ICMP |
-| 50 | `ping-icmp-eth` | Ping ICMP (EthIP spoof) |
-| 51 | `ping-tcp` | Ping TCP |
-| 52 | `ping-tcp-eth` | Ping TCP (EthIp spoof) |
-| 53 | `ping-udp` | Ping UDP |
-| 54 | `ping-udp-eth` | Ping UDP (EthIp spoof) |
-| 55 | `ping-arp` | Ping ARP |
-| 56 | `ping-arp-eth` | Ping ARP (EthIp spoof) |
-| 57 | `trace-icmp` | Traceroute ICMP |
-| 58 | `trace-icmp-eth` | Traceroute ICMP (EthIP spoof) |
-| 59 | `trace-tcp` | Traceroute TCP |
-| 60 | `trace-tcp-eth` | Traceroute TCP (EthIp spoof) |
-| 61 | `trace-udp` | Traceroute UDP |
-| 62 | `trace-udp-eth` | Traceroute UDP (EthIp spoof) |
-| 63 | `trace-ipproto` | Traceroute on a specified IP protocol |
-| 64 | `trace-ipproto-eth` | Traceroute on a specified IP protocol (EthIp spoof) |
-| 65 | `scan-icmp` | Scan ICMP |
-| 66 | `scan-icmp-eth` | Scan ICMP (EthIP spoof) |
-| 67 | `scan-tcp` | Scan TCP |
-| 68 | `scan-tcp-eth` | Scan TCP (EthIp spoof) |
-| 69 | `scan-udp` | Scan UDP |
-| 70 | `scan-udp-eth` | Scan UDP (EthIp spoof) |
-| 71 | `scan-arp` | Scan ARP |
-| 72 | `scan-arp-eth` | Scan ARP (EthIp spoof) |
-| 87 | `tcp-client` | TCP client |
-| 88 | `udp-client` | UDP client |
-| 89 | `tcp-server` | TCP server |
-| 90 | `udp-server` | UDP server |
-| 91 | `tcp-mulser` | TCP server multiclients |
-| 92 | `udp-mulser` | UDP server multiclients |
-| 93 | `remadm-server` | TCP remote administration server |
-| 94 | `remadm-exec` | TCP remote administration client (exec) |
-| 95 | `remadm-get` | TCP remote administration client (get file) |
-| 96 | `remadm-put` | TCP remote administration client (put file) |
-| 97 | `syslog-client` | SYSLOG client |
-| 99 | `telnet-client` | TELNET client |
-| 100 | `telnet-exec` | TELNET client executing one or several commands |
-| 102 | `dns-query` | Query a DNS server |
-| 103 | `dns-bind-version` | Obtain version of a Bind DNS server |
-| 104 | `dns-fixed` | DNS server always answering same values |
-| 105 | `dns-answer` | Sniff and send DNS answers |
-| 106 | `smtp-send` | Send an email |
-| 107 | `nntp-post` | Post a newsgroup message |
-| 108 | `nntp-list` | List newsgroups |
-| 109 | `nntp-get` | Download messages |
-| 110 | `eth-bridge` | Ethernet bridge limiting flow |
-| 111 | `ftp-ls` | FTP listing a directory |
-| 112 | `ftp-get` | FTP client : get a file |
-| 113 | `ftp-put` | FTP client : put a file |
-| 114 | `ftp-rm` | FTP client : del a file |
-| 115 | `ftp-get-dir` | FTP client : get a directory recursively |
-| 116 | `ftp-put-dir` | FTP client : put a directory recursively |
-| 117 | `ftp-rm-dir` | FTP client : del a directory recursively |
-| 118 | `http-get` | HTTP GET |
-| 119 | `http-head` | HTTP HEAD |
-| 120 | `http-post` | HTTP POST |
-| 121 | `http-put` | HTTP PUT |
-| 122 | `http-delete` | HTTP DELETE |
-| 123 | `http-trace` | HTTP TRACE |
-| 124 | `http-options` | HTTP OPTIONS |
-| 125 | `http-server` | HTTP server |
-| 126 | `remadm-http` | HTTP remote administration server |
-| 127 | `file-xor` | Cypher/decypher a file using a xor |
-| 128 | `file-split` | Split a file in smaller chunks |
-| 129 | `file-join` | Reassemble chunks of a file |
-| 133 | `url-convert` | Convert an url/uri |
-| 134 | `html-urls` | Obtain urls/uris in a HTML file |
-| 135 | `html-abs` | Convert urls/uris in a HTML file to absolute urls |
-| 136 | `web-get` | Web download (http://... or ftp://...) |
-| 137 | `spider-conf-sample` | Create a sample configuration file for tool 138 |
-| 138 | `spider-conf` | Web spider (use configuration file created by tool 137) |
-| 139 | `spider-full` | Web spider on command line (fully recursive) |
-| 140 | `spoof-eth-ip6` | Spoof EthernetIp6 packet |
-| 141 | `spoof-eth-ip6-udp` | Spoof EthernetIp6Udp packet |
-| 142 | `spoof-eth-ip6-tcp` | Spoof EthernetIp6Tcp packet |
-| 143 | `spoof-eth-ip6-icmp6` | Spoof EthernetIp6Icmp6 packet |
-| 144 | `spoof-ip6` | Spoof Ip6 packet |
-| 145 | `spoof-ip6-udp` | Spoof Ip6Udp packet |
-| 146 | `spoof-ip6-tcp` | Spoof Ip6Tcp packet |
-| 147 | `spoof-ip6-icmp6` | Spoof Ip6Icmp6 packet |
-| 148 | `ping-nsolic` | Ping ICMP6 Neighbor Discovery |
-| 149 | `ping-nsolic-eth` | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
-| 150 | `scan-nsolic` | Scan ICMP6 Neighbor Discovery |
-| 151 | `scan-nsolic-eth` | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
-| 152 | `irc-client` | Interactive IRC client |
-| 153 | `irc-list` | IRC client listing channels |
-| 154 | `irc-listen` | IRC client listening on a channel |
-| 155 | `perf-tcp-server` | Network performance measurement : TCP server |
-| 156 | `perf-tcp-client` | Network performance measurement : TCP client |
-| 157 | `perf-udp-server` | Network performance measurement : UDP server |
-| 158 | `perf-udp-client` | Network performance measurement : UDP client |
-| 159 | `snmp-get` | SNMP Get |
-| 160 | `snmp-walk` | SNMP Walk |
-| 161 | `snmp-trap` | SNMP Trap |
-| 162 | `snmp-trap2` | SNMP Trap2 |
-| 163 | `snmp-inform` | SNMP Inform |
-| 164 | `snmp-set` | SNMP Set |
-| 165 | `tftp-get` | TFTP client : get a file |
-| 166 | `tftp-put` | TFTP client : put a file |
-| 167 | `tftp-server` | TFTP server |
-| 168 | `ftp-server` | FTP server |
-| 169 | `net-conf-simple` | Display simple network configuration easy to parse |
-| 170 | `telnet-server` | TELNET server |
-| 171 | `dhcp-client` | DHCP client |
-| 172 | `nntp-range` | List articles range |
-| 173 | `nntp-over` | Download overview |
-| 174 | `ftp-get-md5` | FTP client : get a file and check its MD5 |
-| 175 | `web-get-md5` | Web download (http://... or ftp://...) and check its MD5 |
-| 176 | `tftp-get-md5` | TFTP client : get a file and check its MD5 |
-| 177 | `smtp-probe` | Check if a SMTP server is up |
-| 178 | `irc-probe` | Check if an IRC server is up |
-| 179 | `dhcp-inform` | DHCP client requesting an INFORM |
-| 180 | `sntp-client` | SNTP client obtaining time |
-| 181 | `sntp-server` | SNTP server |
-| 182 | `web-size` | Obtain size of a web file (http://... or ftp://...) |
-| 183 | `tcp-relay` | TCP relay |
-| 184 | `udp-relay` | UDP relay |
-| 185 | `tcp-mulrelay` | TCP multiclient relay |
-| 186 | `sleep-ms` | Millisecond sleep |
-| 187 | `datetime` | Display date and time |
-| 188 | `syslog-server` | SYSLOG server |
-| 189 | `smtp-server` | SMTP server |
-| 190 | `coffee` | Make coffee |
-| 191 | `gen-password` | Generate a password (English, French, Spanish) |
-| 192 | `spoof-sample-ssrr` | Spoof of packet samples : fragment, ip4opt:ssrr |
-| 193 | `ident-query` | IDENT client requesting info about an open session |
-| 194 | `ident-probe` | IDENT client creating a session and requesting its info |
-| 195 | `ident-server` | IDENT server |
-| 196 | `whois` | WHOIS client |
-| 197 | `whois-guess` | WHOIS client guessing server |
-| 198 | `smb-shares` | SMB/CIFS client: list shares |
-| 199 | `smb-mkdir` | SMB/CIFS client: create a directory |
-| 200 | `smb-rmdir` | SMB/CIFS client: delete a directory |
-| 201 | `smb-mv-dir` | SMB/CIFS client: rename a directory |
-| 202 | `smb-ls` | SMB/CIFS client: list contents of a directory |
-| 203 | `smb-rm` | SMB/CIFS client: delete a file |
-| 204 | `smb-mv` | SMB/CIFS client: rename a file |
-| 205 | `smb-get` | SMB/CIFS client: get a file |
-| 206 | `smb-put` | SMB/CIFS client: put a file |
-| 207 | `smb-get-dir` | SMB/CIFS client: recursively get a directory |
-| 208 | `smb-put-dir` | SMB/CIFS client: recursively put a directory |
-| 209 | `smb-rm-dir` | SMB/CIFS client: recursively delete a directory |
-| 210 | `spider-dir` | Web spider on command line (stay in same directory) |
-| 211 | `spider-file-to-url` | Web spider : converts a local downloaded filename to its original url |
-| 212 | `spider-url-to-file` | Web spider : converts an url to its local downloaded filename |
-| 213 | `ip-list` | Display a list of IP addresses |
-| 214 | `trace-map` | Traceroute discovery: graph of network topology |
-| 215 | `trace-map-eth` | Traceroute discovery (EthIp spoof) |
-| 216 | `beep` | Beep |
-| 217 | `smb-server` | SMB/CIFS server |
-| 218 | `internal-validation` | Netwox internal validation suite |
-| 219 | `file-hash` | Compute cryptographic hash of a file (md5, sha, etc.) |
-| 220 | `file-b64-enc` | Convert a binary file to a base64 encoded file |
-| 221 | `file-b64-dec` | Convert a base64 encoded file to a binary file |
-| 222 | `html-unlink-local` | In a HTML file, suppress links pointing to local urls |
-| 223 | `smtp-fwd` | Forward an email |
+| id | 名称 | 发布门 | 标题 |
+|---:|---|---|---|
+| 0 | `gui-info` | - | Obtain information needed by netwag |
+| 1 | `net-conf` | - | Display network configuration |
+| 2 | `debug-info` | - | Display debugging information |
+| 3 | `host-info` | - | Display information about an IP address or a hostname |
+| 4 | `eth-info` | - | Display information about an Ethernet address |
+| 5 | `arp-scan` | - | Obtain Ethernet addresses of computers in an IP list |
+| 6 | `route-to` | - | Display how to reach an IP address |
+| 7 | `sniff` | - | Sniff |
+| 8 | `sniff-ports` | - | Sniff and display open ports |
+| 9 | `sniff-eth` | - | Sniff and display Ethernet addresses |
+| 10 | `sniff-stats` | - | Sniff and display network statistics |
+| 11 | `sniff-csum` | - | Sniff and verify checksums |
+| 12 | `param-values` | - | Display which values to use for netwox parameters |
+| 13 | `dlt-info` | - | Obtain DLT type for sniff and spoof for each device |
+| 14 | `record-spoof` | - | Spoof a record |
+| 15 | `record-show` | - | Display content of a record |
+| 16 | `record-convert` | - | Convert a record |
+| 17 | `record-csum` | - | Recompute checksums of packets in a record |
+| 18 | `record-reasm` | - | Reassemble IP packets of a record, and reorder TCP flow |
+| 19 | `record-slice` | - | Extract a range of packets from a record |
+| 20 | `record-grep` | - | Search for strings in packets from a record |
+| 21 | `conv-num` | - | Convert a number |
+| 22 | `conv-str` | - | Convert a string |
+| 23 | `ascii-table` | - | Display ASCII table |
+| 24 | `ip-calc` | - | Convert IP addresses ranges |
+| 25 | `dir-secure` | - | Test if a directory is secure |
+| 26 | `file-dump` | - | Dump a file |
+| 27 | `file-md5` | - | Compute MD5 of a file |
+| 28 | `bin-to-mixed` | - | Convert a binary file to readable and editable file |
+| 29 | `mixed-to-bin` | - | Convert a readable and editable file to a binary file |
+| 30 | `unix2dos` | - | Convert a file from unix to dos |
+| 31 | `dos2unix` | - | Convert a file from dos to unix |
+| 32 | `spoof-eth` | - | Spoof Ethernet packet |
+| 33 | `spoof-eth-arp` | - | Spoof EthernetArp packet |
+| 34 | `spoof-eth-ip4` | - | Spoof EthernetIp4 packet |
+| 35 | `spoof-eth-ip4-udp` | - | Spoof EthernetIp4Udp packet |
+| 36 | `spoof-eth-ip4-tcp` | - | Spoof EthernetIp4Tcp packet |
+| 37 | `spoof-eth-ip4-icmp4` | - | Spoof EthernetIp4Icmp4 packet |
+| 38 | `spoof-ip4` | - | Spoof Ip4 packet |
+| 39 | `spoof-ip4-udp` | - | Spoof Ip4Udp packet |
+| 40 | `spoof-ip4-tcp` | - | Spoof Ip4Tcp packet |
+| 41 | `spoof-ip4-icmp4` | - | Spoof Ip4Icmp4 packet |
+| 42 | `spoof-sample` | - | Spoof of packet samples : fragment |
+| 43 | `spoof-sample-noop` | - | Spoof of packet samples : fragment, ip4opt:noop |
+| 44 | `spoof-sample-rr` | - | Spoof of packet samples : fragment, ip4opt:rr |
+| 45 | `spoof-sample-lsrr` | - | Spoof of packet samples : fragment, ip4opt:lsrr |
+| 46 | `spoof-sample-ts` | - | Spoof of packet samples : fragment, ip4opt:ts |
+| 47 | `spoof-sample-ipts` | - | Spoof of packet samples : fragment, ip4opt:ipts |
+| 48 | `spoof-sample-ippts` | - | Spoof of packet samples : fragment, ip4opt:ippts |
+| 49 | `ping-icmp` | - | Ping ICMP |
+| 50 | `ping-icmp-eth` | - | Ping ICMP (EthIP spoof) |
+| 51 | `ping-tcp` | - | Ping TCP |
+| 52 | `ping-tcp-eth` | - | Ping TCP (EthIp spoof) |
+| 53 | `ping-udp` | - | Ping UDP |
+| 54 | `ping-udp-eth` | - | Ping UDP (EthIp spoof) |
+| 55 | `ping-arp` | - | Ping ARP |
+| 56 | `ping-arp-eth` | - | Ping ARP (EthIp spoof) |
+| 57 | `trace-icmp` | - | Traceroute ICMP |
+| 58 | `trace-icmp-eth` | - | Traceroute ICMP (EthIP spoof) |
+| 59 | `trace-tcp` | - | Traceroute TCP |
+| 60 | `trace-tcp-eth` | - | Traceroute TCP (EthIp spoof) |
+| 61 | `trace-udp` | - | Traceroute UDP |
+| 62 | `trace-udp-eth` | - | Traceroute UDP (EthIp spoof) |
+| 63 | `trace-ipproto` | - | Traceroute on a specified IP protocol |
+| 64 | `trace-ipproto-eth` | - | Traceroute on a specified IP protocol (EthIp spoof) |
+| 65 | `scan-icmp` | - | Scan ICMP |
+| 66 | `scan-icmp-eth` | - | Scan ICMP (EthIP spoof) |
+| 67 | `scan-tcp` | - | Scan TCP |
+| 68 | `scan-tcp-eth` | - | Scan TCP (EthIp spoof) |
+| 69 | `scan-udp` | - | Scan UDP |
+| 70 | `scan-udp-eth` | - | Scan UDP (EthIp spoof) |
+| 71 | `scan-arp` | - | Scan ARP |
+| 72 | `scan-arp-eth` | - | Scan ARP (EthIp spoof) |
+| 73 | `simulate-presence` | `enable-deferred-tools` | Simulate presence of a/several computer/s (arp and ping) |
+| 74 | `flood-ipfrag` | `enable-deferred-tools` | Flood a host with random fragments |
+| 75 | `flood-eth` | `enable-deferred-tools` | Fill table of a switch using a flood of Ethernet packets |
+| 76 | `synflood` | `enable-deferred-tools` | Synflood |
+| 77 | `seqnum-check` | `enable-deferred-tools` | Check if seqnum are predictible |
+| 78 | `tcp-reset` | `enable-deferred-tools` | Reset every TCP packet |
+| 79 | `tcp-ack-syn` | `enable-deferred-tools` | Acknowledge every TCP SYN |
+| 80 | `arp-reply-loop` | `enable-deferred-tools` | Periodically send ARP replies |
+| 81 | `icmp4-timestamp` | `enable-deferred-tools` | Send an ICMP4 timestamp |
+| 82 | `icmp4-dst-unreach` | `enable-deferred-tools` | Sniff and send ICMP4/ICMP6 destination unreachable |
+| 83 | `icmp4-time-exceed` | `enable-deferred-tools` | Sniff and send ICMP4/ICMP6 time exceeded |
+| 84 | `icmp4-param-prob` | `enable-deferred-tools` | Sniff and send ICMP4/ICMP6 parameter problem |
+| 85 | `icmp4-src-quench` | `enable-deferred-tools` | Sniff and send ICMP4 source quench |
+| 86 | `icmp4-redirect` | `enable-deferred-tools` | Sniff and send ICMP4/ICMP6 redirect |
+| 87 | `tcp-client` | - | TCP client |
+| 88 | `udp-client` | - | UDP client |
+| 89 | `tcp-server` | - | TCP server |
+| 90 | `udp-server` | - | UDP server |
+| 91 | `tcp-mulser` | - | TCP server multiclients |
+| 92 | `udp-mulser` | - | UDP server multiclients |
+| 93 | `remadm-server` | - | TCP remote administration server |
+| 94 | `remadm-exec` | - | TCP remote administration client (exec) |
+| 95 | `remadm-get` | - | TCP remote administration client (get file) |
+| 96 | `remadm-put` | - | TCP remote administration client (put file) |
+| 97 | `syslog-client` | - | SYSLOG client |
+| 98 | `syslog-flood` | `enable-deferred-tools` | Flood a host with syslog messages |
+| 99 | `telnet-client` | - | TELNET client |
+| 100 | `telnet-exec` | - | TELNET client executing one or several commands |
+| 101 | `telnet-brute` | `enable-deferred-tools` | Brute force telnet client |
+| 102 | `dns-query` | - | Query a DNS server |
+| 103 | `dns-bind-version` | - | Obtain version of a Bind DNS server |
+| 104 | `dns-fixed` | - | DNS server always answering same values |
+| 105 | `dns-answer` | - | Sniff and send DNS answers |
+| 106 | `smtp-send` | - | Send an email |
+| 107 | `nntp-post` | - | Post a newsgroup message |
+| 108 | `nntp-list` | - | List newsgroups |
+| 109 | `nntp-get` | - | Download messages |
+| 110 | `eth-bridge` | - | Ethernet bridge limiting flow |
+| 111 | `ftp-ls` | - | FTP listing a directory |
+| 112 | `ftp-get` | - | FTP client : get a file |
+| 113 | `ftp-put` | - | FTP client : put a file |
+| 114 | `ftp-rm` | - | FTP client : del a file |
+| 115 | `ftp-get-dir` | - | FTP client : get a directory recursively |
+| 116 | `ftp-put-dir` | - | FTP client : put a directory recursively |
+| 117 | `ftp-rm-dir` | - | FTP client : del a directory recursively |
+| 118 | `http-get` | - | HTTP GET |
+| 119 | `http-head` | - | HTTP HEAD |
+| 120 | `http-post` | - | HTTP POST |
+| 121 | `http-put` | - | HTTP PUT |
+| 122 | `http-delete` | - | HTTP DELETE |
+| 123 | `http-trace` | - | HTTP TRACE |
+| 124 | `http-options` | - | HTTP OPTIONS |
+| 125 | `http-server` | - | HTTP server |
+| 126 | `remadm-http` | - | HTTP remote administration server |
+| 127 | `file-xor` | - | Cypher/decypher a file using a xor |
+| 128 | `file-split` | - | Split a file in smaller chunks |
+| 129 | `file-join` | - | Reassemble chunks of a file |
+| 130 | `ftp-brute` | `enable-deferred-tools` | Brute force ftp client |
+| 131 | `http-brute` | `enable-deferred-tools` | Brute force http client (site password) |
+| 132 | `http-proxy-brute` | `enable-deferred-tools` | Brute force http client (proxy password) |
+| 133 | `url-convert` | - | Convert an url/uri |
+| 134 | `html-urls` | - | Obtain urls/uris in a HTML file |
+| 135 | `html-abs` | - | Convert urls/uris in a HTML file to absolute urls |
+| 136 | `web-get` | - | Web download (http://... or ftp://...) |
+| 137 | `spider-conf-sample` | - | Create a sample configuration file for tool 138 |
+| 138 | `spider-conf` | - | Web spider (use configuration file created by tool 137) |
+| 139 | `spider-full` | - | Web spider on command line (fully recursive) |
+| 140 | `spoof-eth-ip6` | - | Spoof EthernetIp6 packet |
+| 141 | `spoof-eth-ip6-udp` | - | Spoof EthernetIp6Udp packet |
+| 142 | `spoof-eth-ip6-tcp` | - | Spoof EthernetIp6Tcp packet |
+| 143 | `spoof-eth-ip6-icmp6` | - | Spoof EthernetIp6Icmp6 packet |
+| 144 | `spoof-ip6` | - | Spoof Ip6 packet |
+| 145 | `spoof-ip6-udp` | - | Spoof Ip6Udp packet |
+| 146 | `spoof-ip6-tcp` | - | Spoof Ip6Tcp packet |
+| 147 | `spoof-ip6-icmp6` | - | Spoof Ip6Icmp6 packet |
+| 148 | `ping-nsolic` | - | Ping ICMP6 Neighbor Discovery |
+| 149 | `ping-nsolic-eth` | - | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
+| 150 | `scan-nsolic` | - | Scan ICMP6 Neighbor Discovery |
+| 151 | `scan-nsolic-eth` | - | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
+| 152 | `irc-client` | - | Interactive IRC client |
+| 153 | `irc-list` | - | IRC client listing channels |
+| 154 | `irc-listen` | - | IRC client listening on a channel |
+| 155 | `perf-tcp-server` | - | Network performance measurement : TCP server |
+| 156 | `perf-tcp-client` | - | Network performance measurement : TCP client |
+| 157 | `perf-udp-server` | - | Network performance measurement : UDP server |
+| 158 | `perf-udp-client` | - | Network performance measurement : UDP client |
+| 159 | `snmp-get` | - | SNMP Get |
+| 160 | `snmp-walk` | - | SNMP Walk |
+| 161 | `snmp-trap` | - | SNMP Trap |
+| 162 | `snmp-trap2` | - | SNMP Trap2 |
+| 163 | `snmp-inform` | - | SNMP Inform |
+| 164 | `snmp-set` | - | SNMP Set |
+| 165 | `tftp-get` | - | TFTP client : get a file |
+| 166 | `tftp-put` | - | TFTP client : put a file |
+| 167 | `tftp-server` | - | TFTP server |
+| 168 | `ftp-server` | - | FTP server |
+| 169 | `net-conf-simple` | - | Display simple network configuration easy to parse |
+| 170 | `telnet-server` | - | TELNET server |
+| 171 | `dhcp-client` | - | DHCP client |
+| 172 | `nntp-range` | - | List articles range |
+| 173 | `nntp-over` | - | Download overview |
+| 174 | `ftp-get-md5` | - | FTP client : get a file and check its MD5 |
+| 175 | `web-get-md5` | - | Web download (http://... or ftp://...) and check its MD5 |
+| 176 | `tftp-get-md5` | - | TFTP client : get a file and check its MD5 |
+| 177 | `smtp-probe` | - | Check if a SMTP server is up |
+| 178 | `irc-probe` | - | Check if an IRC server is up |
+| 179 | `dhcp-inform` | - | DHCP client requesting an INFORM |
+| 180 | `sntp-client` | - | SNTP client obtaining time |
+| 181 | `sntp-server` | - | SNTP server |
+| 182 | `web-size` | - | Obtain size of a web file (http://... or ftp://...) |
+| 183 | `tcp-relay` | - | TCP relay |
+| 184 | `udp-relay` | - | UDP relay |
+| 185 | `tcp-mulrelay` | - | TCP multiclient relay |
+| 186 | `sleep-ms` | - | Millisecond sleep |
+| 187 | `datetime` | - | Display date and time |
+| 188 | `syslog-server` | - | SYSLOG server |
+| 189 | `smtp-server` | - | SMTP server |
+| 190 | `coffee` | - | Make coffee |
+| 191 | `gen-password` | - | Generate a password (English, French, Spanish) |
+| 192 | `spoof-sample-ssrr` | - | Spoof of packet samples : fragment, ip4opt:ssrr |
+| 193 | `ident-query` | - | IDENT client requesting info about an open session |
+| 194 | `ident-probe` | - | IDENT client creating a session and requesting its info |
+| 195 | `ident-server` | - | IDENT server |
+| 196 | `whois` | - | WHOIS client |
+| 197 | `whois-guess` | - | WHOIS client guessing server |
+| 198 | `smb-shares` | - | SMB/CIFS client: list shares |
+| 199 | `smb-mkdir` | - | SMB/CIFS client: create a directory |
+| 200 | `smb-rmdir` | - | SMB/CIFS client: delete a directory |
+| 201 | `smb-mv-dir` | - | SMB/CIFS client: rename a directory |
+| 202 | `smb-ls` | - | SMB/CIFS client: list contents of a directory |
+| 203 | `smb-rm` | - | SMB/CIFS client: delete a file |
+| 204 | `smb-mv` | - | SMB/CIFS client: rename a file |
+| 205 | `smb-get` | - | SMB/CIFS client: get a file |
+| 206 | `smb-put` | - | SMB/CIFS client: put a file |
+| 207 | `smb-get-dir` | - | SMB/CIFS client: recursively get a directory |
+| 208 | `smb-put-dir` | - | SMB/CIFS client: recursively put a directory |
+| 209 | `smb-rm-dir` | - | SMB/CIFS client: recursively delete a directory |
+| 210 | `spider-dir` | - | Web spider on command line (stay in same directory) |
+| 211 | `spider-file-to-url` | - | Web spider : converts a local downloaded filename to its original url |
+| 212 | `spider-url-to-file` | - | Web spider : converts an url to its local downloaded filename |
+| 213 | `ip-list` | - | Display a list of IP addresses |
+| 214 | `trace-map` | - | Traceroute discovery: graph of network topology |
+| 215 | `trace-map-eth` | - | Traceroute discovery (EthIp spoof) |
+| 216 | `beep` | - | Beep |
+| 217 | `smb-server` | - | SMB/CIFS server |
+| 218 | `internal-validation` | - | Netwox internal validation suite |
+| 219 | `file-hash` | - | Compute cryptographic hash of a file (md5, sha, etc.) |
+| 220 | `file-b64-enc` | - | Convert a binary file to a base64 encoded file |
+| 221 | `file-b64-dec` | - | Convert a base64 encoded file to a binary file |
+| 222 | `html-unlink-local` | - | In a HTML file, suppress links pointing to local urls |
+| 223 | `smtp-fwd` | - | Forward an email |
 
 ## 后续推进
 
-本表只跟踪入口迁移。功能对齐以 `doc/alignment-matrix.md` 为审计视图，
-接入或摘除入口后更新 `IMPLEMENTED_TOOL_IDS` 并重新生成本表。
+本表跟踪入口迁移与发布门。功能对齐以 `doc/alignment-matrix.md` 为审计视图；
+调整入口或 feature-gate 后更新注册表与本表。

@@ -41,10 +41,6 @@ pub fn runNntpList(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try nntp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             var client = try nntp_common.openTcp(
                 ctx,
                 options.connection,
@@ -70,10 +66,6 @@ pub fn runNntpListWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try nntp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             try listNewsgroups(ctx, options, client, failure);
             return nntp_common.emptyResult(ctx);
         },

@@ -4,7 +4,7 @@
 //!
 //! 解析后端按决策协议（方案 C，2026-12-08）分层：工具壳 + 注入式解析器。
 //! 生产路径优先**主动** ARP 探测（pkt ARP 编解码 + AF_PACKET 原始通道，
-//! 仅 IPv4；IPv6 的 ND 探测待续）：每个目标发 request、限时收 reply。
+//! IPv4 ARP；IPv6 走 NS/NA）：每个目标发 request、限时收 reply。
 //! 原始通道不可用（无权限、平台后端未交付）时回落**被动**系统 ARP 表
 //! 快照；系统查询失败按「表为空」处理，不落假数据——与工具 1 的差异：
 //! 避免把假 ARP 结果当真输出误导。
@@ -19,11 +19,13 @@ const Fail = cli_mod.Fail;
 const RunCtx = cli_mod.RunCtx;
 const IpAddress = nz_net.net.IpAddress;
 const Ipv4Address = nz_net.net.Ipv4Address;
+const Ipv6Address = nz_net.net.Ipv6Address;
 const EthernetAddress = nz_net.net.EthernetAddress;
 const ArpPacket = nz_net.pkt.ArpPacket;
 const ArpOperation = nz_net.pkt.ArpOperation;
 const EthernetFrame = nz_net.pkt.EthernetFrame;
 const EthernetType = nz_net.pkt.EthernetType;
+const scan_nsolic = @import("scan_nsolic.zig");
 
 /// 工具 5 失败。
 pub const ArpScanError = error{
@@ -73,7 +75,7 @@ pub const EmptyArpResolver = struct {
     }
 };
 
-/// 主动 ARP 探测后端（IPv4；IPv6 的 ND 探测待续）。
+/// 主动 ARP / IPv6 Neighbor Discovery 探测后端。
 ///
 /// 每个目标发一个 ARP request，在 `timeout_ms` 内收 reply。发送/接收
 /// 失败一律按未解析处理：扫描语义下单个目标不可达不应中断整轮。
@@ -85,15 +87,20 @@ pub fn ActiveArpResolver(comptime Sender: type, comptime Receiver: type) type {
         receiver: *Receiver,
         local_mac: EthernetAddress,
         local_ip: Ipv4Address,
+        local_ipv6: ?Ipv6Address = null,
         /// 每目标等待上限；对齐 netwib `eth_init_ip` 的 300 ms。
         timeout_ms: u32 = 300,
 
-        /// 由 IP 查 Ethernet；IPv6、超时或通道失败返回 null。
+        /// 由 IP 查 Ethernet；超时或通道失败返回 null。
         pub fn resolveEthernet(self: *@This(), ip: IpAddress) ?EthernetAddress {
-            const target = switch (ip) {
-                .v4 => |address| address,
-                .v6 => return null,
+            return switch (ip) {
+                .v4 => |target| self.resolveIpv4(target),
+                .v6 => |target| self.resolveIpv6(target),
             };
+        }
+
+        fn resolveIpv4(self: *@This(), target: Ipv4Address) ?EthernetAddress {
+            if (isUnspecifiedIpv4(self.local_ip)) return null;
             const request = ArpPacket{
                 .operation = .request,
                 .sender_hardware = self.local_mac,
@@ -132,7 +139,44 @@ pub fn ActiveArpResolver(comptime Sender: type, comptime Receiver: type) type {
                 return reply.sender_hardware;
             }
         }
+
+        fn resolveIpv6(self: *@This(), target: Ipv6Address) ?EthernetAddress {
+            const local_ip = self.local_ipv6 orelse return null;
+            const frame = scan_nsolic.buildNeighborSolicitation(
+                self.allocator,
+                local_ip,
+                self.local_mac,
+                target,
+                null,
+            ) catch return null;
+            defer self.allocator.free(frame);
+            self.sender.send(frame) catch return null;
+
+            var buffer: [2048]u8 = undefined;
+            const deadline_ns = std.Io.Timestamp.now(self.io, .awake).nanoseconds +
+                @as(i96, self.timeout_ms) * std.time.ns_per_ms;
+            while (true) {
+                const remaining_ns = deadline_ns - std.Io.Timestamp.now(self.io, .awake).nanoseconds;
+                if (remaining_ns <= 0) return null;
+                const remaining_ms: u32 = @intCast(@min(
+                    @divTrunc(remaining_ns, std.time.ns_per_ms) + 1,
+                    @as(i96, std.math.maxInt(u32)),
+                ));
+                const received = self.receiver.read(&buffer, remaining_ms) catch return null;
+                const bytes = received orelse return null;
+                const reply = scan_nsolic.decodeNeighborAdvertisement(
+                    self.receiver.dlt(),
+                    bytes,
+                ) orelse continue;
+                if (!reply.target.eql(target)) continue;
+                return reply.target_link_layer;
+            }
+        }
     };
+}
+
+fn isUnspecifiedIpv4(address: Ipv4Address) bool {
+    return address.toU32() == 0;
 }
 
 /// 主动探测所需的出接口端点。
@@ -140,9 +184,10 @@ pub const ActiveEndpoint = struct {
     device: nz_net.net.Device,
     local_mac: EthernetAddress,
     local_ip: Ipv4Address,
+    local_ipv6: ?Ipv6Address,
 };
 
-/// 选第一块「以太网 + 有 MAC + 有 IPv4」的网卡作为主动探测端点。
+/// 优先选第一块「以太网 + MAC + IPv4」网卡，否则选 IPv6 端点。
 fn pickActiveEndpoint(
     devices: []const nz_net.net.Device,
     ip_addresses: []const nz_net.net.IpOnDevice,
@@ -150,13 +195,44 @@ fn pickActiveEndpoint(
     for (devices) |device_entry| {
         if (device_entry.hardware_type != .ethernet) continue;
         const local_mac = device_entry.ethernet_address orelse continue;
+        var local_ip: ?Ipv4Address = null;
+        var local_ipv6: ?Ipv6Address = null;
         for (ip_addresses) |ip_entry| {
             if (ip_entry.device_number != device_entry.number) continue;
-            const local_ip = switch (ip_entry.address) {
-                .v4 => |address| address,
-                .v6 => continue,
+            switch (ip_entry.address) {
+                .v4 => |address| {
+                    if (local_ip == null) local_ip = address;
+                },
+                .v6 => |address| {
+                    if (local_ipv6 == null) local_ipv6 = address;
+                },
+            }
+        }
+        if (local_ip) |address| {
+            return .{
+                .device = device_entry,
+                .local_mac = local_mac,
+                .local_ip = address,
+                .local_ipv6 = local_ipv6,
             };
-            return .{ .device = device_entry, .local_mac = local_mac, .local_ip = local_ip };
+        }
+    }
+    for (devices) |device_entry| {
+        if (device_entry.hardware_type != .ethernet) continue;
+        const local_mac = device_entry.ethernet_address orelse continue;
+        for (ip_addresses) |ip_entry| {
+            if (ip_entry.device_number != device_entry.number) continue;
+            switch (ip_entry.address) {
+                .v4 => {},
+                .v6 => |local_ipv6| {
+                    return .{
+                        .device = device_entry,
+                        .local_mac = local_mac,
+                        .local_ip = Ipv4Address.fromBytes(.{ 0, 0, 0, 0 }),
+                        .local_ipv6 = local_ipv6,
+                    };
+                },
+            }
         }
     }
     return null;
@@ -205,6 +281,7 @@ fn runArpScanActive(
         .receiver = &receiver,
         .local_mac = endpoint.local_mac,
         .local_ip = endpoint.local_ip,
+        .local_ipv6 = endpoint.local_ipv6,
     };
     return runArpScanWith(ctx, tool_arguments, &resolver, failure);
 }
@@ -504,16 +581,75 @@ test "t005_active_timeout_unresolved" {
     try std.testing.expectEqual(@as(?EthernetAddress, null), resolved);
 }
 
-// spec 非目标：IPv6 走 ND（待续），主动后端不发 ARP 也不解析
-test "t005_active_v6_unresolved" {
+// IPv6 主动 ND：发 NS 并按 NA target link-layer 选项解析
+test "t005_active_v6_nd_resolves" {
     var fake_sender = FakeSpoof.init(std.testing.allocator);
     defer fake_sender.deinit();
-    var fake_receiver = FakeSniff.fromFrames(&.{});
+    const local_v6 = Ipv6Address.fromGroups(.{
+        0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x10,
+    });
+    const target_v6 = Ipv6Address.fromGroups(.{
+        0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x20,
+    });
+    const reply_mac = EthernetAddress.fromBytes(.{
+        0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x20,
+    });
+    var option = [_]u8{ 2, 1, 0, 0, 0, 0, 0, 0 };
+    @memcpy(option[2..8], &reply_mac.octets);
+    const advertisement = nz_net.pkt.Icmp6Packet{
+        .kind = .neighbor_advertisement,
+        .code = 0,
+        .checksum = null,
+        .message = .{ .neighbor_advertisement = .{
+            .solicited = true,
+            .override = true,
+            .target = target_v6,
+            .options = &option,
+        } },
+    };
+    const icmp_bytes = try advertisement.encodeWithIpv6Pseudo(
+        std.testing.allocator,
+        target_v6,
+        local_v6,
+    );
+    defer std.testing.allocator.free(icmp_bytes);
+    const ip_bytes = try (nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 58,
+        .hop_limit = 255,
+        .source = target_v6,
+        .destination = local_v6,
+        .payload = icmp_bytes,
+        .payload_length = null,
+    }).encode(std.testing.allocator);
+    defer std.testing.allocator.free(ip_bytes);
+    const reply = try (EthernetFrame{
+        .destination = test_local_mac,
+        .source = reply_mac,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(std.testing.allocator, ip_bytes);
+    defer std.testing.allocator.free(reply);
+    var fake_receiver = FakeSniff.fromFrames(&.{reply});
     var resolver = makeActiveResolver(&fake_sender, &fake_receiver);
+    resolver.local_ipv6 = local_v6;
 
-    const v6 = try nz_net.net.IpAddress.parse("2001:db8::1");
-    try std.testing.expectEqual(@as(?EthernetAddress, null), resolver.resolveEthernet(v6));
-    try std.testing.expectEqual(@as(usize, 0), fake_sender.sent.items.len);
+    const resolved = resolver.resolveEthernet(.{ .v6 = target_v6 });
+    try std.testing.expect(resolved != null);
+    try std.testing.expect(resolved.?.eql(reply_mac));
+    try std.testing.expectEqual(@as(usize, 1), fake_sender.sent.items.len);
+    const sent = fake_sender.sent.items[0];
+    const sent_eth = try EthernetFrame.decode(sent);
+    try std.testing.expect(sent_eth.frame.resolvedEtherType().eql(.ipv6));
+    const sent_ip = try nz_net.pkt.Ipv6Packet.decode(sent_eth.payload);
+    const sent_icmp = try nz_net.pkt.Icmp6Packet.decode(sent_ip.payload);
+    try std.testing.expectEqual(
+        nz_net.pkt.Icmp6Type.neighbor_solicitation,
+        sent_icmp.kind,
+    );
+    try std.testing.expect(sent_icmp.message.neighbor_solicitation.target.eql(
+        target_v6,
+    ));
 }
 
 // 端到端：工具壳 + 主动后端 → `ip\teth` 行（resolver 注入路径不变）

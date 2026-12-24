@@ -44,7 +44,7 @@ const tool0_specs = [_]ArgSpec{
     ArgSpec.optionalBool('c', "conf", "export conf"),
     ArgSpec.optionalBool('v', "version", "version"),
     ArgSpec.optionalString('b', "buf", "buffer or path", null),
-    ArgSpec.optionalU32('u', "uint", "tool id or error code", null),
+    ArgSpec.optionalU32('u', "uint", "tool id or error code", 0),
 };
 
 pub fn tool0Schema() ArgSchema {
@@ -122,15 +122,15 @@ pub fn tool6Schema() ArgSchema {
 const tool7_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device to sniff", null),
     ArgSpec.optionalString('f', "filter", "pcap filter", null),
-    adv(boolWithDefault('r', "rawip", "sniff at IP level", false)),
+    adv(ArgSpec.optionalBool('r', "rawip", "sniff at IP level")),
     ArgSpec.optionalBool('p', "pause", "can pause"),
     adv(boolWithDefault('x', "extended", "display other protocols", true)),
-    adv(boolWithDefault('i', "ipreas", "reassemble IP packets", false)),
-    adv(boolWithDefault('t', "tcpreord", "reorder TCP packets", false)),
+    adv(ArgSpec.optionalBool('i', "ipreas", "reassemble IP packets")),
+    adv(ArgSpec.optionalBool('t', "tcpreord", "reorder TCP packets")),
     adv(boolWithDefault('s', "screen", "display to screen", true)),
     ArgSpec.optionalString('H', "hdrencode", "header encoding type for screen", "array"),
     ArgSpec.optionalString('D', "dataencode", "data encoding type for screen", "dump"),
-    adv(ArgSpec.optionalString('o', "outfile", "save in record file", null)),
+    adv(ArgSpec.optionalString('o', "outfile", "save in record file", "dstfile.txt")),
     adv(ArgSpec.optionalString('R', "recordencode", "encoding type for record file", "bin")),
     adv(ArgSpec.optionalU32('c', "split-size", "maximum size of record in bytes", 0)),
     adv(ArgSpec.optionalU32('C', "split-age", "maximum age of record in seconds", 0)),
@@ -187,18 +187,18 @@ pub fn tool11Schema() ArgSchema {
 const tool102_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 53)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('n', "name", "name to query"),
-    ArgSpec.optionalString('y', "type", "type (a, ptr, ns, etc.)", "a"),
+    ArgSpec.requiredString('y', "type", "type (a, ptr, ns, etc.)"),
     adv(ArgSpec.optionalString('c', "class", "class (in, ch, etc.)", "in")),
     adv(ArgSpec.optionalBool('u', "recurdesired", "recursion desired")),
-    ArgSpec.optionalBool('C', "tcp", "use TCP instead of UDP"),
+    adv(ArgSpec.optionalBool('C', "tcp", "use TCP instead of UDP")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
 };
 
@@ -210,8 +210,8 @@ pub fn tool102Schema() ArgSchema {
 const tool103_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 53)),
@@ -228,7 +228,7 @@ pub fn tool103Schema() ArgSchema {
 /// 工具 104 参数表（对照 `000104.c` / `spec/netwox/dns/104.md`）。
 const tool104_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 53)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -253,7 +253,7 @@ const tool105_specs = [_]ArgSpec{
     ArgSpec.requiredString('A', "authnsip", "authoritative name server IP"),
     adv(ArgSpec.optionalU32('T', "ttl", "ttl in seconds", 10)),
     ArgSpec.optionalString('d', "device", "device to sniff", null),
-    ArgSpec.optionalString('f', "filter", "pcap filter", null),
+    adv(ArgSpec.optionalString('f', "filter", "pcap filter", null)),
     adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
 };
 
@@ -264,8 +264,8 @@ pub fn tool105Schema() ArgSchema {
 /// 工具 106 参数表（对照 `000106.c` / `spec/netwox/smtp/106.md`）。
 const tool106_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -275,7 +275,7 @@ const tool106_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('F', "mail-from", "MAIL FROM address", "me@example.com")),
     adv(ArgSpec.optionalString('R', "rcpt-to", "RCPT TO address", "you@example.fr")),
     ArgSpec.requiredString('f', "from", "From header address"),
-    ArgSpec.optionalString('n', "from-name", "From display name", null),
+    adv(ArgSpec.optionalString('n', "from-name", "From display name", null)),
     ArgSpec.requiredString('r', "to", "To header address"),
     ArgSpec.requiredString('S', "subject", "mail subject"),
     ArgSpec.optionalString('B', "file-body", "file containing email body", "file-body.txt"),
@@ -290,8 +290,8 @@ pub fn tool106Schema() ArgSchema {
 /// 工具 107 参数表（对照 `000107.c` / `spec/netwox/nntp/107.md`）。
 const tool107_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -299,7 +299,7 @@ const tool107_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('f', "from", "sender email address"),
-    ArgSpec.optionalString('n', "from-name", "sender display name", null),
+    adv(ArgSpec.optionalString('n', "from-name", "sender display name", null)),
     ArgSpec.requiredString('g', "newsgroup", "newsgroup name"),
     ArgSpec.requiredString('S', "subject", "article subject"),
     ArgSpec.optionalString('B', "file-body", "file containing article body", "file-body.txt"),
@@ -316,8 +316,8 @@ pub fn tool107Schema() ArgSchema {
 /// 工具 108 参数表（对照 `000108.c` / `spec/netwox/nntp/108.md`）。
 const tool108_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -336,8 +336,8 @@ pub fn tool108Schema() ArgSchema {
 /// 工具 109 参数表（对照 `000109.c` / `spec/netwox/nntp/109.md`）。
 const tool109_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -442,7 +442,7 @@ const tool20_specs = [_]ArgSpec{
     ArgSpec.optionalString('r', "recordencode", "encoding type for output record", "bin"),
     ArgSpec.requiredString('p', "pattern", "searched pattern"),
     ArgSpec.optionalBool('c', "case", "case sensitive"),
-    ArgSpec.optionalBool('S', "string", "search string"),
+    boolWithDefault('S', "string", "search string", true),
     ArgSpec.optionalBool('M', "mixed", "search mixed string"),
     ArgSpec.optionalBool('R', "regexp", "search regular expression"),
 };
@@ -454,7 +454,7 @@ pub fn tool20Schema() ArgSchema {
 /// 工具 21 参数表（对照 `000021.c` / `spec/netwox/files/021.md`）。
 const tool21_specs = [_]ArgSpec{
     ArgSpec.requiredString('n', "number", "number to convert"),
-    ArgSpec.optionalBool('d', "decimal", "number is decimal"),
+    boolWithDefault('d', "decimal", "number is decimal", true),
     ArgSpec.optionalBool('b', "binary", "number is binary"),
     ArgSpec.optionalBool('o', "octal", "number is octal"),
     ArgSpec.optionalBool('x', "hexadecimal", "number is hexadecimal"),
@@ -474,7 +474,7 @@ pub fn tool21Schema() ArgSchema {
 /// 工具 22 参数表（对照 `000022.c` / `spec/netwox/files/022.md`）。
 const tool22_specs = [_]ArgSpec{
     ArgSpec.requiredString('d', "data", "data to convert"),
-    ArgSpec.optionalBool('s', "string", "data is string"),
+    boolWithDefault('s', "string", "data is string", true),
     ArgSpec.optionalBool('h', "hexa", "data is hexa"),
     ArgSpec.optionalBool('m', "mixed", "data is mixed"),
     ArgSpec.optionalBool('b', "base64", "data is base64"),
@@ -594,7 +594,7 @@ pub fn tool31Schema() ArgSchema {
 const tool32_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     ArgSpec.optionalU32('c', "eth-type", "Ethernet type", 0),
     ArgSpec.optionalString('e', "eth-data", "Ethernet data in mixed syntax", null),
 };
@@ -607,7 +607,7 @@ pub fn tool32Schema() ArgSchema {
 const tool33_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     ArgSpec.optionalU32('c', "eth-type", "Ethernet type", 2054),
     ArgSpec.optionalU32('e', "arp-op", "ARP op: 1=ARPREQ, 2=ARPREP, 3=RARPREQ, 4=RARPREP", 1),
     ArgSpec.optionalString('f', "arp-ethsrc", "ARP ethsrc", null),
@@ -624,23 +624,23 @@ pub fn tool33Schema() ArgSchema {
 const tool34_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
     ArgSpec.optionalString('o', "ip4-data", "mixed data", null),
     adv(ArgSpec.optionalU32('p', "eth-type", "Ethernet type", 2048)),
     adv(ArgSpec.optionalU32('q', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('r', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('s', "ip4-checksum", "IP4 checksum", null)),
+    adv(ArgSpec.optionalU32('r', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('s', "ip4-checksum", "IP4 checksum", 0)),
 };
 
 pub fn tool34Schema() ArgSchema {
@@ -651,15 +651,15 @@ pub fn tool34Schema() ArgSchema {
 const tool35_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
@@ -668,10 +668,10 @@ const tool35_specs = [_]ArgSpec{
     ArgSpec.optionalString('q', "udp-data", "mixed data", null),
     adv(ArgSpec.optionalU32('r', "eth-type", "Ethernet type", 2048)),
     adv(ArgSpec.optionalU32('s', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('t', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('u', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('v', "udp-len", "UDP length", null)),
-    adv(ArgSpec.optionalU32('w', "udp-checksum", "UDP checksum", null)),
+    adv(ArgSpec.optionalU32('t', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('u', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('v', "udp-len", "UDP length", 0)),
+    adv(ArgSpec.optionalU32('w', "udp-checksum", "UDP checksum", 0)),
 };
 
 pub fn tool35Schema() ArgSchema {
@@ -682,22 +682,22 @@ pub fn tool35Schema() ArgSchema {
 const tool36_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
     ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
     ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
-    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
-    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", 0),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", 0),
     ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
     ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
     ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
@@ -710,16 +710,16 @@ const tool36_specs = [_]ArgSpec{
     ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
     ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
     ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
-    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
-    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", 0),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", 0),
     ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
     ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
     adv(ArgSpec.optionalU32('I', "eth-type", "Ethernet type", 2048)),
     adv(ArgSpec.optionalU32('J', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('K', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('L', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('M', "tcp-doff", "TCP data offset", null)),
-    adv(ArgSpec.optionalU32('N', "tcp-checksum", "TCP checksum", null)),
+    adv(ArgSpec.optionalU32('K', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('L', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('M', "tcp-doff", "TCP data offset", 0)),
+    adv(ArgSpec.optionalU32('N', "tcp-checksum", "TCP checksum", 0)),
 };
 
 pub fn tool36Schema() ArgSchema {
@@ -730,25 +730,25 @@ pub fn tool36Schema() ArgSchema {
 const tool37_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
-    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", null),
-    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", null),
+    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 0),
+    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", 0),
     adv(ArgSpec.optionalU32('q', "eth-type", "Ethernet type", 2048)),
     adv(ArgSpec.optionalU32('r', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('s', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('t', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('u', "icmp-checksum", "ICMP checksum", null)),
+    adv(ArgSpec.optionalU32('s', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('t', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('u', "icmp-checksum", "ICMP checksum", 0)),
 };
 
 pub fn tool37Schema() ArgSchema {
@@ -759,16 +759,16 @@ pub fn tool37Schema() ArgSchema {
 const tool38_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     adv(ArgSpec.optionalU32('p', "ip4-ihl", "IP4 ihl", 5)),
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    adv(ArgSpec.optionalU32('q', "ip4-totlen", "IP4 totlen", null)),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    adv(ArgSpec.optionalU32('q', "ip4-totlen", "IP4 totlen", 0)),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
-    adv(ArgSpec.optionalU32('r', "ip4-checksum", "IP4 checksum", null)),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
+    adv(ArgSpec.optionalU32('r', "ip4-checksum", "IP4 checksum", 0)),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
@@ -781,14 +781,14 @@ pub fn tool38Schema() ArgSchema {
 
 /// 工具 39 参数表（对照 `000039.c` / `spec/netwox/spoof/039.md`）。
 const tool39_specs = [_]ArgSpec{
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
@@ -797,10 +797,10 @@ const tool39_specs = [_]ArgSpec{
     ArgSpec.optionalString('q', "udp-data", "mixed data", null),
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     adv(ArgSpec.optionalU32('s', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('t', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('u', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('v', "udp-len", "UDP length", null)),
-    adv(ArgSpec.optionalU32('w', "udp-checksum", "UDP checksum", null)),
+    adv(ArgSpec.optionalU32('t', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('u', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('v', "udp-len", "UDP length", 0)),
+    adv(ArgSpec.optionalU32('w', "udp-checksum", "UDP checksum", 0)),
 };
 
 pub fn tool39Schema() ArgSchema {
@@ -809,21 +809,21 @@ pub fn tool39Schema() ArgSchema {
 
 /// 工具 40 参数表（对照 `000040.c` / `spec/netwox/spoof/040.md`）。
 const tool40_specs = [_]ArgSpec{
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
     ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
     ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
-    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
-    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", 0),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", 0),
     ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
     ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
     ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
@@ -836,16 +836,16 @@ const tool40_specs = [_]ArgSpec{
     ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
     ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
     ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
-    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
-    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", 0),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", 0),
     ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
     ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     adv(ArgSpec.optionalU32('J', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('K', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('L', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('M', "tcp-doff", "TCP data offset", null)),
-    adv(ArgSpec.optionalU32('N', "tcp-checksum", "TCP checksum", null)),
+    adv(ArgSpec.optionalU32('K', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('L', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('M', "tcp-doff", "TCP data offset", 0)),
+    adv(ArgSpec.optionalU32('N', "tcp-checksum", "TCP checksum", 0)),
 };
 
 pub fn tool40Schema() ArgSchema {
@@ -854,24 +854,24 @@ pub fn tool40Schema() ArgSchema {
 
 /// 工具 41 参数表（对照 `000041.c` / `spec/netwox/spoof/041.md`）。
 const tool41_specs = [_]ArgSpec{
-    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", null),
-    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", null),
+    ArgSpec.optionalU32('c', "ip4-tos", "IP4 tos", 0),
+    ArgSpec.optionalU32('e', "ip4-id", "IP4 id (rand if unset)", 0),
     ArgSpec.optionalBool('f', "ip4-reserved", "IP4 reserved"),
     ArgSpec.optionalBool('g', "ip4-dontfrag", "IP4 dontfrag"),
     ArgSpec.optionalBool('h', "ip4-morefrag", "IP4 morefrag"),
-    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", null),
-    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", null),
-    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", null),
+    ArgSpec.optionalU32('i', "ip4-offsetfrag", "IP4 offsetfrag", 0),
+    ArgSpec.optionalU32('j', "ip4-ttl", "IP4 ttl", 0),
+    ArgSpec.optionalU32('k', "ip4-protocol", "IP4 protocol", 0),
     ArgSpec.optionalString('l', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('m', "ip4-dst", "IP4 dst", "5.6.7.8"),
     ArgSpec.optionalString('n', "ip4-opt", "IPv4 options", null),
-    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", null),
-    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", null),
+    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 0),
+    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", 0),
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     adv(ArgSpec.optionalU32('r', "ip4-ihl", "IP4 ihl", 5)),
-    adv(ArgSpec.optionalU32('s', "ip4-totlen", "IP4 totlen", null)),
-    adv(ArgSpec.optionalU32('t', "ip4-checksum", "IP4 checksum", null)),
-    adv(ArgSpec.optionalU32('u', "icmp-checksum", "ICMP checksum", null)),
+    adv(ArgSpec.optionalU32('s', "ip4-totlen", "IP4 totlen", 0)),
+    adv(ArgSpec.optionalU32('t', "ip4-checksum", "IP4 checksum", 0)),
+    adv(ArgSpec.optionalU32('u', "icmp-checksum", "ICMP checksum", 0)),
 };
 
 pub fn tool41Schema() ArgSchema {
@@ -883,8 +883,8 @@ const sample_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
     ArgSpec.optionalString('s', "ip4-src", "IP4 src", null),
     ArgSpec.optionalString('d', "ip4-dst", "IP4 dst", "5.6.7.8"),
-    ArgSpec.optionalU32('S', "tcp-src", "TCP port src", null),
-    ArgSpec.optionalU32('D', "tcp-dst", "TCP port dst", null),
+    ArgSpec.optionalU32('S', "tcp-src", "TCP port src", 80),
+    ArgSpec.optionalU32('D', "tcp-dst", "TCP port dst", 80),
     ArgSpec.optionalU32('n', "sample", "number of sample (1 to 5)", 1),
     ArgSpec.optionalU32('f', "fragsize", "fragment size (0=nofrag)", 0),
     ArgSpec.optionalBool('x', "display", "display"),
@@ -906,12 +906,7 @@ pub fn tool44Schema() ArgSchema {
 
 /// 工具 45/192 参数表；在样本公共参数上增加 IPv4 源路由地址列表。
 const sample_source_route_specs = sample_specs ++ [_]ArgSpec{
-    ArgSpec.optionalString(
-        'i',
-        "ip4opt-ips",
-        "IP addresses for LSRR",
-        "1.2.3.4,5.6.7.8",
-    ),
+    ArgSpec.optionalString('i', "ip4opt-ips", "IP addresses for LSRR", "1.2.3.4,5.6.7.8"),
 };
 
 pub fn tool45Schema() ArgSchema {
@@ -949,8 +944,8 @@ pub fn tool192Schema() ArgSchema {
 /// 工具 193 参数表（对照 `000193.c` / `spec/netwox/ident/193.md`）。
 const tool193_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -969,8 +964,8 @@ pub fn tool193Schema() ArgSchema {
 /// 工具 194 参数表（对照 `000194.c` / `spec/netwox/ident/194.md`）。
 const tool194_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -988,7 +983,7 @@ pub fn tool194Schema() ArgSchema {
 /// 工具 195 参数表（对照 `000195.c` / `spec/netwox/ident/195.md`）。
 const tool195_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 113)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -996,7 +991,7 @@ const tool195_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
     ArgSpec.optionalString('u', "username", "username to reply", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool195Schema() ArgSchema {
@@ -1009,13 +1004,13 @@ const smb_client_socket_specs = [_]ArgSpec{
         'E',
         "src-eth",
         "source Ethernet address",
-        null,
+        "0:2:3:4:5:6",
     )),
     adv(ArgSpec.optionalString(
         'e',
         "dst-eth",
         "destination Ethernet address",
-        null,
+        "0:8:9:a:b:c",
     )),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
@@ -1047,12 +1042,12 @@ const smb_client_common_specs = [_]ArgSpec{
     )),
     adv(ArgSpec.optionalBool('V', "verbose", "display SMB trace")),
     adv(ArgSpec.optionalBool('D', "debug", "display SMB packets")),
-    adv(ArgSpec.optionalString(
+    ArgSpec.optionalString(
         'N',
         "netbiosname",
         "server NetBIOS NAME",
         null,
-    )),
+    ),
 };
 
 /// 工具 198 参数表（对照 `000198.c` / `spec/netwox/smb/198.md`）。
@@ -1168,21 +1163,21 @@ pub fn tool209Schema() ArgSchema {
 /// 工具 217 参数表（对照 `000217.c` / `spec/netwox/smb/217.md`）。
 const tool217_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 139)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
     ArgSpec.optionalString('s', "share", "share name", "share"),
-    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('r', "rootdir", "root directory", "/tmp"),
     ArgSpec.optionalString('u', "user", "username needed to access", null),
     ArgSpec.optionalString('w', "password", "password needed to access", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 600000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
-    boolWithDefault('U', "allow-put", "allow put/write on server", true),
-    ArgSpec.optionalBool('V', "verbose", "display SMB trace"),
-    ArgSpec.optionalBool('D', "debug", "display SMB packets"),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
+    adv(boolWithDefault('U', "allow-put", "allow put/write on server", true)),
+    adv(ArgSpec.optionalBool('V', "verbose", "display SMB trace")),
+    adv(ArgSpec.optionalBool('D', "debug", "display SMB packets")),
 };
 
 pub fn tool217Schema() ArgSchema {
@@ -1193,7 +1188,7 @@ pub fn tool217Schema() ArgSchema {
 const tool49_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
     adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1210,7 +1205,7 @@ const tool50_specs = [_]ArgSpec{
     ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
     ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
     ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1225,7 +1220,7 @@ const tool51_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
     ArgSpec.optionalU32('p', "dst-port", "TCP destination port", 80),
     adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1243,7 +1238,7 @@ const tool52_specs = [_]ArgSpec{
     ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
     ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
     ArgSpec.optionalU32('p', "dst-port", "TCP destination port", 80),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1258,7 +1253,7 @@ const tool53_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
     ArgSpec.optionalU32('p', "dst-port", "UDP destination port", 80),
     adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1276,7 +1271,7 @@ const tool54_specs = [_]ArgSpec{
     ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
     ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
     ArgSpec.optionalU32('p', "dst-port", "UDP destination port", 80),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1289,7 +1284,7 @@ pub fn tool54Schema() ArgSchema {
 /// 工具 55 参数表（对照 `000055.c` / `spec/netwox/diagnose/055.md`）。
 const tool55_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP"),
-    ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32)),
+    ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295),
     ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000),
     ArgSpec.optionalBool('b', "beep", "beep if reached"),
     ArgSpec.optionalBool('1', "display01", "display only 0 or 1"),
@@ -1306,7 +1301,7 @@ const tool56_specs = [_]ArgSpec{
     ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
     ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
     ArgSpec.optionalString('I', "src-ip", "IP src", "1.2.3.4"),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -1574,8 +1569,8 @@ pub fn tool72Schema() ArgSchema {
 /// 工具 87 参数表（对照 `000087.c` / `spec/netwox/transport/087.md`）。
 const tool87_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1593,8 +1588,8 @@ pub fn tool87Schema() ArgSchema {
 /// 工具 88 参数表（对照 `000088.c` / `spec/netwox/transport/088.md`）。
 const tool88_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1612,7 +1607,7 @@ pub fn tool88Schema() ArgSchema {
 /// 工具 89 参数表（对照 `000089.c` / `spec/netwox/transport/089.md`）。
 const tool89_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -1634,7 +1629,7 @@ pub fn tool90Schema() ArgSchema {
 /// 工具 91 参数表（对照 `000091.c` / `spec/netwox/transport/091.md`）。
 const tool91_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -1656,15 +1651,15 @@ pub fn tool92Schema() ArgSchema {
 /// 工具 93 参数表（对照 `000093.c` / `spec/netwox/remadm/093.md`）。
 const tool93_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
     ArgSpec.optionalString('w', "password", "session password", "netwox"),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
-    adv(ArgSpec.optionalString('r', "rootdir", "root directory for files", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
+    adv(ArgSpec.optionalString('r', "rootdir", "root directory for files", "/tmp")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 60)),
     adv(boolWithDefault('X', "allow-exec", "allow remote exec", true)),
     adv(boolWithDefault('G', "allow-get", "allow remote get", true)),
@@ -1678,8 +1673,8 @@ pub fn tool93Schema() ArgSchema {
 /// 工具 94 参数表（对照 `000094.c` / `spec/netwox/remadm/094.md`）。
 const tool94_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1687,7 +1682,7 @@ const tool94_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('c', "command", "command to execute"),
-    ArgSpec.optionalString('F', "dst-file", "local file for output", null),
+    ArgSpec.optionalString('F', "dst-file", "local file for output", "dstfile.txt"),
     ArgSpec.optionalString('w', "password", "remadm password", "netwox"),
     adv(ArgSpec.optionalBool('x', "cypher", "enable weak stream encryption")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 100)),
@@ -1700,8 +1695,8 @@ pub fn tool94Schema() ArgSchema {
 /// 工具 95 参数表（对照 `000095.c` / `spec/netwox/remadm/095.md`）。
 const tool95_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1709,7 +1704,7 @@ const tool95_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('f', "file", "remote filename"),
-    ArgSpec.optionalString('F', "dst-file", "local file for output", null),
+    ArgSpec.optionalString('F', "dst-file", "local file for output", "dstfile.txt"),
     ArgSpec.optionalString('w', "password", "remadm password", "netwox"),
     adv(ArgSpec.optionalBool('x', "cypher", "enable weak stream encryption")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 100)),
@@ -1722,8 +1717,8 @@ pub fn tool95Schema() ArgSchema {
 /// 工具 96 参数表（对照 `000096.c` / `spec/netwox/remadm/096.md`）。
 const tool96_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1731,7 +1726,7 @@ const tool96_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('f', "src-file", "local source file"),
-    ArgSpec.requiredString('F', "dst-file", "remote destination file"),
+    ArgSpec.requiredString('F', "file", "remote destination file"),
     ArgSpec.optionalString('w', "password", "remadm password", "netwox"),
     adv(ArgSpec.optionalBool('x', "cypher", "enable weak stream encryption")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in seconds", 100)),
@@ -1744,8 +1739,8 @@ pub fn tool96Schema() ArgSchema {
 /// 工具 97 参数表（对照 `000097.c` / `spec/netwox/syslog/097.md`）。
 const tool97_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1776,8 +1771,8 @@ pub fn tool110Schema() ArgSchema {
 /// 工具 111 参数表（对照 `000111.c` / `spec/netwox/ftp/111.md`）。
 const tool111_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1786,7 +1781,7 @@ const tool111_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('D', "dir", "directory name"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
 };
@@ -1798,8 +1793,8 @@ pub fn tool111Schema() ArgSchema {
 /// 工具 112 参数表（对照 `000112.c` / `spec/netwox/ftp/112.md`）。
 const tool112_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1808,7 +1803,7 @@ const tool112_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
     ArgSpec.requiredString('f', "local-file", "local file name"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
@@ -1821,8 +1816,8 @@ pub fn tool112Schema() ArgSchema {
 /// 工具 113 参数表（对照 `000113.c` / `spec/netwox/ftp/113.md`）。
 const tool113_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1831,7 +1826,7 @@ const tool113_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('f', "local-file", "local file name"),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
@@ -1844,8 +1839,8 @@ pub fn tool113Schema() ArgSchema {
 /// 工具 114 参数表（对照 `000114.c` / `spec/netwox/ftp/114.md`）。
 const tool114_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1854,7 +1849,7 @@ const tool114_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('F', "remote-file", "remote file to delete"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
 };
@@ -1866,8 +1861,8 @@ pub fn tool114Schema() ArgSchema {
 /// 工具 115 参数表（对照 `000115.c` / `spec/netwox/ftp/115.md`）。
 const tool115_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1876,7 +1871,7 @@ const tool115_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('F', "remote-dir", "remote directory"),
     ArgSpec.requiredString('f', "local-dir", "local directory"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
@@ -1889,8 +1884,8 @@ pub fn tool115Schema() ArgSchema {
 /// 工具 116 参数表（对照 `000116.c` / `spec/netwox/ftp/116.md`）。
 const tool116_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1899,7 +1894,7 @@ const tool116_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('f', "local-dir", "local directory"),
     ArgSpec.requiredString('F', "remote-dir", "remote directory"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
@@ -1912,8 +1907,8 @@ pub fn tool116Schema() ArgSchema {
 /// 工具 117 参数表（对照 `000117.c` / `spec/netwox/ftp/117.md`）。
 const tool117_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -1922,7 +1917,7 @@ const tool117_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('F', "remote-dir", "remote directory"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
 };
@@ -1934,17 +1929,17 @@ pub fn tool117Schema() ArgSchema {
 /// 工具 118 参数表（对照 `000118.c` / `spec/netwox/http/118.md`）。
 const tool118_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
     ArgSpec.optionalBool('b', "display-body", "display body to screen"),
-    ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool118Schema() ArgSchema {
@@ -1954,15 +1949,15 @@ pub fn tool118Schema() ArgSchema {
 /// 工具 119 参数表（对照 `000119.c` / `spec/netwox/http/119.md`）。
 const tool119_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool119Schema() ArgSchema {
@@ -1973,17 +1968,17 @@ pub fn tool119Schema() ArgSchema {
 const tool120_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
     ArgSpec.optionalString('a', "parameters", "parameters", null),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
     ArgSpec.optionalBool('b', "display-body", "display body to screen"),
-    ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool120Schema() ArgSchema {
@@ -1994,15 +1989,15 @@ pub fn tool120Schema() ArgSchema {
 const tool121_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
     ArgSpec.requiredString('B', "file-body", "file containing body"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool121Schema() ArgSchema {
@@ -2012,15 +2007,15 @@ pub fn tool121Schema() ArgSchema {
 /// 工具 122 参数表（对照 `000122.c` / `spec/netwox/http/122.md`）。
 const tool122_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool122Schema() ArgSchema {
@@ -2030,17 +2025,17 @@ pub fn tool122Schema() ArgSchema {
 /// 工具 123 参数表（对照 `000123.c` / `spec/netwox/http/123.md`）。
 const tool123_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
     ArgSpec.optionalBool('b', "display-body", "display body to screen"),
-    ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('B', "file-body", "file receiving body", "filebody.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool123Schema() ArgSchema {
@@ -2050,15 +2045,15 @@ pub fn tool123Schema() ArgSchema {
 /// 工具 124 参数表（对照 `000124.c` / `spec/netwox/http/124.md`）。
 const tool124_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
     ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
     ArgSpec.optionalBool('h', "display-headers", "display headers to screen"),
-    ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('H', "file-headers", "file receiving headers", "filehdr.txt")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool124Schema() ArgSchema {
@@ -2068,17 +2063,17 @@ pub fn tool124Schema() ArgSchema {
 /// 工具 125 参数表（对照 `000125.c` / `spec/netwox/http/125.md`）。
 const tool125_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 80)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
-    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('r', "rootdir", "root directory", "/tmp"),
     ArgSpec.optionalString('l', "login", "login needed to access", null),
     ArgSpec.optionalString('L', "password", "password needed to access", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool125Schema() ArgSchema {
@@ -2088,7 +2083,7 @@ pub fn tool125Schema() ArgSchema {
 /// 工具 126 参数表（对照 `000126.c` / `spec/netwox/remadm/126.md`）。
 const tool126_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 80)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2097,7 +2092,7 @@ const tool126_specs = [_]ArgSpec{
     ArgSpec.optionalString('l', "login", "login needed to access", null),
     ArgSpec.optionalString('L', "password", "password needed to access", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool126Schema() ArgSchema {
@@ -2108,14 +2103,14 @@ pub fn tool126Schema() ArgSchema {
 const tool136_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
     ArgSpec.requiredString('f', "dst-file", "file to write to"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
-    ArgSpec.optionalBool('F', "ftp-passive", "use passive FTP"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
-    ArgSpec.optionalBool('s', "display-status", "display status code to screen"),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
+    adv(ArgSpec.optionalBool('F', "ftp-passive", "use passive FTP")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
+    adv(ArgSpec.optionalBool('s', "display-status", "display status code to screen")),
 };
 
 pub fn tool136Schema() ArgSchema {
@@ -2125,8 +2120,8 @@ pub fn tool136Schema() ArgSchema {
 /// 工具 174 参数表（对照 `000174.c` / `spec/netwox/ftp/174.md`）。
 const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2135,7 +2130,7 @@ const tool174_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.optionalString('u', "user", "username", "anonymous"),
     ArgSpec.optionalString('a', "pass", "password", "user@"),
-    boolWithDefault('V', "passive", "passive", false),
+    ArgSpec.optionalBool('V', "passive", "passive"),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
     ArgSpec.requiredString('m', "md5", "expected MD5 digest"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
@@ -2149,13 +2144,13 @@ pub fn tool174Schema() ArgSchema {
 const tool175_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri to download"),
     ArgSpec.requiredString('m', "md5", "expected MD5 digest"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
-    ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
+    adv(ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool175Schema() ArgSchema {
@@ -2165,18 +2160,18 @@ pub fn tool175Schema() ArgSchema {
 /// 工具 168 参数表（对照 `000168.c` / `spec/netwox/ftp/168.md`）。
 const tool168_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 21)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
-    ArgSpec.optionalString('r', "rootdir", "root directory", null),
+    ArgSpec.optionalString('r', "rootdir", "root directory", "/tmp"),
     ArgSpec.optionalString('l', "login", "login needed to access", null),
     ArgSpec.optionalString('L', "password", "password needed to access", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
-    boolWithDefault('U', "allow-put", "allow put/write on server", true),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
+    adv(boolWithDefault('U', "allow-put", "allow put/write on server", true)),
 };
 
 pub fn tool168Schema() ArgSchema {
@@ -2186,8 +2181,8 @@ pub fn tool168Schema() ArgSchema {
 /// 工具 165 参数表（对照 `000165.c` / `spec/netwox/ftp/165.md`）。
 const tool165_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2196,7 +2191,7 @@ const tool165_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
     ArgSpec.requiredString('f', "local-file", "local file name"),
-    ArgSpec.optionalString('m', "mode", "octet or netascii", "octet"),
+    adv(ArgSpec.optionalString('m', "mode", "octet or netascii", "octet")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
     adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
 };
@@ -2208,8 +2203,8 @@ pub fn tool165Schema() ArgSchema {
 /// 工具 166 参数表（对照 `000166.c` / `spec/netwox/ftp/166.md`）。
 const tool166_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2218,7 +2213,7 @@ const tool166_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('f', "local-file", "local file name"),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
-    ArgSpec.optionalString('m', "mode", "octet or netascii", "octet"),
+    adv(ArgSpec.optionalString('m', "mode", "octet or netascii", "octet")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
     adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
 };
@@ -2230,16 +2225,16 @@ pub fn tool166Schema() ArgSchema {
 /// 工具 167 参数表（对照 `000167.c` / `spec/netwox/ftp/167.md`）。
 const tool167_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 69)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
-    ArgSpec.optionalString('r', "rootdir", "root directory", null),
-    boolWithDefault('G', "allow-get", "allow get", true),
-    boolWithDefault('U', "allow-put", "allow put", true),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
+    adv(ArgSpec.optionalString('r', "rootdir", "root directory", "/tmp")),
+    adv(boolWithDefault('G', "allow-get", "allow get", true)),
+    adv(boolWithDefault('U', "allow-put", "allow put", true)),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 10000)),
     adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
 };
@@ -2251,8 +2246,8 @@ pub fn tool167Schema() ArgSchema {
 /// 工具 176 参数表（对照 `000176.c` / `spec/netwox/ftp/176.md`）。
 const tool176_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2261,7 +2256,7 @@ const tool176_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     ArgSpec.requiredString('F', "remote-file", "remote file name"),
     ArgSpec.requiredString('s', "md5", "expected MD5 digest"),
-    ArgSpec.optionalString('m', "mode", "octet or netascii", "octet"),
+    adv(ArgSpec.optionalString('m', "mode", "octet or netascii", "octet")),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
     adv(ArgSpec.optionalU32('R', "retry", "number of retry", 3)),
 };
@@ -2273,8 +2268,8 @@ pub fn tool176Schema() ArgSchema {
 /// 工具 177 参数表（对照 `000177.c` / `spec/netwox/smtp/177.md`）。
 const tool177_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2291,8 +2286,8 @@ pub fn tool177Schema() ArgSchema {
 /// 工具 178 参数表（对照 `000178.c` / `spec/netwox/irc/178.md`）。
 const tool178_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2326,7 +2321,7 @@ const tool151_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPv6 addresses"),
     ArgSpec.optionalString('d', "device", "spoof device", null),
     ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
-    ArgSpec.optionalString('I', "src-ip", "source IPv6", "2001:db8::1"),
+    ArgSpec.optionalString('I', "src-ip", "source IPv6", "1.2.3.4"),
     ArgSpec.optionalBool('u', "disp-useful", "only display useful info"),
     adv(ArgSpec.optionalU32('m', "min-ms", "min delay between packets", 0)),
     adv(ArgSpec.optionalU32('M', "max-ms", "max millisecond wait for answers", 5000)),
@@ -2339,7 +2334,7 @@ pub fn tool151Schema() ArgSchema {
 /// 工具 148 参数表（对照 `000148.c` / `spec/netwox/diagnose/148.md`）。
 const tool148_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IPv6"),
-    ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32)),
+    ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295),
     ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000),
     ArgSpec.optionalBool('b', "beep", "beep if reached"),
     ArgSpec.optionalBool('1', "display01", "display only 0 or 1"),
@@ -2355,8 +2350,8 @@ const tool149_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "spoof device", null),
     ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
     ArgSpec.optionalString('e', "dst-eth", "Ethernet dst", "0:b:b:b:b:b"),
-    ArgSpec.optionalString('I', "src-ip", "source IPv6", "2001:db8::1"),
-    adv(ArgSpec.optionalU32('c', "max-count", "max requests", std.math.maxInt(u32))),
+    ArgSpec.optionalString('I', "src-ip", "source IPv6", "1.2.3.4"),
+    adv(ArgSpec.optionalU32('c', "max-count", "max requests", 4294967295)),
     adv(ArgSpec.optionalU32('m', "max-ms", "max millisecond wait", 1000)),
     adv(ArgSpec.optionalBool('b', "beep", "beep if reached")),
     adv(ArgSpec.optionalBool('1', "display01", "display only 0 or 1")),
@@ -2370,15 +2365,15 @@ pub fn tool149Schema() ArgSchema {
 const tool140_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     adv(ArgSpec.optionalU32('m', "eth-type", "Ethernet type", 2048)),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalString('k', "ip6-data", "mixed data", null),
 };
@@ -2391,20 +2386,20 @@ pub fn tool140Schema() ArgSchema {
 const tool141_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     adv(ArgSpec.optionalU32('r', "eth-type", "Ethernet type", 2048)),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalU32('o', "udp-src", "UDP src", 1234),
     ArgSpec.optionalU32('p', "udp-dst", "UDP dst", 80),
-    adv(ArgSpec.optionalU32('s', "udp-len", "UDP length", null)),
-    adv(ArgSpec.optionalU32('t', "udp-checksum", "UDP checksum", null)),
+    adv(ArgSpec.optionalU32('s', "udp-len", "UDP length", 0)),
+    adv(ArgSpec.optionalU32('t', "udp-checksum", "UDP checksum", 0)),
     ArgSpec.optionalString('q', "udp-data", "mixed data", null),
 };
 
@@ -2416,20 +2411,20 @@ pub fn tool141Schema() ArgSchema {
 const tool142_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     adv(ArgSpec.optionalU32('I', "eth-type", "Ethernet type", 2048)),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
     ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
-    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
-    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", 0),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", 0),
     ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
     ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
     ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
@@ -2442,10 +2437,10 @@ const tool142_specs = [_]ArgSpec{
     ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
     ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
     ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
-    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
-    adv(ArgSpec.optionalU32('J', "tcp-doff", "TCP data offset", null)),
-    adv(ArgSpec.optionalU32('K', "tcp-checksum", "TCP checksum", null)),
-    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", 0),
+    adv(ArgSpec.optionalU32('J', "tcp-doff", "TCP data offset", 0)),
+    adv(ArgSpec.optionalU32('K', "tcp-checksum", "TCP checksum", 0)),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", 0),
     ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
     ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
 };
@@ -2458,19 +2453,19 @@ pub fn tool142Schema() ArgSchema {
 const tool143_specs = [_]ArgSpec{
     ArgSpec.optionalString('d', "device", "device for spoof", null),
     ArgSpec.optionalString('a', "eth-src", "Ethernet src", null),
-    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", null),
+    ArgSpec.optionalString('b', "eth-dst", "Ethernet dst", "0:8:9:a:b:c"),
     adv(ArgSpec.optionalU32('q', "eth-type", "Ethernet type", 2048)),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
-    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 128),
-    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", null),
-    adv(ArgSpec.optionalU32('r', "icmp-checksum", "ICMP checksum", null)),
+    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 0),
+    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", 0),
+    adv(ArgSpec.optionalU32('r', "icmp-checksum", "ICMP checksum", 0)),
 };
 
 pub fn tool143Schema() ArgSchema {
@@ -2480,13 +2475,13 @@ pub fn tool143Schema() ArgSchema {
 /// 工具 144 参数表（对照 `000144.c` / `spec/netwox/spoof/144.md`）。
 const tool144_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalString('k', "ip6-data", "mixed data", null),
 };
@@ -2498,18 +2493,18 @@ pub fn tool144Schema() ArgSchema {
 /// 工具 145 参数表（对照 `000145.c` / `spec/netwox/spoof/145.md`）。
 const tool145_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalU32('o', "udp-src", "UDP src", 1234),
     ArgSpec.optionalU32('p', "udp-dst", "UDP dst", 80),
-    adv(ArgSpec.optionalU32('s', "udp-len", "UDP length", null)),
-    adv(ArgSpec.optionalU32('t', "udp-checksum", "UDP checksum", null)),
+    adv(ArgSpec.optionalU32('s', "udp-len", "UDP length", 0)),
+    adv(ArgSpec.optionalU32('t', "udp-checksum", "UDP checksum", 0)),
     ArgSpec.optionalString('q', "udp-data", "mixed data", null),
 };
 
@@ -2520,19 +2515,19 @@ pub fn tool145Schema() ArgSchema {
 /// 工具 146 参数表（对照 `000146.c` / `spec/netwox/spoof/146.md`）。
 const tool146_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
     ArgSpec.optionalU32('o', "tcp-src", "TCP src", 1234),
     ArgSpec.optionalU32('p', "tcp-dst", "TCP dst", 80),
-    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", null),
-    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", null),
-    adv(ArgSpec.optionalU32('J', "tcp-doff", "TCP data offset", null)),
+    ArgSpec.optionalU32('q', "tcp-seqnum", "TCP seqnum (rand if unset)", 0),
+    ArgSpec.optionalU32('r', "tcp-acknum", "TCP acknum", 0),
+    adv(ArgSpec.optionalU32('J', "tcp-doff", "TCP data offset", 0)),
     ArgSpec.optionalBool('s', "tcp-reserved1", "TCP reserved1"),
     ArgSpec.optionalBool('t', "tcp-reserved2", "TCP reserved2"),
     ArgSpec.optionalBool('u', "tcp-reserved3", "TCP reserved3"),
@@ -2545,9 +2540,9 @@ const tool146_specs = [_]ArgSpec{
     ArgSpec.optionalBool('B', "tcp-rst", "TCP rst"),
     ArgSpec.optionalBool('C', "tcp-syn", "TCP syn"),
     ArgSpec.optionalBool('D', "tcp-fin", "TCP fin"),
-    ArgSpec.optionalU32('E', "tcp-window", "TCP window", null),
-    adv(ArgSpec.optionalU32('K', "tcp-checksum", "TCP checksum", null)),
-    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", null),
+    ArgSpec.optionalU32('E', "tcp-window", "TCP window", 0),
+    adv(ArgSpec.optionalU32('K', "tcp-checksum", "TCP checksum", 0)),
+    ArgSpec.optionalU32('F', "tcp-urgptr", "TCP urgptr", 0),
     ArgSpec.optionalString('G', "tcp-opt", "TCP options", null),
     ArgSpec.optionalString('H', "tcp-data", "mixed data", null),
 };
@@ -2559,17 +2554,17 @@ pub fn tool146Schema() ArgSchema {
 /// 工具 147 参数表（对照 `000147.c` / `spec/netwox/spoof/147.md`）。
 const tool147_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('a', "spoofip", "IP spoof type", "best")),
-    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", null),
-    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", null),
-    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", null)),
-    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", null),
-    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", null),
+    ArgSpec.optionalU32('c', "ip6-trafficclass", "IP6 traffic class", 0),
+    ArgSpec.optionalU32('l', "ip6-flowlabel", "IP6 flow label", 0),
+    adv(ArgSpec.optionalU32('e', "ip6-payloadlength", "IP6 payload length", 0)),
+    ArgSpec.optionalU32('f', "ip6-protocol", "IP6 next_header/protocol", 0),
+    ArgSpec.optionalU32('g', "ip6-ttl", "IP6 hop_limit/ttl", 0),
     ArgSpec.optionalString('h', "ip6-src", "IP6 src", null),
-    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", null),
+    ArgSpec.optionalString('i', "ip6-dst", "IP6 dst", "fec0:0:0:1::2"),
     ArgSpec.optionalString('j', "ip6-exts", "IP6 extensions", null),
-    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 128),
-    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", null),
-    adv(ArgSpec.optionalU32('r', "icmp-checksum", "ICMP checksum", null)),
+    ArgSpec.optionalU32('o', "icmp-type", "ICMP type", 0),
+    ArgSpec.optionalU32('p', "icmp-code", "ICMP code", 0),
+    adv(ArgSpec.optionalU32('r', "icmp-checksum", "ICMP checksum", 0)),
 };
 
 pub fn tool147Schema() ArgSchema {
@@ -2590,7 +2585,7 @@ pub fn tool127Schema() ArgSchema {
 /// 工具 128 参数表（对照 `000128.c` / `spec/netwox/files/128.md`）。
 const tool128_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "file", "source filename"),
-    ArgSpec.optionalU32('s', "chunk-size", "max chunk size in bytes", 1_400_000),
+    ArgSpec.optionalU32('s', "chunk-size", "max chunk size in bytes", 1400000),
 };
 
 pub fn tool128Schema() ArgSchema {
@@ -2618,11 +2613,11 @@ pub fn tool133Schema() ArgSchema {
 /// 工具 134 参数表（对照 `000134.c` / `spec/netwox/http/134.md`）。
 const tool134_specs = [_]ArgSpec{
     ArgSpec.requiredString('f', "filename", "HTML file"),
-    ArgSpec.optionalBool('h', "display-http", "display http:// uris"),
-    ArgSpec.optionalBool('s', "display-https", "display https:// uris"),
-    ArgSpec.optionalBool('t', "display-ftp", "display ftp:// uris"),
-    ArgSpec.optionalBool('n', "display-none", "display local uris"),
-    ArgSpec.optionalBool('u', "display-unknown", "display unknown uris"),
+    adv(ArgSpec.optionalBool('h', "display-http", "display http:// uris")),
+    adv(ArgSpec.optionalBool('s', "display-https", "display https:// uris")),
+    adv(ArgSpec.optionalBool('t', "display-ftp", "display ftp:// uris")),
+    adv(ArgSpec.optionalBool('n', "display-none", "display local uris")),
+    adv(ArgSpec.optionalBool('u', "display-unknown", "display unknown uris")),
 };
 
 pub fn tool134Schema() ArgSchema {
@@ -2710,8 +2705,8 @@ pub fn tool19Schema() ArgSchema {
 /// 工具 152 参数表（对照 `000152.c` / `spec/netwox/irc/152.md`）。
 const tool152_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2731,8 +2726,8 @@ pub fn tool152Schema() ArgSchema {
 /// 工具 153 参数表（对照 `000153.c` / `spec/netwox/irc/153.md`）。
 const tool153_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2750,8 +2745,8 @@ pub fn tool153Schema() ArgSchema {
 /// 工具 154 参数表（对照 `000154.c` / `spec/netwox/irc/154.md`）。
 const tool154_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2770,7 +2765,7 @@ pub fn tool154Schema() ArgSchema {
 /// 工具 155 参数表（对照 `000155.c` / `spec/netwox/transport/155.md`）。
 const tool155_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2785,8 +2780,8 @@ pub fn tool155Schema() ArgSchema {
 /// 工具 156 参数表（对照 `000156.c` / `spec/netwox/transport/156.md`）。
 const tool156_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2804,7 +2799,7 @@ pub fn tool156Schema() ArgSchema {
 /// 工具 157 参数表（对照 `000157.c` / `spec/netwox/transport/157.md`）。
 const tool157_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2819,8 +2814,8 @@ pub fn tool157Schema() ArgSchema {
 /// 工具 158 参数表（对照 `000158.c` / `spec/netwox/transport/158.md`）。
 const tool158_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2838,7 +2833,7 @@ pub fn tool158Schema() ArgSchema {
 /// 工具 183 参数表（对照 `000183.c` / `spec/netwox/transport/183.md`）。
 const tool183_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2846,7 +2841,7 @@ const tool183_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
     ArgSpec.requiredString('x', "server-ip", "backend IP address"),
     ArgSpec.requiredU32('X', "server-port", "backend port number"),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool183Schema() ArgSchema {
@@ -2856,7 +2851,7 @@ pub fn tool183Schema() ArgSchema {
 /// 工具 184 参数表（对照 `000184.c` / `spec/netwox/transport/184.md`）。
 const tool184_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2864,7 +2859,7 @@ const tool184_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
     ArgSpec.requiredString('x', "server-ip", "backend IP address"),
     ArgSpec.requiredU32('X', "server-port", "backend port number"),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool184Schema() ArgSchema {
@@ -2874,7 +2869,7 @@ pub fn tool184Schema() ArgSchema {
 /// 工具 185 参数表（对照 `000185.c` / `spec/netwox/transport/185.md`）。
 const tool185_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredU32('P', "src-port", "source port number"),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -2882,7 +2877,7 @@ const tool185_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('t', "iptype", "type when src-ip unset", "ip4")),
     ArgSpec.requiredString('x', "server-ip", "list of backend IP addresses"),
     ArgSpec.requiredU32('X', "server-port", "backend port number"),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool185Schema() ArgSchema {
@@ -2910,8 +2905,8 @@ pub fn tool171Schema() ArgSchema {
 /// 工具 172 参数表（对照 `000172.c` / `spec/netwox/nntp/172.md`）。
 const tool172_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2931,8 +2926,8 @@ pub fn tool172Schema() ArgSchema {
 /// 工具 173 参数表（对照 `000173.c` / `spec/netwox/nntp/173.md`）。
 const tool173_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -2965,8 +2960,8 @@ pub fn tool179Schema() ArgSchema {
 
 /// 工具 187 参数表（对照 `000187.c` / `spec/netwox/info/187.md`）。
 const tool187_specs = [_]ArgSpec{
-    ArgSpec.optionalU32('t', "time", "time in seconds since epoch", null),
-    ArgSpec.optionalBool('r', "disp-rfc822", "RFC 822 format"),
+    ArgSpec.optionalU32('t', "time", "time in seconds since epoch", 0),
+    boolWithDefault('r', "disp-rfc822", "RFC 822 format", true),
     ArgSpec.optionalBool('u', "disp-unixdate", "date(1) format"),
     ArgSpec.optionalBool('h', "disp-human", "human readable format"),
     ArgSpec.optionalBool('s', "disp-sec", "seconds"),
@@ -2981,8 +2976,8 @@ pub fn tool187Schema() ArgSchema {
 const tool180_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 123)),
@@ -3005,15 +3000,15 @@ pub fn tool180Schema() ArgSchema {
 const tool159_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 161)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
-    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public"),
     adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
     adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
     adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
@@ -3039,15 +3034,15 @@ pub fn tool160Schema() ArgSchema {
 const tool161_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 162)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
-    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public"),
     adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
     adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
     adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
@@ -3060,7 +3055,7 @@ const tool161_specs = [_]ArgSpec{
     adv(ArgSpec.optionalBool('y', "display", "display packets")),
     ArgSpec.requiredString('r', "enterprise", "enterprise OID"),
     ArgSpec.requiredString('a', "agent", "agent IPv4 address"),
-    ArgSpec.optionalU32('s', "traptype", "generic trap type", 3),
+    ArgSpec.requiredU32('s', "traptype", "generic trap type"),
     ArgSpec.optionalU32('S', "specifictrap", "specific trap number", 0),
     ArgSpec.requiredU32('z', "timestamp", "sysUpTime timestamp in ticks"),
     ArgSpec.requiredString('n', "oidname", "varbind OID"),
@@ -3076,15 +3071,15 @@ pub fn tool161Schema() ArgSchema {
 const tool162_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 162)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
-    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public"),
     adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
     adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
     adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
@@ -3114,15 +3109,15 @@ pub fn tool163Schema() ArgSchema {
 const tool164_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 161)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalU32('v', "version", "SNMP version (1, 2 or 3)", 1)),
-    adv(ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public")),
+    ArgSpec.optionalString('c', "community", "SNMPv1/v2 community", "public"),
     adv(boolWithDefault('m', "md5auth", "SNMPv3 authentication using MD5", true)),
     adv(ArgSpec.optionalString('u', "username", "SNMPv3 username", null)),
     adv(ArgSpec.optionalString('w', "password", "SNMPv3 password", null)),
@@ -3146,8 +3141,8 @@ pub fn tool164Schema() ArgSchema {
 const tool99_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 23)),
@@ -3164,8 +3159,8 @@ pub fn tool99Schema() ArgSchema {
 const tool100_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
     adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 23)),
@@ -3184,7 +3179,7 @@ pub fn tool100Schema() ArgSchema {
 /// 工具 170 参数表（对照 `000170.c` / `spec/netwox/telnet/170.md`）。
 const tool170_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 23)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -3193,7 +3188,7 @@ const tool170_specs = [_]ArgSpec{
     ArgSpec.optionalString('l', "login", "login needed to access", null),
     ArgSpec.optionalString('w', "password", "password needed to access", null),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
     adv(ArgSpec.optionalBool('L', "line-by-line", "line by line mode")),
 };
 
@@ -3204,7 +3199,7 @@ pub fn tool170Schema() ArgSchema {
 /// 工具 181 参数表（对照 `000181.c` / `spec/netwox/sntp/181.md`）。
 const tool181_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 123)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -3219,13 +3214,13 @@ pub fn tool181Schema() ArgSchema {
 /// 工具 182 参数表（对照 `000182.c` / `spec/netwox/http/182.md`）。
 const tool182_specs = [_]ArgSpec{
     ArgSpec.requiredString('u', "uri", "url/uri"),
-    ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", null),
-    ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128),
-    ArgSpec.optionalString('l', "proxy-login", "login of proxy", null),
-    ArgSpec.optionalString('L', "proxy-password", "password of proxy", null),
-    ArgSpec.optionalString('U', "user-agent", "user agent", null),
-    ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP"),
-    ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "IP address of proxy", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "port of proxy", 3128)),
+    adv(ArgSpec.optionalString('l', "proxy-login", "login of proxy", null)),
+    adv(ArgSpec.optionalString('L', "proxy-password", "password of proxy", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "user agent", "Mozilla/5.0")),
+    adv(ArgSpec.optionalBool('f', "ftp-passive", "use passive FTP")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in ms", 60000)),
 };
 
 pub fn tool182Schema() ArgSchema {
@@ -3235,15 +3230,15 @@ pub fn tool182Schema() ArgSchema {
 /// 工具 188 参数表（对照 `000188.c` / `spec/netwox/syslog/188.md`）。
 const tool188_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 514)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
     adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", null)),
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
     boolWithDefault('s', "showscreen", "show data to screen", true),
-    ArgSpec.optionalString('l', "logfile", "log file", null),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    ArgSpec.optionalString('l', "logfile", "log file", "dstfile.txt"),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool188Schema() ArgSchema {
@@ -3253,7 +3248,7 @@ pub fn tool188Schema() ArgSchema {
 /// 工具 189 参数表（对照 `000189.c` / `spec/netwox/smtp/189.md`）。
 const tool189_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 25)),
     adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", null)),
@@ -3261,7 +3256,7 @@ const tool189_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('t', "iptype", "IP type when src-ip is unset", "ip4")),
     ArgSpec.requiredString('m', "maildir", "mail directory"),
     adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 180000)),
-    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", null)),
+    adv(ArgSpec.optionalString('c', "allowed-clients", "clients allowed to connect", "all")),
 };
 
 pub fn tool189Schema() ArgSchema {
@@ -3271,8 +3266,8 @@ pub fn tool189Schema() ArgSchema {
 /// 工具 196 参数表（对照 `000196.c` / `spec/netwox/whois/196.md`）。
 const tool196_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -3319,17 +3314,12 @@ pub fn tool190Schema() ArgSchema {
 const tool191_specs = [_]ArgSpec{
     ArgSpec.optionalU32('n', "numpassword", "number of passwords to generate", 1),
     ArgSpec.optionalU32('i', "numimages", "number of images in passwords", 5),
-    ArgSpec.optionalBool('E', "lang-english", "use English words"),
+    boolWithDefault('E', "lang-english", "use English words", true),
     ArgSpec.optionalBool('F', "lang-french", "use French words"),
     ArgSpec.optionalBool('S', "lang-spanish", "use Spanish words"),
     ArgSpec.optionalBool('p', "pronounceable", "generate pronounceable passwords"),
     ArgSpec.optionalU32('m', "maxsyllables", "max syllables in pronounceable passwords", 0),
-    ArgSpec.optionalString(
-        'a',
-        "allowedcharvar",
-        "allowed characters for variations",
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@|!()[]{}/$+&^*",
-    ),
+    ArgSpec.optionalString('a', "allowedcharvar", "allowed characters for variations", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@|!()[]{}/$+&^*"),
 };
 
 pub fn tool191Schema() ArgSchema {
@@ -3349,18 +3339,8 @@ pub fn tool213Schema() ArgSchema {
 /// 工具 214 参数表（对照 `000214.c` / `spec/netwox/diagnose/214.md`）。
 const tool214_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPs (example: all)"),
-    ArgSpec.optionalString(
-        'p',
-        "tcpports",
-        "list of open tcp ports to scan",
-        "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000",
-    ),
-    ArgSpec.optionalString(
-        'P',
-        "udpports",
-        "list of closed udp ports to scan",
-        "1,53,67,68,123,137,138,161,162,177,514",
-    ),
+    ArgSpec.optionalString('p', "tcpports", "list of open tcp ports to scan", "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000"),
+    ArgSpec.optionalString('P', "udpports", "list of closed udp ports to scan", "1,53,67,68,123,137,138,161,162,177,514"),
     boolWithDefault('c', "icmp", "if icmp is also scanned", true),
     adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best")),
     adv(ArgSpec.optionalU32('T', "min-ttl", "min ttl", 1)),
@@ -3377,18 +3357,8 @@ pub fn tool214Schema() ArgSchema {
 /// 工具 215 参数表（对照 `000215.c` / `spec/netwox/diagnose/215.md`）。
 const tool215_specs = [_]ArgSpec{
     ArgSpec.requiredString('i', "ips", "list/range of IPs (example: all)"),
-    ArgSpec.optionalString(
-        'p',
-        "tcpports",
-        "list of open tcp ports to scan",
-        "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000",
-    ),
-    ArgSpec.optionalString(
-        'P',
-        "udpports",
-        "list of closed udp ports to scan",
-        "1,53,67,68,123,137,138,161,162,177,514",
-    ),
+    ArgSpec.optionalString('p', "tcpports", "list of open tcp ports to scan", "21,22,23,25,53,79,80,88,110,113,119,139,143,389,443,445,1080,2401,6000"),
+    ArgSpec.optionalString('P', "udpports", "list of closed udp ports to scan", "1,53,67,68,123,137,138,161,162,177,514"),
     boolWithDefault('c', "icmp", "if icmp is also scanned", true),
     ArgSpec.optionalString('d', "device", "spoof device", null),
     ArgSpec.optionalString('E', "src-eth", "Ethernet src", "0:a:a:a:a:a"),
@@ -3474,8 +3444,8 @@ pub fn tool222Schema() ArgSchema {
 /// 工具 223 参数表（对照 `000223.c` / `spec/netwox/smtp/223.md`）。
 const tool223_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('d', "device", "device name", null)),
-    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", null)),
-    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
     adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
     ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
     adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
@@ -3485,7 +3455,7 @@ const tool223_specs = [_]ArgSpec{
     adv(ArgSpec.optionalString('F', "mail-from", "MAIL FROM address", "me@example.com")),
     adv(ArgSpec.optionalString('R', "rcpt-to", "RCPT TO address", "you@example.fr")),
     ArgSpec.requiredString('f', "from", "From header address"),
-    ArgSpec.optionalString('n', "from-name", "From display name", null),
+    adv(ArgSpec.optionalString('n', "from-name", "From display name", null)),
     ArgSpec.requiredString('r', "to", "To header address"),
     ArgSpec.requiredString('S', "subject", "mail subject"),
     ArgSpec.optionalString('B', "file-body", "file containing email body", "file-body.txt"),
@@ -3495,6 +3465,264 @@ const tool223_specs = [_]ArgSpec{
 
 pub fn tool223Schema() ArgSchema {
     return ArgSchema.tryFromSpecs(&tool223_specs, null) catch unreachable;
+}
+
+const tool73_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to use", null),
+    ArgSpec.requiredString('i', "ips", "simulated IP address(es)"),
+    ArgSpec.requiredString('e', "eths", "simulated Ethernet address(es)"),
+    boolWithDefault('a', "answer-arp", "answer ARP/ND", true),
+    boolWithDefault('p', "answer-ping", "answer ICMP Echo Request", true),
+};
+
+pub fn tool73Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool73_specs, null) catch unreachable;
+}
+
+const tool74_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    ArgSpec.optionalU32('p', "protocol", "protocol (0=random)", 0),
+};
+
+pub fn tool74Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool74_specs, null) catch unreachable;
+}
+
+const tool75_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to use", null),
+};
+
+pub fn tool75Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool75_specs, null) catch unreachable;
+}
+
+const tool76_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    ArgSpec.requiredU32('p', "dst-port", "destination port"),
+    ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw"),
+};
+
+pub fn tool76Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool76_specs, null) catch unreachable;
+}
+
+const tool77_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    ArgSpec.requiredU32('p', "dst-port", "destination port"),
+    ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw"),
+    ArgSpec.optionalU32('w', "max-wait", "maximum wait in milliseconds", 1000),
+};
+
+pub fn tool77Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool77_specs, null) catch unreachable;
+}
+
+const tool78_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw"),
+    adv(ArgSpec.optionalString('i', "ips", "IP addresses to reset", "all")),
+};
+
+pub fn tool78Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool78_specs, null) catch unreachable;
+}
+
+const tool79_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "ips", "IP addresses to answer"),
+    ArgSpec.requiredString('p', "ports", "ports to answer"),
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw"),
+};
+
+pub fn tool79Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool79_specs, null) catch unreachable;
+}
+
+const tool80_specs = [_]ArgSpec{
+    ArgSpec.requiredString('e', "eth", "source Ethernet address"),
+    ArgSpec.requiredString('i', "ip", "source IPv4 address"),
+    ArgSpec.optionalString('d', "device", "device to use", null),
+    ArgSpec.optionalString('E', "eth-dst", "destination Ethernet address", "0:8:9:a:b:c"),
+    ArgSpec.optionalString('I', "ip-dst", "destination IPv4 address", "5.6.7.8"),
+    ArgSpec.optionalU32('s', "sleep", "sleep delay in milliseconds", 1000),
+};
+
+pub fn tool80Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool80_specs, null) catch unreachable;
+}
+
+const tool81_specs = [_]ArgSpec{
+    ArgSpec.requiredString('i', "dst-ip", "destination IPv4 address"),
+    ArgSpec.optionalString('s', "spoofip", "IP spoof type", "best"),
+};
+
+pub fn tool81Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool81_specs, null) catch unreachable;
+}
+
+const tool82_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw")),
+    ArgSpec.optionalU32('c', "code", "ICMP code", 0),
+    ArgSpec.optionalString('i', "src-ip", "source IP address", null),
+};
+
+pub fn tool82Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool82_specs, null) catch unreachable;
+}
+
+const tool83_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw")),
+    ArgSpec.optionalU32('c', "code", "ICMP code", 0),
+    ArgSpec.optionalString('i', "src-ip", "source IP address", null),
+};
+
+pub fn tool83Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool83_specs, null) catch unreachable;
+}
+
+const tool84_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw")),
+    ArgSpec.optionalU32('c', "code", "ICMP code", 0),
+    ArgSpec.optionalU32('p', "pointer", "ICMP pointer", 0),
+    ArgSpec.optionalString('i', "src-ip", "source IP address", null),
+};
+
+pub fn tool84Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool84_specs, null) catch unreachable;
+}
+
+const tool85_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw")),
+    ArgSpec.optionalString('i', "src-ip", "source IP address", null),
+};
+
+pub fn tool85Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool85_specs, null) catch unreachable;
+}
+
+const tool86_specs = [_]ArgSpec{
+    ArgSpec.optionalString('d', "device", "device to sniff", null),
+    ArgSpec.optionalString('f', "filter", "pcap filter", ""),
+    adv(ArgSpec.optionalString('s', "spoofip", "IP spoof type", "linkbraw")),
+    adv(ArgSpec.optionalU32('c', "code", "ICMP code", 0)),
+    adv(ArgSpec.optionalString('i', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('g', "gw", "new gateway"),
+};
+
+pub fn tool86Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool86_specs, null) catch unreachable;
+}
+
+const tool98_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 514)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", "")),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", "")),
+    ArgSpec.optionalU32('y', "priority", "message priority", 0),
+    ArgSpec.optionalString('m', "message", "message root part", "hello"),
+};
+
+pub fn tool98Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool98_specs, null) catch unreachable;
+}
+
+const tool101_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 23)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", "")),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", "")),
+    ArgSpec.optionalString('L', "login", "single login", null),
+    adv(ArgSpec.optionalString('l', "login-file", "login file", "loginfile.txt")),
+    ArgSpec.requiredString('w', "password-file", "password file"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalBool('s', "stopatfirst", "stop at first valid login found")),
+    adv(ArgSpec.optionalU32('n', "numthread", "number of threads to launch", 5)),
+    adv(boolWithDefault('v', "verbose", "be verbose", true)),
+};
+
+pub fn tool101Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool101_specs, null) catch unreachable;
+}
+
+const tool130_specs = [_]ArgSpec{
+    adv(ArgSpec.optionalString('d', "device", "device name", null)),
+    adv(ArgSpec.optionalString('E', "src-eth", "source Ethernet address", "0:2:3:4:5:6")),
+    adv(ArgSpec.optionalString('e', "dst-eth", "destination Ethernet address", "0:8:9:a:b:c")),
+    adv(ArgSpec.optionalString('I', "src-ip", "source IP address", null)),
+    ArgSpec.requiredString('i', "dst-ip", "destination IP address"),
+    adv(ArgSpec.optionalU32('P', "src-port", "source port number", 0)),
+    adv(ArgSpec.optionalU32('p', "dst-port", "destination port number", 21)),
+    adv(ArgSpec.optionalString('o', "ip4opts", "IPv4 options (mixed)", "")),
+    adv(ArgSpec.optionalString('O', "ip6exts", "IPv6 extensions (mixed)", "")),
+    ArgSpec.optionalString('L', "login", "single login", null),
+    adv(ArgSpec.optionalString('l', "login-file", "login file", "loginfile.txt")),
+    ArgSpec.requiredString('w', "password-file", "password file"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalBool('s', "stopatfirst", "stop at first valid login found")),
+    adv(ArgSpec.optionalU32('n', "numthread", "number of threads to launch", 5)),
+    adv(boolWithDefault('v', "verbose", "be verbose", true)),
+};
+
+pub fn tool130Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool130_specs, null) catch unreachable;
+}
+
+const tool131_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "URL/URI to download"),
+    adv(ArgSpec.optionalString('p', "proxy-ip", "proxy IP address", "5.6.7.8")),
+    adv(ArgSpec.optionalU32('P', "proxy-port", "proxy port", 3128)),
+    adv(ArgSpec.optionalString('g', "proxy-login", "proxy login", null)),
+    adv(ArgSpec.optionalString('o', "proxy-password", "proxy password", null)),
+    adv(ArgSpec.optionalString('U', "user-agent", "User-Agent", "Mozilla/5.0")),
+    ArgSpec.optionalString('L', "login", "single login", null),
+    adv(ArgSpec.optionalString('l', "login-file", "login file", "loginfile.txt")),
+    ArgSpec.requiredString('w', "password-file", "password file"),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalBool('s', "stopatfirst", "stop at first valid login found")),
+    adv(ArgSpec.optionalU32('n', "numthread", "number of threads to launch", 5)),
+    adv(boolWithDefault('v', "verbose", "be verbose", true)),
+};
+
+pub fn tool131Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool131_specs, null) catch unreachable;
+}
+
+const tool132_specs = [_]ArgSpec{
+    ArgSpec.requiredString('u', "uri", "URL/URI to download"),
+    ArgSpec.requiredString('p', "proxy-ip", "proxy IP address"),
+    ArgSpec.optionalU32('P', "proxy-port", "proxy port", 3128),
+    ArgSpec.optionalString('L', "login", "single login", null),
+    adv(ArgSpec.optionalString('l', "login-file", "login file", "loginfile.txt")),
+    ArgSpec.requiredString('w', "password-file", "password file"),
+    adv(ArgSpec.optionalString('U', "user-agent", "User-Agent", "Mozilla/5.0")),
+    adv(ArgSpec.optionalU32('T', "timeout", "timeout in milliseconds", 60000)),
+    adv(ArgSpec.optionalBool('s', "stopatfirst", "stop at first valid login found")),
+    adv(ArgSpec.optionalU32('n', "numthread", "number of threads to launch", 5)),
+    adv(boolWithDefault('v', "verbose", "be verbose", true)),
+};
+
+pub fn tool132Schema() ArgSchema {
+    return ArgSchema.tryFromSpecs(&tool132_specs, null) catch unreachable;
 }
 
 pub fn tool4Schema() ArgSchema {
@@ -3585,6 +3813,20 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         70 => tool70Schema(),
         71 => tool71Schema(),
         72 => tool72Schema(),
+        73 => tool73Schema(),
+        74 => tool74Schema(),
+        75 => tool75Schema(),
+        76 => tool76Schema(),
+        77 => tool77Schema(),
+        78 => tool78Schema(),
+        79 => tool79Schema(),
+        80 => tool80Schema(),
+        81 => tool81Schema(),
+        82 => tool82Schema(),
+        83 => tool83Schema(),
+        84 => tool84Schema(),
+        85 => tool85Schema(),
+        86 => tool86Schema(),
         87 => tool87Schema(),
         88 => tool88Schema(),
         89 => tool89Schema(),
@@ -3596,8 +3838,10 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         95 => tool95Schema(),
         96 => tool96Schema(),
         97 => tool97Schema(),
+        98 => tool98Schema(),
         99 => tool99Schema(),
         100 => tool100Schema(),
+        101 => tool101Schema(),
         170 => tool170Schema(),
         110 => tool110Schema(),
         111 => tool111Schema(),
@@ -3657,6 +3901,9 @@ pub fn schemaForTool(tool_id: u32) ?ArgSchema {
         127 => tool127Schema(),
         128 => tool128Schema(),
         129 => tool129Schema(),
+        130 => tool130Schema(),
+        131 => tool131Schema(),
+        132 => tool132Schema(),
         133 => tool133Schema(),
         134 => tool134Schema(),
         135 => tool135Schema(),
@@ -4742,6 +4989,101 @@ pub fn textMetaForTool(tool_id: u32) ?ToolTextMeta {
             .help = "Display a list of IP addresses.",
             .example = "nz 213 -i 1.2.3.4-1.2.3.5",
             .usage = "nz 213|-|ip-list -i ips [-s data]",
+        },
+        73 => .{
+            .help = "Simulate authorized lab hosts by answering ARP/ND and ICMP Echo requests.",
+            .example = "nz 73 --ips 192.0.2.10 --eths 02:00:00:00:00:10",
+            .usage = "nz 73|-|simulate-presence [-d device] -i ips -e eths [-a|+a] [-p|+p]",
+        },
+        74 => .{
+            .help = "Flood an authorized lab target with random IPv4/IPv6 fragments.",
+            .example = "nz 74 --dst-ip 192.0.2.10 --protocol 17",
+            .usage = "nz 74|-|flood-ipfrag -i ip [-p uint32]",
+        },
+        75 => .{
+            .help = "Flood a lab switch with synthetic Ethernet frames.",
+            .example = "nz 75 --device eth0",
+            .usage = "nz 75|-|flood-eth [-d device]",
+        },
+        76 => .{
+            .help = "Flood an authorized lab target with spoofed TCP SYN packets.",
+            .example = "nz 76 --dst-ip 192.0.2.10 --dst-port 80",
+            .usage = "nz 76|-|synflood -i ip -p port [-s spoofip]",
+        },
+        77 => .{
+            .help = "Probe TCP SYN-ACK sequence numbers for predictability.",
+            .example = "nz 77 --dst-ip 192.0.2.10 --dst-port 80",
+            .usage = "nz 77|-|seqnum-check -i ip -p port [-s spoofip] [-w uint32]",
+        },
+        78 => .{
+            .help = "Sniff lab TCP packets and send RST+ACK responses.",
+            .example = "nz 78 --device eth0 --ips 192.0.2.10",
+            .usage = "nz 78|-|tcp-reset [-d device] [-f filter] [-s spoofip] [advanced]",
+        },
+        79 => .{
+            .help = "Answer matching TCP SYN packets with SYN+ACK on an authorized lab segment.",
+            .example = "nz 79 --ips 192.0.2.10 --ports 1-79,81-65535",
+            .usage = "nz 79|-|tcp-ack-syn -i ips -p ports [-d device] [-f filter] [-s spoofip]",
+        },
+        80 => .{
+            .help = "Periodically send ARP replies on an authorized lab segment.",
+            .example = "nz 80 --eth 02:00:00:00:00:10 --ip 192.0.2.10",
+            .usage = "nz 80|-|arp-reply-loop -e eth -i ip [-d device] [-E eth-dst] [-I ip-dst] [-s uint32]",
+        },
+        81 => .{
+            .help = "Send an ICMPv4 timestamp request and display the reply timestamps.",
+            .example = "nz 81 --dst-ip 192.0.2.10",
+            .usage = "nz 81|-|icmp4-timestamp -i ip [-s spoofip]",
+        },
+        82 => .{
+            .help = "Sniff IP packets and send ICMPv4/v6 destination-unreachable errors.",
+            .example = "nz 82 --device eth0 --src-ip 192.0.2.1",
+            .usage = "nz 82|-|icmp4-dst-unreach [-d device] [-f filter] [advanced] [-c uint32] [-i ip]",
+        },
+        83 => .{
+            .help = "Sniff IP packets and send ICMPv4/v6 time-exceeded errors.",
+            .example = "nz 83 --device eth0 --src-ip 192.0.2.1",
+            .usage = "nz 83|-|icmp4-time-exceed [-d device] [-f filter] [advanced] [-c uint32] [-i ip]",
+        },
+        84 => .{
+            .help = "Sniff IP packets and send ICMPv4/v6 parameter-problem errors.",
+            .example = "nz 84 --device eth0 --src-ip 192.0.2.1 --pointer 20",
+            .usage = "nz 84|-|icmp4-param-prob [-d device] [-f filter] [advanced] [-c uint32] [-p uint32] [-i ip]",
+        },
+        85 => .{
+            .help = "Sniff IPv4 packets and send ICMPv4 source-quench errors.",
+            .example = "nz 85 --device eth0 --src-ip 192.0.2.1",
+            .usage = "nz 85|-|icmp4-src-quench [-d device] [-f filter] [advanced] [-i ip]",
+        },
+        86 => .{
+            .help = "Sniff IP packets and send ICMPv4/v6 redirect errors.",
+            .example = "nz 86 --device eth0 --src-ip 192.0.2.1 --gw 192.0.2.254",
+            .usage = "nz 86|-|icmp4-redirect [-d device] [-f filter] [advanced] -g ip",
+        },
+        98 => .{
+            .help = "Flood an authorized lab syslog server with random UDP messages.",
+            .example = "nz 98 --dst-ip 192.0.2.10 --message lab",
+            .usage = "nz 98|-|syslog-flood -i ip [-p 514] [-y uint32] [-m message] [advanced]",
+        },
+        101 => .{
+            .help = "Try login/password pairs against an authorized lab TELNET service.",
+            .example = "nz 101 --dst-ip 192.0.2.10 --login root --password-file words.txt",
+            .usage = "nz 101|-|telnet-brute -i ip -w password-file [-L login | -l login-file] [advanced]",
+        },
+        130 => .{
+            .help = "Try login/password pairs against an authorized lab FTP service.",
+            .example = "nz 130 --dst-ip 192.0.2.10 --login anonymous --password-file words.txt",
+            .usage = "nz 130|-|ftp-brute -i ip -w password-file [-L login | -l login-file] [advanced]",
+        },
+        131 => .{
+            .help = "Try Basic-auth login/password pairs against an authorized lab HTTP site.",
+            .example = "nz 131 --uri http://192.0.2.10/private/ --login admin --password-file words.txt",
+            .usage = "nz 131|-|http-brute -u uri -w password-file [-L login | -l login-file] [advanced]",
+        },
+        132 => .{
+            .help = "Try Basic-auth login/password pairs against an authorized lab HTTP proxy.",
+            .example = "nz 132 --uri http://192.0.2.20/ --proxy-ip 192.0.2.10 --login admin --password-file words.txt",
+            .usage = "nz 132|-|http-proxy-brute -u uri -p ip -w password-file [-L login | -l login-file] [advanced]",
         },
         else => null,
     };

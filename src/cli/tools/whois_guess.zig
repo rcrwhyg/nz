@@ -52,8 +52,8 @@ const RealChannel = struct {
         ) catch |open_error| switch (open_error) {
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
-                setNotImplemented(failure, "TCP client");
-                return WhoisGuessError.NotImplemented;
+                setUnsupported(failure, "TCP client");
+                return WhoisGuessError.Unsupported;
             },
             else => {
                 setOpenFailure(failure, "TCP client socket", null);
@@ -116,8 +116,8 @@ pub fn runWhoisGuessWith(
                     return WhoisGuessError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "hostname lookup");
-                    return WhoisGuessError.NotImplemented;
+                    setUnsupported(failure, "hostname lookup");
+                    return WhoisGuessError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "WHOIS server lookup");
@@ -231,8 +231,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(

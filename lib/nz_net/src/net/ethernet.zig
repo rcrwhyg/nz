@@ -148,6 +148,41 @@ pub const EthernetAddressSet = struct {
         return false;
     }
 
+    /// 按输入顺序展开有限集合（保留重复；`all` 返回参数错误）。
+    pub fn expandPreservingOrder(
+        self: *const EthernetAddressSet,
+        allocator: std.mem.Allocator,
+    ) err.Error![]EthernetAddress {
+        var list: std.ArrayList(EthernetAddress) = .empty;
+        errdefer list.deinit(allocator);
+        for (self.includes.items) |include| {
+            switch (include) {
+                .all => return err.Error.InvalidParameter,
+                .single => |address| list.append(allocator, address) catch
+                    return err.Error.OutOfMemory,
+                .range => |range| {
+                    var value = range.start;
+                    while (true) {
+                        list.append(
+                            allocator,
+                            EthernetAddress.fromU64(value),
+                        ) catch return err.Error.OutOfMemory;
+                        if (value == range.end) break;
+                        value += 1;
+                    }
+                },
+            }
+        }
+        var write: usize = 0;
+        for (list.items) |address| {
+            if (!self.contains(address)) continue;
+            list.items[write] = address;
+            write += 1;
+        }
+        list.shrinkRetainingCapacity(write);
+        return list.toOwnedSlice(allocator) catch err.Error.OutOfMemory;
+    }
+
     /// 加入条目；已存在则忽略。
     ///
     /// 解析失败时返回 `err.Error.InvalidParameter`。
@@ -362,4 +397,27 @@ test "eth_empty_octet_and_u64_roundtrip" {
     try std.testing.expectError(err.Error.InvalidParameter, parseEthernetAddress("aa:bb:cc:dd:ee:"));
     const address = try parseEthernetAddress("aa:bb:cc:dd:ee:ff");
     try std.testing.expect(address.eql(EthernetAddress.fromU64(address.toU64())));
+}
+
+test "eth_expand_preserving_order_keeps_duplicates_and_exclusions" {
+    const allocator = std.testing.allocator;
+    var set = try EthernetAddressSet.parse(
+        allocator,
+        "aa:bb:cc:dd:ee:02,aa:bb:cc:dd:ee:00-aa:bb:cc:dd:ee:01," ++
+            "aa:bb:cc:dd:ee:00,!aa:bb:cc:dd:ee:01",
+    );
+    defer set.deinit(allocator);
+    const values = try set.expandPreservingOrder(allocator);
+    defer allocator.free(values);
+    try std.testing.expectEqual(@as(usize, 3), values.len);
+    try std.testing.expectEqual(@as(u8, 0x02), values[0].octets[5]);
+    try std.testing.expectEqual(@as(u8, 0x00), values[1].octets[5]);
+    try std.testing.expectEqual(@as(u8, 0x00), values[2].octets[5]);
+
+    var all = try EthernetAddressSet.parse(allocator, "all");
+    defer all.deinit(allocator);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        all.expandPreservingOrder(allocator),
+    );
 }

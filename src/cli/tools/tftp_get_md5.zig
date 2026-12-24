@@ -30,8 +30,8 @@ const default_mode = tftp.Mode.octet.name;
 pub const TftpGetMd5Error = tftp.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟 UDP 客户端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// MD5 与期望值不一致。
     BadValue,
     /// 跟踪输出失败。
@@ -72,7 +72,6 @@ pub fn runTftpGetMd5(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var transport = client_socket.openUdpClient(
                 ctx.io,
@@ -84,8 +83,8 @@ pub fn runTftpGetMd5(
                     return TftpGetMd5Error.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP client");
-                    return TftpGetMd5Error.NotImplemented;
+                    setUnsupported(failure, "UDP client");
+                    return TftpGetMd5Error.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "UDP socket", null);
@@ -112,26 +111,9 @@ pub fn runTftpGetMd5With(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try execute(ctx, options, transport, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TftpGetMd5Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual UDP client");
-        return TftpGetMd5Error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return TftpGetMd5Error.NotImplemented;
     }
 }
 
@@ -374,8 +356,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(

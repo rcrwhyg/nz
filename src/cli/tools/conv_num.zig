@@ -31,33 +31,36 @@ pub fn runConvNum(
         .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
         .parsed => |*values| {
             const number_text = values.getString('n').?;
-            var input_base: InputBase = .decimal;
+            const input_options = [_]struct { key: u8, base: InputBase }{
+                .{ .key = 'd', .base = .decimal },
+                .{ .key = 'b', .base = .binary },
+                .{ .key = 'o', .base = .octal },
+                .{ .key = 'x', .base = .hexadecimal },
+                .{ .key = 'c', .base = .char },
+            };
+            var input_base: ?InputBase = null;
             var selected: u8 = 0;
-            if (values.getBool('d') orelse false) {
-                input_base = .decimal;
-                selected += 1;
-            }
-            if (values.getBool('b') orelse false) {
-                input_base = .binary;
-                selected += 1;
-            }
-            if (values.getBool('o') orelse false) {
-                input_base = .octal;
-                selected += 1;
-            }
-            if (values.getBool('x') orelse false) {
-                input_base = .hexadecimal;
-                selected += 1;
-            }
-            if (values.getBool('c') orelse false) {
-                input_base = .char;
+            for (input_options) |option| {
+                if (!values.isset(option.key)) continue;
+                if (!(values.getBool(option.key) orelse false)) continue;
+                input_base = option.base;
                 selected += 1;
             }
             if (selected > 1) {
                 if (failure) |f| f.* = .{ .conflict = "input base options" };
                 return ConvNumError.Parse;
             }
-            const value = parseNumber(number_text, input_base) orelse {
+            if (selected == 0) {
+                if (!values.isset('d') and (values.getBool('d') orelse false)) {
+                    input_base = .decimal;
+                } else {
+                    if (failure) |f| {
+                        f.* = .{ .invalid_argument = "one input base" };
+                    }
+                    return ConvNumError.Parse;
+                }
+            }
+            const value = parseNumber(number_text, input_base.?) orelse {
                 if (failure) |f| {
                     f.* = .{
                         .invalid_value = .{

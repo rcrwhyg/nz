@@ -32,8 +32,8 @@ pub const default_timeout_ms: u32 = 180_000;
 pub const TelnetServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或会话通道失败。
     Channel,
 } || error{OutOfMemory};
@@ -318,7 +318,6 @@ pub fn runTelnetServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var listener = client_socket.openTcpServer(
                 ctx.io,
@@ -349,7 +348,6 @@ pub fn runTelnetServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, listener, runner, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -368,8 +366,8 @@ fn serve(
             error.DataEnded => break,
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
-                setNotImplemented(failure, "TCP server accept");
-                return error.NotImplemented;
+                setUnsupported(failure, "TCP server accept");
+                return error.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "TCP accept");
@@ -470,20 +468,6 @@ fn serveClient(
         };
         defer ctx.allocator.free(output);
         try session.sendText(output, failure);
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TelnetServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
     }
 }
 
@@ -623,8 +607,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP TELNET server");
@@ -639,8 +623,8 @@ fn mapWriteError(
 ) TelnetServerError {
     if (write_error == error.OutOfMemory) return error.OutOfMemory;
     if (write_error == error.NotImplemented) {
-        setNotImplemented(failure, "TCP send");
-        return error.NotImplemented;
+        setUnsupported(failure, "TCP send");
+        return error.Unsupported;
     }
     setOperationFailure(failure, "TCP send");
     return error.Channel;
@@ -652,8 +636,8 @@ fn mapReadError(
 ) TelnetServerError {
     if (read_error == error.OutOfMemory) return error.OutOfMemory;
     if (read_error == error.NotImplemented) {
-        setNotImplemented(failure, "TCP receive");
-        return error.NotImplemented;
+        setUnsupported(failure, "TCP receive");
+        return error.Unsupported;
     }
     setOperationFailure(failure, "TCP receive");
     return error.Channel;
@@ -728,8 +712,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

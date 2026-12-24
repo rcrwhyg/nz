@@ -22,7 +22,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 2. 写 `.cursor/skills/` 正文
 3. 按模板写 spec（先库，再工具族）
 4. 包 + CLI 注册表 + 工具 0 — **已完成**（Rust 期实现；2026-12 迁移 Zig 时按既有 spec 移植回 Zig）
-5. 按族实现工具 — **当前**（一次一工具；已接 CLI 入口：工具 0–72、87–96、97、99–100、102–109、110–129、133–147、148–149、150–158、159–164、165–170、171–173、174–185、186–223；其中 218 是只输出验证说明与映射的信息型入口。入口覆盖不等于功能对齐；闸 5 完成度以 `doc/alignment-matrix.md` 的 `verified` 工具数为准，人工行为审计记录在 `doc/alignment-verified.json`）
+5. 按族实现工具 — **当前**（224 项 CLI 入口全部接通；19 个后置审计/爆破工具由 `-Denable-deferred-tools=true` 控制，默认隐藏；工具 218 是只输出验证说明与映射的信息型入口。入口覆盖不等于功能对齐；闸 5 完成度以 `doc/alignment-matrix.md` 的 `verified` 工具数为准，人工行为审计记录在 `doc/alignment-verified.json`，当前 224 项均已核验，待用户 review、提交/推送与 CI 后收口）
 6. native GUI（在现代化 M0-M5 完成后进入；对应 M6）
 
 闸 5 完整收口后打第一阶段 tag 永久保留，随后先执行 `doc/modernization.md` 的

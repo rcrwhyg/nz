@@ -43,10 +43,13 @@ Ethernet 集合另支持 `/prefix` 与 `%prefix`（`%` 去掉两端广播地址�
 - [x] `ip_v4_dotted_mask_parse`：`1.2.3.0/255.255.255.0` 等价 `/24`，拒绝非连续掩码
 - [x] `ip_canonical_ranges_merge_and_exclude`：重叠/相邻项合并，排除地址拆分区间
 - [x] `ip_canonical_ranges_ipv6_and_all`：IPv6 CIDR 与 `all,!` 规范化不展开
+- [x] `ip_iterator_expands_v6_range_and_cidr`：IPv6 范围与 CIDR 按序展开
+- [x] `ip_iterator_terminates_at_max_address`：范围端点含全 1 时正常终止
 
 ## 覆盖率
 
-库代码目标 ≥ 95%。CI `-p nz-net --fail-under-lines 95` 强制。IPv6 范围与 hostname `=` 范围在工具侧验收时再对齐；本模块覆盖 v6 CIDR/`%` 与 v4 同等语法，并避免对大范围做逐地址展开。
+库代码目标 ≥ 95%。CI `-p nz-net --fail-under-lines 95` 强制。v4/v6 范围与
+v6 CIDR/`%` 均已覆盖；hostname `=` 范围仍留待工具侧对齐。
 
 ## 依赖
 

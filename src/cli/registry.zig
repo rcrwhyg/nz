@@ -3,12 +3,41 @@
 //! 对照 `spec/netwox/registry.md`：静态表 + 数字/建议名等价；不含工具体实现。
 
 const std = @import("std");
+const build_options = @import("build_options");
 const registry_entries = @import("registry_entries.zig");
 const tooltree_data = @import("tooltree_data.zig");
 const cli_mod = @import("../cli.zig");
 
 pub const TOOL_ENTRIES = registry_entries.TOOL_ENTRIES;
 pub const DEFERRED_TOOL_IDS = registry_entries.DEFERRED_TOOL_IDS;
+const deferred_entries = registry_entries.DEFERRED_TOOL_ENTRIES;
+
+const all_tool_entries = blk: {
+    var entries: [TOOL_ENTRIES.len + deferred_entries.len]ToolEntry = undefined;
+    var release_index: usize = 0;
+    var deferred_index: usize = 0;
+    var output_index: usize = 0;
+    while (release_index < TOOL_ENTRIES.len or deferred_index < deferred_entries.len) {
+        const take_release = if (deferred_index >= deferred_entries.len)
+            true
+        else if (release_index >= TOOL_ENTRIES.len)
+            false
+        else
+            TOOL_ENTRIES[release_index].id <= deferred_entries[deferred_index].id;
+        if (take_release) {
+            entries[output_index] = TOOL_ENTRIES[release_index];
+            release_index += 1;
+        } else {
+            entries[output_index] = deferred_entries[deferred_index];
+            deferred_index += 1;
+        }
+        output_index += 1;
+    }
+    break :blk entries;
+};
+
+/// 发布条目与 deferred 条目的按号合并视图。
+pub const ALL_TOOL_ENTRIES: []const ToolEntry = &all_tool_entries;
 const TREE_CATEGORIES = tooltree_data.TREE_CATEGORIES;
 const TOOL_TREE_PLACEMENTS = tooltree_data.TOOL_TREE_PLACEMENTS;
 
@@ -54,18 +83,29 @@ pub const DispatchRequest = union(enum) {
     },
 };
 
-/// 按工具号查找（含 hidden；不含 deferred）。
+fn visibleInCurrentBuild(entry: ToolEntry) bool {
+    return entry.publish != .deferred or build_options.enable_deferred_tools;
+}
+
+fn listedInCurrentBuild(entry: ToolEntry) bool {
+    return entry.publish == .release or
+        (entry.publish == .deferred and build_options.enable_deferred_tools);
+}
+
+/// 按工具号查找（含 hidden；deferred 仅在显式开启构建选项时可见）。
 pub fn lookupById(id: u32) ?ToolEntry {
-    for (TOOL_ENTRIES) |entry| {
-        if (entry.id == id) return entry;
+    for (ALL_TOOL_ENTRIES) |entry| {
+        if (entry.id == id) return if (visibleInCurrentBuild(entry)) entry else null;
     }
     return null;
 }
 
-/// 按建议名查找（大小写敏感，与表一致）。
+/// 按建议名查找（大小写敏感，与表一致；deferred 受构建选项控制）。
 pub fn lookupByName(name: []const u8) ?ToolEntry {
-    for (TOOL_ENTRIES) |entry| {
-        if (std.mem.eql(u8, entry.suggested_name, name)) return entry;
+    for (ALL_TOOL_ENTRIES) |entry| {
+        if (std.mem.eql(u8, entry.suggested_name, name)) {
+            return if (visibleInCurrentBuild(entry)) entry else null;
+        }
     }
     return null;
 }
@@ -74,7 +114,8 @@ pub fn lookupByName(name: []const u8) ?ToolEntry {
 pub fn stdinToolIds() []const u32 {
     return comptime blk: {
         var ids: []const u32 = &.{};
-        for (TOOL_ENTRIES) |entry| {
+        for (ALL_TOOL_ENTRIES) |entry| {
+            if (!visibleInCurrentBuild(entry)) continue;
             if (entry.needs_stdin) ids = ids ++ &[_]u32{entry.id};
         }
         break :blk ids;
@@ -85,7 +126,8 @@ pub fn stdinToolIds() []const u32 {
 pub fn backspaceToolIds() []const u32 {
     return comptime blk: {
         var ids: []const u32 = &.{};
-        for (TOOL_ENTRIES) |entry| {
+        for (ALL_TOOL_ENTRIES) |entry| {
+            if (!visibleInCurrentBuild(entry)) continue;
             if (entry.needs_backspace) ids = ids ++ &[_]u32{entry.id};
         }
         break :blk ids;
@@ -135,8 +177,8 @@ fn subtreeRelevant(
 /// 树节点持有其内部切片。
 pub fn buildSearchTree(allocator: std.mem.Allocator) error{OutOfMemory}![]SearchTreeNode {
     var release_ids: std.AutoHashMapUnmanaged(u32, void) = .empty;
-    for (TOOL_ENTRIES) |entry| {
-        if (entry.publish == .release) {
+    for (ALL_TOOL_ENTRIES) |entry| {
+        if (listedInCurrentBuild(entry)) {
             try release_ids.put(allocator, entry.id, {});
         }
     }
@@ -237,8 +279,8 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
     var buf = memfmt.Buf.init(allocator);
     defer buf.deinit();
     try buf.writeAll("nz tools:");
-    for (TOOL_ENTRIES) |entry| {
-        if (entry.publish != .release) continue;
+    for (ALL_TOOL_ENTRIES) |entry| {
+        if (!listedInCurrentBuild(entry)) continue;
         try buf.print("\n  {d:>3}  {s}  ({s})", .{ entry.id, entry.title, entry.suggested_name });
     }
     return buf.toOwned();
@@ -247,7 +289,7 @@ pub fn formatCatalog(allocator: std.mem.Allocator) ![]u8 {
 /// 已实现工具编号（与 `invokeTool` 的 dispatch 分支一一对应）。
 /// 能力对账（`scripts/gen_capability_ledger.py`）以此与
 /// `registry_entries.zig` 求差，得出已实现/已登记未实现/deferred 三态。
-pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 };
+pub const IMPLEMENTED_TOOL_IDS: []const u32 = &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 };
 
 /// 工具入口：已实现工具走业务；其余打印未实现。
 pub fn invokeTool(
@@ -258,7 +300,7 @@ pub fn invokeTool(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     switch (entry.id) {
         0 => return @import("tool0.zig").invokeTool0(ctx, tool_arguments, failure),
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 => {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223 => {
             var tool_failure: cli_mod.Fail = .none;
             const result = switch (entry.id) {
                 1 => @import("tools/tools.zig").runNetConf(ctx, tool_arguments, &tool_failure),
@@ -333,6 +375,20 @@ pub fn invokeTool(
                 70 => @import("tools/tools.zig").runScanUdpEth(ctx, tool_arguments, &tool_failure),
                 71 => @import("tools/tools.zig").runScanArp(ctx, tool_arguments, &tool_failure),
                 72 => @import("tools/tools.zig").runScanArpEth(ctx, tool_arguments, &tool_failure),
+                73 => @import("tools/tools.zig").runSimulatePresence(ctx, tool_arguments, &tool_failure),
+                74 => @import("tools/tools.zig").runFloodIpFrag(ctx, tool_arguments, &tool_failure),
+                75 => @import("tools/tools.zig").runFloodEth(ctx, tool_arguments, &tool_failure),
+                76 => @import("tools/tools.zig").runSynFlood(ctx, tool_arguments, &tool_failure),
+                77 => @import("tools/tools.zig").runSeqnumCheck(ctx, tool_arguments, &tool_failure),
+                78 => @import("tools/tools.zig").runTcpReset(ctx, tool_arguments, &tool_failure),
+                79 => @import("tools/tools.zig").runTcpAckSyn(ctx, tool_arguments, &tool_failure),
+                80 => @import("tools/tools.zig").runArpReplyLoop(ctx, tool_arguments, &tool_failure),
+                81 => @import("tools/tools.zig").runIcmp4Timestamp(ctx, tool_arguments, &tool_failure),
+                82 => @import("tools/tools.zig").runIcmp4DstUnreach(ctx, tool_arguments, &tool_failure),
+                83 => @import("tools/tools.zig").runIcmp4TimeExceeded(ctx, tool_arguments, &tool_failure),
+                84 => @import("tools/tools.zig").runIcmp4ParamProblem(ctx, tool_arguments, &tool_failure),
+                85 => @import("tools/tools.zig").runIcmp4SourceQuench(ctx, tool_arguments, &tool_failure),
+                86 => @import("tools/tools.zig").runIcmp4Redirect(ctx, tool_arguments, &tool_failure),
                 87 => @import("tools/tools.zig").runTcpClient(ctx, tool_arguments, &tool_failure),
                 88 => @import("tools/tools.zig").runUdpClient(ctx, tool_arguments, &tool_failure),
                 89 => @import("tools/tools.zig").runTcpServer(ctx, tool_arguments, &tool_failure),
@@ -344,8 +400,10 @@ pub fn invokeTool(
                 95 => @import("tools/tools.zig").runRemadmGet(ctx, tool_arguments, &tool_failure),
                 96 => @import("tools/tools.zig").runRemadmPut(ctx, tool_arguments, &tool_failure),
                 97 => @import("tools/tools.zig").runSyslogClient(ctx, tool_arguments, &tool_failure),
+                98 => @import("tools/tools.zig").runSyslogFlood(ctx, tool_arguments, &tool_failure),
                 99 => @import("tools/tools.zig").runTelnetClient(ctx, tool_arguments, &tool_failure),
                 100 => @import("tools/tools.zig").runTelnetExec(ctx, tool_arguments, &tool_failure),
+                101 => @import("tools/tools.zig").runTelnetBrute(ctx, tool_arguments, &tool_failure),
                 102 => @import("tools/tools.zig").runDnsQuery(ctx, tool_arguments, &tool_failure),
                 103 => @import("tools/tools.zig").runDnsBindVersion(ctx, tool_arguments, &tool_failure),
                 104 => @import("tools/tools.zig").runDnsFixed(ctx, tool_arguments, &tool_failure),
@@ -403,6 +461,9 @@ pub fn invokeTool(
                 127 => @import("tools/tools.zig").runFileXor(ctx, tool_arguments, &tool_failure),
                 128 => @import("tools/tools.zig").runFileSplit(ctx, tool_arguments, &tool_failure),
                 129 => @import("tools/tools.zig").runFileJoin(ctx, tool_arguments, &tool_failure),
+                130 => @import("tools/tools.zig").runFtpBrute(ctx, tool_arguments, &tool_failure),
+                131 => @import("tools/tools.zig").runHttpBrute(ctx, tool_arguments, &tool_failure),
+                132 => @import("tools/tools.zig").runHttpProxyBrute(ctx, tool_arguments, &tool_failure),
                 133 => @import("tools/tools.zig").runUrlConvert(ctx, tool_arguments, &tool_failure),
                 134 => @import("tools/tools.zig").runHtmlUrls(ctx, tool_arguments, &tool_failure),
                 135 => @import("tools/tools.zig").runHtmlAbs(ctx, tool_arguments, &tool_failure),
@@ -636,9 +697,19 @@ test "registry_search_tree_has_categories" {
                 if (std.mem.eql(u8, child, "info")) main_info_hit = true;
             }
         }
-        for (DEFERRED_TOOL_IDS) |deferred| {
-            try std.testing.expect(!containsTool(node.child_tools, deferred));
+    }
+    for (DEFERRED_TOOL_IDS) |deferred| {
+        var found = false;
+        for (tree) |node| {
+            if (containsTool(node.child_tools, deferred)) {
+                found = true;
+                break;
+            }
         }
+        try std.testing.expectEqual(
+            build_options.enable_deferred_tools,
+            found,
+        );
     }
     try std.testing.expect(info_local_hit);
     try std.testing.expect(ping_hit);
@@ -655,7 +726,10 @@ fn containsTool(tools_list: []const u32, id: u32) bool {
 // spec `registry_omits_deferred_by_default`
 test "registry_omits_deferred_by_default" {
     for (DEFERRED_TOOL_IDS) |id| {
-        try std.testing.expect(lookupById(id) == null);
+        try std.testing.expectEqual(
+            build_options.enable_deferred_tools,
+            lookupById(id) != null,
+        );
     }
     for (TOOL_ENTRIES) |entry| {
         try std.testing.expect(entry.publish != .deferred);
@@ -704,12 +778,19 @@ test "implemented_tool_ids_do_not_hit_stub" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     for (IMPLEMENTED_TOOL_IDS) |id| {
-        const entry = lookupById(id) orelse return error.TestUnexpectedResult;
+        const entry = lookupById(id) orelse {
+            if (!build_options.enable_deferred_tools and
+                containsTool(DEFERRED_TOOL_IDS, id))
+            {
+                continue;
+            }
+            return error.TestUnexpectedResult;
+        };
         var failure: cli_mod.Fail = .none;
         // 工具 0/7–11/125/126/167/168/181/188/195/217 传 --help（无参会开真实通道）。
         const would_block = (id >= 7 and id <= 11) or id == 181 or
             id == 125 or id == 126 or id == 167 or id == 168 or id == 188 or id == 195 or
-            id == 217 or id == 170;
+            id == 217 or id == 170 or containsTool(DEFERRED_TOOL_IDS, id);
         const args: []const []const u8 = if (id == 0 or would_block) &.{"--help"} else &.{};
         const code = try invokeTool(&t.ctx, entry, args, &failure);
         // 桩路径的特征码是 2；非 2 即接通了真实工具（退出码语义归各工具测试）。

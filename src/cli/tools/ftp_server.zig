@@ -30,8 +30,8 @@ const default_timeout_ms: u32 = ftp_server.default_timeout_ms;
 pub const FtpServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或会话循环失败。
     Channel,
     /// 服务端输出失败。
@@ -71,7 +71,6 @@ pub fn runFtpServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var listener = client_socket.openTcpServer(
                 ctx.io,
@@ -83,8 +82,8 @@ pub fn runFtpServer(
                     return FtpServerError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP server");
-                    return FtpServerError.NotImplemented;
+                    setUnsupported(failure, "TCP server");
+                    return FtpServerError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "TCP FTP server", null);
@@ -114,24 +113,9 @@ pub fn runFtpServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, listener, backend, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) FtpServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return FtpServerError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return FtpServerError.NotImplemented;
     }
 }
 
@@ -262,7 +246,9 @@ fn parseOptions(
                 .ip4_options = values.getString('o') orelse "",
                 .ip6_extensions = values.getString('O') orelse "",
                 .address_family = address_family,
-                .rootdir = optionalNonEmpty(values.getString('r')) orelse
+                .rootdir = if (values.isset('r'))
+                    optionalNonEmpty(values.getString('r')) orelse "."
+                else
                     ".",
                 .login = values.getString('l') orelse "",
                 .password = values.getString('L') orelse "",
@@ -334,8 +320,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(

@@ -37,10 +37,11 @@
   TCP 流，`write` 写完并刷新，`read` 以可空毫秒超时等待可读并返回
   `.data` / `.ended` / `.timeout`，`localPort` / `localIp` 返回系统分配
   的本地端口与本端 IP，
-  `close` 幂等；首期仅支持非虚拟远端连接。macOS/Linux 使用
+  `close` 幂等；支持 REAL、REALEASY 与 VIRT。macOS/Linux 使用
   `std.posix.poll` 等待；TCP 客户端显式本地地址/端口时在 Unix 先绑定再连接，
   并可用 `IP_OPTIONS` 在连接前注入 IPv4 options。Windows `std.Io` 无本地绑定/
-  socket option 注入接口，明确返回 `NotImplemented`。
+  socket option 注入路径仍返回 `NotImplemented`；Unix 已支持本地绑定与
+  IPv4 options 注入。
 - `FakeTcpClient` 记录每次写出与超时参数，按 `FakeTcpEvent` 脚本分片回放
   数据、EOF 或超时，并用 `local_port` / `local_ip` 提供测试本地端点；
   超出调用方缓冲的数据保留到后续读取。

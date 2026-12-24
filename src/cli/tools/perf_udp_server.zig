@@ -25,8 +25,8 @@ const perf = nz_net.net.perf;
 pub const PerfUdpServerError = perf.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
 };
 
 const Options = struct {
@@ -113,7 +113,6 @@ pub fn runPerfUdpServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var server = client_socket.openUdpServer(
                 ctx.io,
                 buildSockInfo(options),
@@ -140,8 +139,7 @@ pub fn runPerfUdpServerWith(
         .help => |include_advanced| {
             return formatHelp(ctx.allocator, include_advanced);
         },
-        .options => |options| {
-            try ensureTransportSupported(options, failure);
+        .options => {
             try serveOne(ctx, server, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -159,20 +157,6 @@ fn serveOne(
     };
     perf.serve(ctx.allocator, ctx.io, &peer) catch |perf_error|
         return mapPerfError(perf_error, failure);
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) PerfUdpServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual UDP server");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return error.NotImplemented;
-    }
 }
 
 fn buildSockInfo(options: Options) SockInfo {
@@ -301,8 +285,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP server socket");
@@ -347,8 +331,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

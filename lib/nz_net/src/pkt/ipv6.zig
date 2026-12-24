@@ -1,7 +1,8 @@
 //! IPv6 头编解码（RFC 8200 固定头、扩展链扫描与定位）。
 //!
-//! 对照 netwib `pkt/iphdr.h` 与 `spec/netwib/pkt.md`。首期：40 字节固定头
-//! 的编解码；逐扩展类型化编解码与展示见 `ip6ext.zig`，IPv6 选项语义解析待续。
+//! 对照 netwib `pkt/iphdr.h` 与 `spec/netwib/pkt.md`。覆盖 40 字节固定头
+//! 的编解码；逐扩展类型化编解码与展示见 `ip6ext.zig`。扩展头内 option
+//! 语义解析与上游一致，属于非目标。
 
 const std = @import("std");
 const err = @import("../err.zig");

@@ -25,8 +25,8 @@ const AddressFamily = client_socket.AddressFamily;
 pub const TcpRelayError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟监听、IP 选项或底层通道尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// 监听、连接或转发通道失败。
     Channel,
     /// 标准输出失败。
@@ -79,7 +79,6 @@ pub fn runTcpRelay(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var listener = client_socket.openTcpServer(
                 ctx.io,
                 buildSockInfo(options),
@@ -105,7 +104,6 @@ pub fn runTcpRelayWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serveOne(ctx, options, listener, connector, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
@@ -123,8 +121,8 @@ fn serveOne(
         error.DataEnded => return,
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP relay accept");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP relay accept");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP relay accept");
@@ -298,8 +296,8 @@ fn mapChannelError(
 ) TcpRelayError {
     if (channel_error == error.OutOfMemory) return error.OutOfMemory;
     if (channel_error == error.NotImplemented) {
-        setNotImplemented(failure, operation);
-        return error.NotImplemented;
+        setUnsupported(failure, operation);
+        return error.Unsupported;
     }
     setOperationFailure(failure, operation);
     return error.Channel;
@@ -325,20 +323,6 @@ fn writeAddressMessage(
         setOperationFailure(failure, "TCP relay output");
         return error.Output;
     };
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) TcpRelayError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP relay listener");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP relay IP options");
-        return error.NotImplemented;
-    }
 }
 
 fn buildSockInfo(options: Options) SockInfo {
@@ -495,8 +479,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP relay listener");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP relay listener");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP relay listener");
@@ -516,8 +500,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

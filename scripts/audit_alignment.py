@@ -890,6 +890,15 @@ def count_production_not_implemented(path: Path) -> int:
     )
 
 
+def collect_zig_test_names() -> set[str]:
+    names: set[str] = set()
+    for root in (ROOT / "src", ROOT / "lib"):
+        for path in root.rglob("*.zig"):
+            cleaned = strip_comments(path.read_text(encoding="utf-8"))
+            names.update(re.findall(r'\btest\s+"([^"]+)"', cleaned))
+    return names
+
+
 def parse_tool_specs() -> dict[int, dict[str, Any]]:
     result: dict[int, dict[str, Any]] = {}
     for path in sorted((ROOT / "spec" / "netwox").rglob("*.md")):
@@ -909,12 +918,21 @@ def parse_tool_specs() -> dict[int, dict[str, Any]]:
             status = "draft"
         else:
             status = "missing"
+        checked_names = [
+            name
+            for name in re.findall(
+                r"(?m)^\s*- \[[xX]\]\s+`([^`\n]+)`",
+                text,
+            )
+            if not name.startswith("-")
+        ]
         result[tool_id] = {
             "path": str(path.relative_to(ROOT)),
             "status": status,
             "checked": len(re.findall(r"(?m)^\s*- \[[xX]\]", text)),
             "unchecked": len(re.findall(r"(?m)^\s*- \[ \]", text)),
             "unchecked_items": re.findall(r"(?m)^\s*- \[ \]\s*(.+)$", text),
+            "checked_names": checked_names,
         }
     return result
 
@@ -1048,6 +1066,7 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
     )
     verified = read_verified()
     schemas = parse_zig_schemas(TOOL_SCHEMAS.read_text(encoding="utf-8"))
+    zig_test_names = collect_zig_test_names()
     specs = parse_tool_specs()
     placements = exact_placements(TOOL_TREE.read_text(encoding="utf-8"))
     tool_sources = parse_tool_sources()
@@ -1064,10 +1083,7 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
         upstream = baseline_tools[tool_id]
         registered = tool_id in entry_by_id
         dispatched = tool_id in implemented
-        if tool_id in deferred:
-            entry_state = "scheduled"
-            audit_state = "n/a"
-        elif not registered:
+        if not registered:
             entry_state = "unregistered"
             audit_state = "n/a"
         elif not dispatched:
@@ -1080,6 +1096,21 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
         schema_report: dict[str, Any] | None = None
         code_report: dict[str, Any] | None = None
         spec = specs.get(tool_id)
+        if spec is not None:
+            missing_test_names = [
+                name
+                for name in spec["checked_names"]
+                if name not in zig_test_names
+            ]
+            spec_report = {
+                key: value
+                for key, value in spec.items()
+                if key != "checked_names"
+            }
+            spec_report["missing_test_names"] = missing_test_names
+        else:
+            missing_test_names = []
+            spec_report = None
         tree_current = placements.get(tool_id, [])
         tree_missing = sorted(set(upstream["tree_nodes"]) - set(tree_current))
         tree_extra = sorted(set(tree_current) - set(upstream["tree_nodes"]))
@@ -1122,6 +1153,8 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
                 evidence.append("spec")
             if spec is not None and spec["unchecked"] != 0:
                 evidence.append("unchecked_acceptance")
+            if missing_test_names:
+                evidence.append("missing_acceptance_test")
             if (code_report and
                     (code_report["not_implemented_returns"] or 0) != 0):
                 evidence.append("not_implemented_returns")
@@ -1140,6 +1173,7 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
                 "id": tool_id,
                 "title": upstream["title"],
                 "entry_state": entry_state,
+                "feature_gated": tool_id in deferred,
                 "audit_state": audit_state,
                 "upstream_arg_count": sum(
                     1
@@ -1147,7 +1181,7 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
                     if arg["class"] in OPTIONAL_CLASSES
                 ),
                 "schema": schema_report,
-                "spec": spec,
+                "spec": spec_report,
                 "code": code_report,
                 "tree": {
                     "upstream": upstream["tree_nodes"],
@@ -1197,6 +1231,9 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
             "scheduled": sum(
                 1 for row in rows if row["entry_state"] == "scheduled"
             ),
+            "feature_gated_tools": sum(
+                1 for row in rows if row["feature_gated"]
+            ),
             "cli_review": len(cli_review),
             "cli_candidate": sum(
                 1 for row in cli_rows if row["audit_state"] == "candidate"
@@ -1220,6 +1257,11 @@ def build_report(baseline: dict[str, Any]) -> dict[str, Any]:
                 1
                 for row in cli_rows
                 if row["spec"] is not None and row["spec"]["unchecked"] != 0
+            ),
+            "spec_missing_test_names": sum(
+                len(row["spec"]["missing_test_names"])
+                for row in cli_rows
+                if row["spec"] is not None
             ),
             "not_implemented_evidence_tools": sum(
                 1
@@ -1293,6 +1335,8 @@ def build_matrix(report: dict[str, Any]) -> str:
         "- `candidate`：自动证据无差异，仍需人工行为审计。",
         "- `verified`：仅当工具号写入 `doc/alignment-verified.json` 且"
         "自动审计仍无差异时成立。",
+        "- 发布门 `enable-deferred-tools`：对应工具已接 CLI 与测试，但默认"
+        "发布二进制不暴露；必须显式 `-Denable-deferred-tools=true` 构建。",
         "",
         "原始契约来源：`doc/alignment-baseline.json`"
         "（从本地 netwox 5.39.0 只读源码提取）；"
@@ -1319,6 +1363,7 @@ def build_matrix(report: dict[str, Any]) -> str:
         f"| 树分类不一致 | {summary['tree_mismatch_tools']} |",
         f"| 缺少工具 spec | {summary['spec_missing_tools']} |",
         f"| 工具 spec 有未勾选项 | {summary['spec_unchecked_tools']} |",
+        f"| 验收测试名缺失 | {summary['spec_missing_test_names']} |",
         f"| 含 `NotImplemented` 返回证据的工具 | "
         f"{summary['not_implemented_evidence_tools']} |",
         f"| `NotImplemented` 去重源文件 | "
@@ -1330,8 +1375,8 @@ def build_matrix(report: dict[str, Any]) -> str:
         "",
         "## 工具矩阵",
         "",
-        "| ID | 入口 | 审计 | 原参/现参 | Schema 差异 | Spec | 未勾 | NotImplemented | 树分类 | 标题 |",
-        "|---:|---|---|---:|---|---|---:|---:|---|---|",
+        "| ID | 入口 | 发布门 | 审计 | 原参/现参 | Schema 差异 | Spec | 未勾 | NotImplemented | 树分类 | 标题 |",
+        "|---:|---|---|---|---:|---|---|---:|---:|---|---|",
     ]
     for row in report["tools"]:
         schema = row["schema"]
@@ -1355,9 +1400,10 @@ def build_matrix(report: dict[str, Any]) -> str:
         )
         not_impl_text = str(not_impl) if not_impl is not None else "-"
         tree_text = "匹配" if row["tree"]["matches"] else "不一致"
+        gate_text = "`enable-deferred-tools`" if row["feature_gated"] else "-"
         title = row["title"].replace("|", "\\|")
         lines.append(
-            f"| {row['id']} | {row['entry_state']} | {row['audit_state']} | "
+            f"| {row['id']} | {row['entry_state']} | {gate_text} | {row['audit_state']} | "
             f"{arg_counts} | {format_changes(schema)} | {spec_text} | "
             f"{unchecked} | {not_impl_text} | {tree_text} | {title} |"
         )

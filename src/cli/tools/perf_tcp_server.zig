@@ -25,8 +25,8 @@ const perf = nz_net.net.perf;
 pub const PerfTcpServerError = perf.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
 };
 
 const Options = struct {
@@ -56,7 +56,6 @@ pub fn runPerfTcpServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var listener = client_socket.openTcpServer(
                 ctx.io,
                 buildSockInfo(options),
@@ -80,25 +79,10 @@ pub fn runPerfTcpServerWith(
         .help => |include_advanced| {
             return formatHelp(ctx.allocator, include_advanced);
         },
-        .options => |options| {
-            try ensureTransportSupported(options, failure);
+        .options => {
             try serveOne(ctx, listener, failure);
             return ctx.allocator.dupe(u8, "") catch return error.OutOfMemory;
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) PerfTcpServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
     }
 }
 
@@ -130,8 +114,8 @@ fn serveOne(
         error.DataEnded => return,
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP server accept");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP server accept");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP accept");
@@ -250,8 +234,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP server socket");
@@ -296,8 +280,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

@@ -24,8 +24,8 @@ const AddressFamily = client_socket.AddressFamily;
 pub const TcpMulserError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或收发失败。
     Channel,
     /// 标准输出失败。
@@ -147,7 +147,7 @@ fn serve(
             ) catch |err| {
                 const code: u8 = switch (err) {
                     error.OutOfMemory => 1,
-                    error.NotImplemented => 2,
+                    error.Unsupported => 2,
                     error.Output => 4,
                     else => 3,
                 };
@@ -168,8 +168,8 @@ fn serve(
             error.OutOfMemory => return error.OutOfMemory,
             error.NotImplemented => {
                 group.cancel(ctx.io);
-                setNotImplemented(failure, "TCP accept");
-                return error.NotImplemented;
+                setUnsupported(failure, "TCP accept");
+                return error.Unsupported;
             },
             else => {
                 group.cancel(ctx.io);
@@ -196,8 +196,8 @@ fn serve(
         0 => return,
         1 => return error.OutOfMemory,
         2 => {
-            setNotImplemented(failure, "TCP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP client");
+            return error.Unsupported;
         },
         4 => {
             setOperationFailure(failure, "TCP output");
@@ -262,8 +262,8 @@ fn readClient(
     return client.read(buffer, null) catch |read_error| switch (read_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP receive");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP receive");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP receive");
@@ -280,8 +280,8 @@ fn writeClient(
     client.write(data) catch |write_error| switch (write_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP send");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP send");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP send");
@@ -410,8 +410,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP mulser");
-            return error.NotImplemented;
+            setUnsupported(failure, "TCP mulser");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP mulser socket");
@@ -431,8 +431,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

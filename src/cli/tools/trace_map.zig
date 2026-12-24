@@ -337,11 +337,11 @@ pub fn runTraceMap(
         .options => |options| {
             var graph = TraceGraph{};
             defer graph.deinit(ctx.allocator);
-            var resolver = if (options.loop.resolve)
-                try trace_icmp.HostsResolver.init(ctx.allocator, ctx.io)
-            else
-                trace_icmp.HostsResolver{};
-            defer resolver.deinit(ctx.allocator);
+            var resolver = trace_icmp.SystemResolver.init(
+                ctx.allocator,
+                ctx.io,
+            );
+            defer resolver.deinit();
 
             var iterator = options.addresses.iterator();
             while (iterator.next()) |destination| {
@@ -456,7 +456,7 @@ fn runTargetRouted(
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
             setUnsupported(failure, "sniff is");
-            return TraceMapError.NotImplemented;
+            return TraceMapError.Unsupported;
         },
         else => {
             setOpenFailure(failure, "sniff channel", route.device_name);

@@ -18,8 +18,8 @@ const remadm = nz_net.net.remadm;
 pub const Error = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 或会话通道失败。
     Channel,
     /// 认证、权限、超时或协议失败。
@@ -102,33 +102,11 @@ pub fn openClient(
     options: TransportOptions,
     failure: ?*Fail,
 ) Error!client_socket.TcpClient {
-    try ensureTransportSupported(options, failure);
     const info = buildSockInfo(options);
     return client_socket.openTcpClient(
         ctx.io,
         info,
     ) catch |open_error| mapOpenError(open_error, failure);
-}
-
-/// 校验当前 TCP 客户端尚未支持的虚拟/绑定/选项路径。
-pub fn ensureTransportSupported(
-    options: TransportOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
-    }
 }
 
 /// 将命令/文件结果写入指定文件或标准输出。
@@ -172,8 +150,8 @@ pub fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "remadm protocol");
-            return error.NotImplemented;
+            setUnsupported(failure, "remadm protocol");
+            return error.Unsupported;
         },
         error.Channel => {
             setOperationFailure(failure, "remadm channel");
@@ -237,8 +215,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "remadm TCP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "remadm TCP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "remadm TCP client socket");
@@ -322,8 +300,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

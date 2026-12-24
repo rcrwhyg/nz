@@ -34,7 +34,7 @@
 - GitHub：仓库 `rcrwhyg/nz`，默认分支 `main`；~~release-plz~~（随 Rust 弃用，版本升级手动改 `build.zig.zon`）。第 1–3 闸只本地提交；文档阶段结束、编码前统一 push
 - 本地质量门：**pre-commit 唯一入口**（commit 钩子 + `pre-commit run --all-files`）；GitHub Actions 做远端对照，不另写平行 sh
 - 覆盖率：**降为参考指标**（Zig 无可靠强制工具；CI 硬门 = 全包测试绿 + spec 验收全覆盖；缺口记 spec）
-- 工具 5（arp-scan）主动解析：**分层落地（方案 C，2026-12-08）**——工具壳 + 注入式 resolver 已交付，生产 v1 被动查系统 ARP 表（Linux）；主动 ARP/ND 探测依赖原始套接字收发层（Linux AF_PACKET/macOS BPF）+ pkt ARP 编解码。**该库层为下一任务（用户拍板 2026-12-08，工具族推进先停一步）**：先决策协议定层形态，落地后 arp-scan resolver 原地升级主动（工具壳不动）。该层是嗅探/伪造/ping/traceroute 族的公共地基
-- 原始套接字库层（方案 3，2026-12-08 用户确认「同意，开工」）：**能力接口 + Linux AF_PACKET 后端 + pkt ARP 编解码首期已落地**。`net/sniff.zig`（`Sniff`/`FakeSniff`）、`net/spoof.zig`（`LinkSpoof`/`FakeSpoof`）双后端；`pkt/arp.zig`（Ethernet/IPv4，request/reply）。arp-scan 已原地升级主动 v4（每目标 300 ms，对齐 netwib；原始通道不可用回落被动表）。零第三方依赖；Linux 零 libc（裸 syscall，见 `doc/syscall-surface.md`）。待续：真过滤器（BPF）、rawip DLT、IPv6 ND 主动探测、macOS BPF 后端、路由感知源选择
+- 工具 5（arp-scan）主动解析：**分层落地（方案 C）**——工具壳 + 注入式 resolver；主动 ARP 与 IPv6 ND 经原始通道收发。原始通道不可用或系统查询失败时回落被动表/空表，不落假数据。
+- 原始套接字库层（方案 3）：能力接口、Linux AF_PACKET、macOS BPF、`pkt` ARP/IPv6 ND、BPF 子集过滤器、rawip DLT 与 IPv6 ND 主动探测均已落地；零第三方依赖、Linux 零 libc（裸 syscall，见 `doc/syscall-surface.md`）。剩余长期改进为多接口路由感知源地址选择。
 - 参数形态（2026-12-08 拍板，方案 1A）：**维持数字工具号 + 建议名双模式与短键/长名并存**，不把 spec 里对照源同义词（如工具 5 的 `host, mac`）映射成 CLI 硬别名——原版 netwox CLI 只收数字，同义词是 netwag 搜索词，且跨工具冲突（`mac` 同属工具 5/6）。同义词留给闸 6 工具 0 Search。
 - 官方测试对齐（2026-12-08 拍板 2A+C）：建立 `doc/netwib/test-matrix.md` 分批对照 `netwibtest`（120 文件），首批搬运 checksum/ARP/IPv4/UDP 官方向量；参数质量检查（原 `checkparams.sh`）以 `tool_schemas_have_unique_keys` 落地。其余随模块实现进度提取，不一次性移植 C 测试框架。

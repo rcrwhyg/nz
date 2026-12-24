@@ -49,10 +49,6 @@ pub fn runSmtpSend(
         .options => |options| {
             const message = try buildMessage(ctx, options, failure);
             defer ctx.allocator.free(message);
-            try smtp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             var client = try smtp_common.openTcp(
                 ctx,
                 options.connection,
@@ -86,10 +82,6 @@ pub fn runSmtpSendWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try smtp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             const message = try buildMessage(ctx, options, failure);
             defer ctx.allocator.free(message);
             try smtp_common.sendMessage(

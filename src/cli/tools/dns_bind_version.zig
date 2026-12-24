@@ -35,7 +35,6 @@ pub fn runDnsBindVersion(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options, failure);
             if (options.tcp) {
                 var client = try dns_common.openTcp(
                     ctx,
@@ -69,7 +68,6 @@ pub fn runDnsBindVersionWithUdp(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options, failure);
             return execute(false, ctx, options, client, failure);
         },
     }
@@ -88,7 +86,6 @@ pub fn runDnsBindVersionWithTcp(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try dns_common.ensureTransportSupported(options, failure);
             return execute(true, ctx, options, client, failure);
         },
     }

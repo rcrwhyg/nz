@@ -42,7 +42,6 @@ pub fn runIrcListen(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try irc_common.ensureTransportSupported(options.connection, failure);
             var client = try irc_common.openTcp(
                 ctx,
                 options.connection,
@@ -79,7 +78,6 @@ pub fn runIrcListenWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try irc_common.ensureTransportSupported(options.connection, failure);
             const endpoints = try irc_common.resolveEndpoints(
                 client,
                 options.connection.destination_ip,

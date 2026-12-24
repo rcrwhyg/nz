@@ -3,6 +3,13 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const enable_deferred_tools = b.option(
+        bool,
+        "enable-deferred-tools",
+        "Expose explicitly authorized netaudit/bruteforce tools (default: false)",
+    ) orelse false;
+    const build_options = b.addOptions();
+    build_options.addOption(bool, "enable_deferred_tools", enable_deferred_tools);
 
     const nz_net_mod = b.dependency("nz_net", .{
         .target = target,
@@ -21,6 +28,7 @@ pub fn build(b: *std.Build) void {
     });
     exe_mod.addImport("nz_net", nz_net_mod);
     exe_mod.addImport("nz_arg", nz_arg_mod);
+    exe_mod.addOptions("build_options", build_options);
 
     const exe = b.addExecutable(.{
         .name = "nz",
@@ -36,6 +44,7 @@ pub fn build(b: *std.Build) void {
     });
     lib_mod.addImport("nz_net", nz_net_mod);
     lib_mod.addImport("nz_arg", nz_arg_mod);
+    lib_mod.addOptions("build_options", build_options);
 
     const lib_tests = b.addTest(.{ .root_module = lib_mod });
     const run_lib_tests = b.addRunArtifact(lib_tests);

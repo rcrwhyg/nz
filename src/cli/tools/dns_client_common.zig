@@ -22,8 +22,8 @@ pub const default_timeout_ms: u32 = 60_000;
 pub const Error = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// 通道打开、发送或接收失败。
     Channel,
     /// 在时限内未收到匹配 DNS ID 的应答。
@@ -96,29 +96,6 @@ pub fn parseClientOptions(
     };
 }
 
-/// 校验首期真实套接字支持范围。
-pub fn ensureTransportSupported(
-    options: ClientOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual DNS client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "DNS IP options");
-        return error.NotImplemented;
-    }
-    if (options.tcp and
-        (options.source_ip != null or options.source_port != 0))
-    {
-        setNotImplemented(failure, "TCP local binding");
-        return error.NotImplemented;
-    }
-}
-
 /// 打开真实 UDP DNS 客户端。
 pub fn openUdp(
     ctx: *RunCtx,
@@ -163,8 +140,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, subject);
-            return error.NotImplemented;
+            setUnsupported(failure, subject);
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, subject);
@@ -205,8 +182,8 @@ pub fn mapQueryError(
     return switch (value) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, operation);
-            return error.NotImplemented;
+            setUnsupported(failure, operation);
+            return error.Unsupported;
         },
         error.DataEnded => {
             setOperationFailure(failure, operation);
@@ -285,8 +262,8 @@ pub fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
 }
 
 /// 记录未实现能力。
-pub fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+pub fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 /// 记录操作失败。

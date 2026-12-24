@@ -29,7 +29,7 @@ pub const SpoofEthIp4Icmp4Error = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无链路发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// 通道 DLT 不是 Ethernet。
@@ -117,7 +117,7 @@ pub fn runSpoofEthIp4Icmp4(
                                 },
                             };
                         }
-                        return SpoofEthIp4Icmp4Error.NotImplemented;
+                        return SpoofEthIp4Icmp4Error.Unsupported;
                     },
                     else => {
                         if (failure) |f| {

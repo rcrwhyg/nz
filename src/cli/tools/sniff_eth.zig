@@ -6,7 +6,7 @@
 //!
 //! IPv4：源侧恒打（跳过全 0 IP）；目的侧跳过以太网广播、
 //! `33:33:ff:*` 组播与全 0 IP。ARP：源侧恒打，应答再打目的侧。
-//! v1 待续：IPv6 头解码与 RARP（源码可映射，但库能力未交付）。
+//! IPv6 固定头已解码；RARP 仍为已知缺口。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -22,8 +22,8 @@ const RunCtx = cli_mod.RunCtx;
 pub const SniffEthError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现（显式拒绝）。
-    NotImplemented,
+    /// 底层通道或平台不支持（显式拒绝）。
+    Unsupported,
     /// 嗅探通道打开失败。
     Channel,
     /// 屏幕输出失败。
@@ -63,7 +63,7 @@ pub fn runSniffEthWith(
                             },
                         };
                     }
-                    return error.NotImplemented;
+                    return error.Unsupported;
                 },
                 error.InvalidParameter => {
                     if (failure) |f| f.* = .{ .invalid_argument = "filter" };
@@ -134,14 +134,16 @@ fn analyze(ctx: *RunCtx, packet: []const u8) error{ OutOfMemory, WriteFailed }!v
         try printMappingV6(ctx, frame.destination, decoded_ip.packet.destination);
         return;
     }
-    if (ether_type.eql(.{ .arp = {} })) {
+    if (ether_type.eql(.{ .arp = {} }) or ether_type.asU16() == 0x8035) {
         const arp = nz_net.pkt.ArpPacket.decode(decoded_eth.payload) catch return;
         try printMapping(ctx, arp.sender_hardware, arp.sender_protocol.octets);
-        if (arp.operation == .reply) {
+        const is_rarp = ether_type.asU16() == 0x8035;
+        if ((!is_rarp and arp.operation == .reply) or
+            (is_rarp and arp.operation == .rarp_reply))
+        {
             try printMapping(ctx, arp.target_hardware, arp.target_protocol.octets);
         }
     }
-    // v1 待续：RARP（ArpPacket.decode 目前只收 ptype 0x0800）。
 }
 
 fn printMapping(
@@ -276,6 +278,29 @@ fn arpFrame(
     }).encodeWithPayload(allocator, payload);
 }
 
+fn rarpFrame(
+    allocator: std.mem.Allocator,
+    operation: nz_net.pkt.ArpOperation,
+    sender_mac: [6]u8,
+    sender_ip: [4]u8,
+    target_mac: [6]u8,
+    target_ip: [4]u8,
+) ![]u8 {
+    const payload = try (nz_net.pkt.ArpPacket{
+        .operation = operation,
+        .sender_hardware = nz_net.net.EthernetAddress.fromBytes(sender_mac),
+        .sender_protocol = nz_net.net.Ipv4Address.fromBytes(sender_ip),
+        .target_hardware = nz_net.net.EthernetAddress.fromBytes(target_mac),
+        .target_protocol = nz_net.net.Ipv4Address.fromBytes(target_ip),
+    }).encode(allocator);
+    defer allocator.free(payload);
+    return (nz_net.pkt.EthernetFrame{
+        .destination = nz_net.net.EthernetAddress.fromBytes(target_mac),
+        .source = nz_net.net.EthernetAddress.fromBytes(sender_mac),
+        .ether_type = .{ .other = 0x8035 },
+    }).encodeWithPayload(allocator, payload);
+}
+
 // spec `t009_help_parses`
 test "t009_help_parses" {
     const t = try harness.TestHarness.init();
@@ -327,6 +352,25 @@ test "t009_arp_reply_both_sides" {
     const frame = try arpFrame(
         t.ctx.allocator,
         .reply,
+        .{ 0x02, 0, 0, 0, 0, 0x02 },
+        .{ 1, 2, 3, 4 },
+        .{ 0x02, 0, 0, 0, 0, 0x01 },
+        .{ 5, 6, 7, 8 },
+    );
+    var factory = sniff_common.FakeChannelFactory{ .frames = &.{frame} };
+    _ = try runSniffEthWith(&t.ctx, &.{}, &factory, null);
+    const screen = t.stdoutText();
+    try std.testing.expect(std.mem.indexOf(u8, screen, "02:00:00:00:00:02\t1.2.3.4\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, screen, "02:00:00:00:00:01\t5.6.7.8\n") != null);
+}
+
+// RARP 应答同样输出源/目的映射
+test "t009_rarp_reply_both_sides" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const frame = try rarpFrame(
+        t.ctx.allocator,
+        .rarp_reply,
         .{ 0x02, 0, 0, 0, 0, 0x02 },
         .{ 1, 2, 3, 4 },
         .{ 0x02, 0, 0, 0, 0, 0x01 },

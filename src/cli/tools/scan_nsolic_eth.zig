@@ -89,7 +89,7 @@ pub fn runScanNsolicEth(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return ScanNsolicEthError.NotImplemented;
+                    return ScanNsolicEthError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device);
@@ -104,7 +104,7 @@ pub fn runScanNsolicEth(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return ScanNsolicEthError.NotImplemented;
+                        return ScanNsolicEthError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device);
@@ -234,7 +234,7 @@ fn runScanEth(
                                 error.OutOfMemory => return error.OutOfMemory,
                                 error.NotImplemented => {
                                     setUnsupported(failure, "link spoof is");
-                                    return ScanNsolicEthError.NotImplemented;
+                                    return ScanNsolicEthError.Unsupported;
                                 },
                                 else => {
                                     setOperationFailure(failure, "send scan request");

@@ -23,8 +23,8 @@ const perf = nz_net.net.perf;
 pub const PerfUdpClientError = perf.ClientError || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
 };
 
 const Options = struct {
@@ -106,7 +106,6 @@ pub fn runPerfUdpClient(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             var client = client_socket.openUdpClient(
                 ctx.io,
                 buildSockInfo(options),
@@ -137,7 +136,6 @@ pub fn runPerfUdpClientWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try execute(
                 ctx,
                 options,
@@ -180,22 +178,6 @@ fn execute(
     };
 }
 
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) PerfUdpClientError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual UDP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return error.NotImplemented;
-    }
-}
-
 fn buildSockInfo(options: Options) SockInfo {
     return .{
         .socket_type = .udp_client,
@@ -227,8 +209,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP client socket");
@@ -417,8 +399,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

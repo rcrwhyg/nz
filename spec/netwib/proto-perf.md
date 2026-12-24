@@ -63,9 +63,8 @@ netwox 私有性能测量协议，所有字段为大端 uint32：
 
 ## 已知缺口
 
-- TCP/UDP 服务端虚拟通道与 IP 选项返回 `NotImplemented`。
-- TCP 客户端本地绑定、虚拟通道与 IP 选项返回 `NotImplemented`。
-- UDP 客户端虚拟通道与 IP 选项返回 `NotImplemented`；本地绑定已支持。
+- TCP/UDP 服务端与 TCP/UDP 客户端的虚拟通道、本地绑定和 IP 选项经
+  `SockInfo` 交由 `net/sock`，不允许的假/平台后端返回 `NotImplemented`。
 - 性能测试真实网络互操作不在 CI；当前使用假通道与短 duration。
 
 ## 依赖

@@ -27,7 +27,7 @@ pub const SpoofEthIp6Icmp6Error = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无链路发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// 通道 DLT 不是 Ethernet。
@@ -103,7 +103,7 @@ pub fn runSpoofEthIp6Icmp6(
                                 },
                             };
                         }
-                        return SpoofEthIp6Icmp6Error.NotImplemented;
+                        return SpoofEthIp6Icmp6Error.Unsupported;
                     },
                     else => {
                         if (failure) |f| {
@@ -190,7 +190,10 @@ fn parseOptions(
             );
             errdefer header.deinit(ctx.allocator);
 
-            const type_text = values.getU32('o') orelse 128;
+            const type_text = if (values.isset('o'))
+                values.getU32('o').?
+            else
+                128;
             const icmp_kind = Icmp6Type.fromNumber(type_text) orelse {
                 setInvalid(failure, "icmp-type", "unsupported ICMPv6 type");
                 return SpoofEthIp6Icmp6Error.Parse;

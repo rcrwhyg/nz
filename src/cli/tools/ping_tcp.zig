@@ -153,7 +153,7 @@ pub const TcpProbe = struct {
                         },
                     };
                 }
-                return PingTcpError.NotImplemented;
+                return PingTcpError.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "send tcp reset");

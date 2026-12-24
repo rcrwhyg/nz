@@ -71,7 +71,6 @@ pub fn runSmbMvDirWith(
             );
         },
         .options => |options| {
-            try smb_common.ensureTransportSupported(options.common, failure);
             return smb_common.runRenameOperationWithSession(
                 ctx,
                 options,

@@ -18,8 +18,8 @@ const irc = nz_net.net.irc;
 pub const Error = irc.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// 标准输出失败。
     Output,
 };
@@ -88,27 +88,6 @@ pub fn parseConnectionOptions(
     };
 }
 
-/// 校验当前真实 TCP 客户端支持范围。
-pub fn ensureTransportSupported(
-    options: ConnectionOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual IRC client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "IRC IP options");
-        return error.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "IRC TCP local binding");
-        return error.NotImplemented;
-    }
-}
-
 /// 打开真实 IRC TCP 客户端。
 pub fn openTcp(
     ctx: *RunCtx,
@@ -140,8 +119,8 @@ pub fn openTcp(
                 return error.Parse;
             },
             error.NotImplemented => {
-                setNotImplemented(failure, "IRC TCP client");
-                return error.NotImplemented;
+                setUnsupported(failure, "IRC TCP client");
+                return error.Unsupported;
             },
             else => {
                 setOperationFailure(failure, "IRC TCP client");
@@ -269,6 +248,6 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }

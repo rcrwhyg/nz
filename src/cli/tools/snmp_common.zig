@@ -19,6 +19,8 @@ const SockInfo = client_socket.SockInfo;
 pub const Error = snmp.Error || error{
     /// 命令行参数非法。
     Parse,
+    /// 当前平台或通道不支持请求的能力。
+    Unsupported,
 };
 
 /// UDP 客户端连接参数（SNMP 默认端口 161）。
@@ -187,23 +189,6 @@ pub fn parseSnmpConfig(
     };
 }
 
-/// 校验当前真实套接字切片支持的连接选项。
-pub fn ensureTransportSupported(
-    options: ClientOptions,
-    failure: ?*Fail,
-) Error!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual SNMP client");
-        return error.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "SNMP IP options");
-        return error.NotImplemented;
-    }
-}
-
 /// 打开真实 UDP 客户端。
 pub fn openUdp(
     ctx: *RunCtx,
@@ -220,8 +205,8 @@ pub fn openUdp(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "SNMP UDP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "SNMP UDP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "SNMP UDP client");
@@ -312,8 +297,8 @@ pub fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
 }
 
 /// 记录未实现能力。
-pub fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+pub fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 /// 记录操作失败。

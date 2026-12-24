@@ -997,13 +997,50 @@
      NetWkstaGetInfo/NetServerEnum2；新增三项协议与并发验收。上游明确未实现
      的真实锁、安全描述符、NT_NOTIFY 与 DCE/RPC 命名管道改为精确边界；
      `proto-smb` 转为 implemented，partial 库 spec 由 1 降为 0。
+238. **19 个后置工具收口**：实现 73–86（presence、随机 IP 分片、CAM/SYN
+     flood、ISN、TCP reset/ack-syn、周期 ARP、ICMP4 timestamp、82–86 ICMP
+     错误）、98（syslog flood）、101（TELNET）、130（FTP）与 131–132
+     （HTTP/代理）并接入 CLI、schema、help、准入测试和 feature gate。
+     默认构建仍隐藏；显式 `-Denable-deferred-tools=true` 后注册、列目录、
+     进 Search 树并可分发，CI/pre-commit 同时验证两条构建路径。
+     101/130/131/132 的 `--numthread > 1` 改用 `std.Io.Group` 真正并行执行
+     词表笛卡尔积，保持单线程/多线程两套上游输出语义与停止条件。
+239. **工具 schema 与传输路径全量对齐**：按 `alignment-baseline.json` 同步
+     全部工具参数的长名、默认值、required、advanced 与 legacy alias；修复
+     `conv-num`/`conv-str` radio 默认项冲突、`record-grep` 默认值、
+     `remadm-put --file`、`remadm-get/exec` 只在显式 `-F` 时写文件、
+     DNS/SNMP 必填参数；`sniff -o` 未显式传入时不创建 `dstfile.txt`，
+     HTTP/FTP/TFTP/remadm/SMB 服务端未传 `--rootdir` 时按上游 `isset`
+     语义保留 `.`（schema 仍保留 netwib 类型展示默认 `/tmp`）。未实现的
+     ICMPv6 默认类型改为 128，`dns-fixed` 对不支持类型返回协议 NOTIMP。
+     移除工具层虚拟通道/IP 选项预拒绝，统一由 `SockInfo` 进入 `net/sock`；
+     平台或后端不支持的路径以结构化 `Unsupported` 返回。补齐 raw-IP
+     嗅探/重组/TCP 重排适配、`record-spoof` raw 发送、`dlt-info` 真实 raw
+     探针、IPv6 `IpAddressSet` 范围/CIDR 迭代与全 1 端点终止、`dns-answer`
+     IPv4/IPv6 分片重组、`sniff-stats`/`sniff-csum` IPv6 扩展头链、
+     `sniff-eth` RARP、`diagnose --resolve` 系统 PTR、IDENT 第二连接本地
+     IP 绑定与服务端并发。
+240. **人工对齐与文档收口**：逐工具复核 224 项的参数、CLI、spec、验收测试
+     与平台边界，写入 `doc/alignment-verified.json`；`audit_alignment.py`
+     新增“验收测试名必须真实存在”检查，`gen_capability_ledger.py` 区分
+     默认发布 205 与 feature-gated 19。当前审计为 `review=0`、
+     `candidate=0`、`verified=224`，无未勾选 spec、无生产 `NotImplemented`
+     返回、无 partial 库 spec；台账、矩阵和报告已重新生成。
 
 ## 当前闸与状态
 
 - 当前仍在**闸 5：按族实现并对齐用户工具**。规则是一次一工具或一块库能力，不能整族抢跑。
-- `IMPLEMENTED_TOOL_IDS` 现在只表示已接 CLI 入口：0–72、87–96、97、99–100、102–109、110–129、133–147、148–149、150–158、159–164、165–171、172–173、174–185、186–223；其中 218 是只输出验证说明与映射的信息型入口。
-- 闸 5 完成度以 `doc/alignment-matrix.md` 的 `verified` 为准，人工行为认证写入 `doc/alignment-verified.json`。当前 45 项为自动候选、160 项需复核、0 项 verified；19 个 deferred 已作为排期队列，必须补齐而不是永久规避。
-- 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射中的 5 个明确缺口与 8 个相关项的完整向量核对纳入后续对齐工作。
+- `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
+  默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
+  说明与映射的信息型入口。
+- `doc/alignment-verified.json` 已逐项登记 224 个工具；当前审计为
+  `tools=224 cli=224 review=0 candidate=0 verified=224`，schema 差异、
+  未勾选 spec、验收测试名缺失、生产 `NotImplemented` 与 partial 库 spec
+  均为 0。补齐 19 个 feature-gated 工具及具名/数字入口均在发布门控制下。
+- 第一阶段收口尚待用户 review、提交/推送和 CI 结果；确认通过后才能打
+  第一阶段 tag 并进入 M0 现代化，不在本轮提前进入闸 6。
+- 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
+  5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec 与对齐报告，再实现/接库层，更新验收和审计产物。
 - GUI 闸未开，native 选型待拍板。

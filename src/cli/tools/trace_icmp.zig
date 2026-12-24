@@ -209,6 +209,45 @@ pub const HostsResolver = struct {
     }
 };
 
+/// 系统反向解析器：hosts 未命中时继续查询系统 DNS PTR。
+pub const SystemResolver = struct {
+    allocator: std.mem.Allocator,
+    resolver: nz_net.net.SystemHostResolver,
+    last: ?nz_net.net.ReverseResolution = null,
+
+    /// 由当前上下文初始化。
+    pub fn init(
+        allocator: std.mem.Allocator,
+        io: std.Io,
+    ) SystemResolver {
+        return .{
+            .allocator = allocator,
+            .resolver = .{ .io = io },
+        };
+    }
+
+    /// 释放缓存的上一次反向解析结果。
+    pub fn deinit(self: *SystemResolver) void {
+        if (self.last) |*last| last.deinit();
+        self.last = null;
+    }
+
+    /// 返回首个 PTR/hosts 名称；无结果时返回 null。
+    pub fn resolveHostname(
+        self: *SystemResolver,
+        address: IpAddress,
+    ) ?[]const u8 {
+        if (self.last) |*last| last.deinit();
+        self.last = self.resolver.resolveNames(
+            self.allocator,
+            address,
+        ) catch return null;
+        const result = self.last.?;
+        if (result.names.len == 0) return null;
+        return result.names[0];
+    }
+};
+
 /// 默认入口：本机路由、嗅探与 IP spoof 通道。
 pub fn runTraceIcmp(
     ctx: *RunCtx,
@@ -259,7 +298,7 @@ pub fn runTraceRouted(
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
             setUnsupported(failure, "sniff is");
-            return TraceIcmpError.NotImplemented;
+            return TraceIcmpError.Unsupported;
         },
         else => {
             setOpenFailure(failure, "sniff channel", route.device_name);
@@ -279,11 +318,8 @@ pub fn runTraceRouted(
     defer spoof.close();
 
     var random = spoof_common.SystemRandom{ .io = ctx.io };
-    var resolver = if (options.resolve)
-        try HostsResolver.init(ctx.allocator, ctx.io)
-    else
-        HostsResolver{};
-    defer resolver.deinit(ctx.allocator);
+    var resolver = SystemResolver.init(ctx.allocator, ctx.io);
+    defer resolver.deinit();
     try runTraceLoopWithProbe(
         Probe,
         ctx,
@@ -511,7 +547,7 @@ fn runTraceLoopInternal(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "spoof IP is");
-                    return TraceIcmpError.NotImplemented;
+                    return TraceIcmpError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "send trace request");

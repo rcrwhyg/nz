@@ -26,8 +26,8 @@ const pkt = nz_net.pkt;
 pub const DhcpInformError = dhcp.Error || error{
     /// 参数解析失败。
     Parse,
-    /// 当前平台或虚拟通道尚未实现。
-    NotImplemented,
+    /// 平台或虚拟通道不受支持。
+    Unsupported,
 };
 
 const Options = struct {
@@ -73,8 +73,8 @@ pub fn runDhcpInform(
             ) catch |open_error| switch (open_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "DHCP sniff/spoof");
-                    return error.NotImplemented;
+                    setUnsupported(failure, "DHCP sniff/spoof");
+                    return error.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "DHCP channel");
@@ -352,8 +352,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

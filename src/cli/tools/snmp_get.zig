@@ -1,7 +1,7 @@
 //! 工具 159：向 SNMP 代理发送 GETREQUEST 并打印唯一 varbind 的 synth 值。
 //!
 //! 对照 `spec/netwox/snmp/159.md`、`tools/000159.c`：
-//! 当前完成 v1/v2c GET 最小闭环；v3 USM 尚未实现，明确返回未实现。
+//! 覆盖 v1/v2c 与 v3 USM/MD5 GET。
 
 const std = @import("std");
 const nz_net = @import("nz_net");
@@ -49,7 +49,6 @@ pub fn runSnmpGet(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             var client = try snmp_common.openUdp(ctx, options.client, failure);
             defer client.close();
             return execute(ctx, options, &client, failure);
@@ -71,7 +70,6 @@ pub fn runSnmpGetWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try snmp_common.ensureTransportSupported(options.client, failure);
             return execute(ctx, options, client, failure);
         },
     }
@@ -147,8 +145,8 @@ fn mapSessionError(
     return switch (session_error) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotImplemented => {
-            snmp_common.setNotImplemented(failure, "SNMP operation");
-            return error.NotImplemented;
+            snmp_common.setUnsupported(failure, "SNMP operation");
+            return error.Unsupported;
         },
         error.Channel => {
             snmp_common.setOperationFailure(failure, "SNMP query");

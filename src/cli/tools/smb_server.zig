@@ -31,8 +31,8 @@ const default_share = "share";
 pub const SmbServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 监听、接受连接或会话循环失败。
     Channel,
     /// 服务端输出失败。
@@ -75,7 +75,6 @@ pub fn runSmbServer(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var server = client_socket.openTcpServer(
                 ctx.io,
@@ -87,8 +86,8 @@ pub fn runSmbServer(
                     return SmbServerError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP server");
-                    return SmbServerError.NotImplemented;
+                    setUnsupported(failure, "TCP server");
+                    return SmbServerError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "TCP mulser socket", null);
@@ -115,24 +114,9 @@ pub fn runSmbServerWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, server, failure);
             return ctx.allocator.dupe(u8, "");
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) SmbServerError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual TCP server");
-        return SmbServerError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return SmbServerError.NotImplemented;
     }
 }
 
@@ -270,7 +254,10 @@ fn parseOptions(
                 .ip6_extensions = values.getString('O') orelse "",
                 .address_family = address_family,
                 .share = values.getString('s') orelse default_share,
-                .rootdir = optionalNonEmpty(values.getString('r')),
+                .rootdir = if (values.isset('r'))
+                    optionalNonEmpty(values.getString('r'))
+                else
+                    null,
                 .user = values.getString('u') orelse "",
                 .password = values.getString('w') orelse "",
                 .timeout_ms = values.getU32('T') orelse default_timeout_ms,
@@ -343,8 +330,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -543,7 +530,7 @@ test "t217_defaults_and_socket_info" {
             try std.testing.expectEqual(@as(u16, 139), options.source_port);
             try std.testing.expectEqual(@as(u32, 600_000), options.timeout_ms);
             try std.testing.expectEqualStrings("share", options.share);
-            try std.testing.expect(options.rootdir == null);
+            try std.testing.expectEqual(@as(?[]const u8, null), options.rootdir);
             try std.testing.expect(options.allowed_clients == null);
             try std.testing.expectEqual(AddressFamily.ip4, options.address_family);
             const info = buildSockInfo(options);
@@ -560,7 +547,7 @@ test "t217_defaults_and_socket_info" {
     }
 }
 
-test "t217_rejects_unsupported_transport_and_invalid_values" {
+test "t217_invalid_values_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var server = FakeTcpServer.init(&.{});
@@ -593,24 +580,26 @@ test "t217_rejects_unsupported_transport_and_invalid_values" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        SmbServerError.NotImplemented,
-        runSmbServerWith(
-            &t.ctx,
-            &.{ "-d", "eth0" },
-            &server,
-            &failure,
-        ),
-    );
-    try std.testing.expectError(
-        SmbServerError.NotImplemented,
-        runSmbServerWith(
-            &t.ctx,
-            &.{ "-o", "00" },
-            &server,
-            &failure,
-        ),
-    );
+    const virtual = try parseOptions(&t.ctx, &.{ "-d", "eth0" }, &failure);
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
+    const options = try parseOptions(&t.ctx, &.{ "-o", "00" }, &failure);
+    switch (options) {
+        .help => return error.TestUnexpectedResult,
+        .options => |parsed_options| {
+            try std.testing.expectEqualStrings(
+                "00",
+                buildSockInfo(parsed_options).ip4_options,
+            );
+        },
+    }
 }
 
 fn appendNetbiosSessionRequest(

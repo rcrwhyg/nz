@@ -30,8 +30,8 @@ const read_buffer_len: usize = 8192;
 pub const WhoisError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 套接字打开、发送或接收失败。
     Channel,
     /// 在总时限内未等到对端关闭。
@@ -71,7 +71,6 @@ pub fn runWhois(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var client = client_socket.openTcpClient(
                 ctx.io,
@@ -83,8 +82,8 @@ pub fn runWhois(
                     return WhoisError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP client");
-                    return WhoisError.NotImplemented;
+                    setUnsupported(failure, "TCP client");
+                    return WhoisError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "TCP client socket", null);
@@ -117,7 +116,6 @@ pub fn runWhoisWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try queryWithClient(
                 ctx,
                 options.query,
@@ -127,26 +125,6 @@ pub fn runWhoisWith(
             );
             return ctx.allocator.dupe(u8, "");
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) WhoisError!void {
-    if (options.device != null or options.source_ethernet != null or
-        options.destination_ethernet != null)
-    {
-        setNotImplemented(failure, "virtual TCP client");
-        return WhoisError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "TCP IP options");
-        return WhoisError.NotImplemented;
-    }
-    if (options.source_ip != null or options.source_port != 0) {
-        setNotImplemented(failure, "TCP local binding");
-        return WhoisError.NotImplemented;
     }
 }
 
@@ -266,8 +244,8 @@ pub fn queryWithClient(
     client.write(request) catch |write_error| switch (write_error) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotImplemented => {
-            setNotImplemented(failure, "TCP send");
-            return WhoisError.NotImplemented;
+            setUnsupported(failure, "TCP send");
+            return WhoisError.Unsupported;
         },
         else => {
             setOperationFailure(failure, "TCP send");
@@ -301,8 +279,8 @@ pub fn queryWithClient(
             switch (read_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "TCP receive");
-                    return WhoisError.NotImplemented;
+                    setUnsupported(failure, "TCP receive");
+                    return WhoisError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "TCP receive");
@@ -407,8 +385,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -588,7 +566,7 @@ test "t196_timeout_zero_disables_deadline" {
     try std.testing.expectEqualStrings("ok", t.stdoutText());
 }
 
-test "t196_rejects_unsupported_transport_and_invalid_values" {
+test "t196_invalid_values_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     var fake = FakeTcpClient.init(t.ctx.allocator, &.{});
@@ -613,40 +591,38 @@ test "t196_rejects_unsupported_transport_and_invalid_values" {
             &failure,
         ),
     );
-    try std.testing.expectError(
-        WhoisError.NotImplemented,
-        runWhoisWith(
-            &t.ctx,
-            &.{ "-i", "192.0.2.43", "-q", "example.org", "-d", "eth0" },
-            &fake,
-            &failure,
-        ),
+    const virtual = try parseOptions(
+        &t.ctx,
+        &.{ "-i", "192.0.2.43", "-q", "example.org", "-d", "eth0" },
+        &failure,
     );
-    try std.testing.expectError(
-        WhoisError.NotImplemented,
-        runWhoisWith(
-            &t.ctx,
-            &.{ "-i", "192.0.2.43", "-q", "example.org", "-I", "192.0.2.10" },
-            &fake,
-            &failure,
-        ),
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
+    const local = try parseOptions(
+        &t.ctx,
+        &.{
+            "-i", "192.0.2.43",
+            "-q", "example.org",
+            "-I", "192.0.2.10",
+            "-P", "12345",
+            "-o", "00",
+        },
+        &failure,
     );
-    try std.testing.expectError(
-        WhoisError.NotImplemented,
-        runWhoisWith(
-            &t.ctx,
-            &.{ "-i", "192.0.2.43", "-q", "example.org", "-P", "12345" },
-            &fake,
-            &failure,
-        ),
-    );
-    try std.testing.expectError(
-        WhoisError.NotImplemented,
-        runWhoisWith(
-            &t.ctx,
-            &.{ "-i", "192.0.2.43", "-q", "example.org", "-o", "00" },
-            &fake,
-            &failure,
-        ),
-    );
+    switch (local) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            const info = buildSockInfo(options);
+            try std.testing.expect(info.local_ip != null);
+            try std.testing.expectEqual(@as(u16, 12345), info.local_port);
+            try std.testing.expectEqualStrings("00", info.ip4_options);
+        },
+    }
 }

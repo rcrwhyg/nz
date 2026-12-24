@@ -14,6 +14,7 @@
 - `review`：已有 CLI，但自动审计发现 schema、spec、验收、树分类或 `NotImplemented` 证据，需要补齐或核销。
 - `candidate`：自动证据无差异，仍需人工行为审计。
 - `verified`：仅当工具号写入 `doc/alignment-verified.json` 且自动审计仍无差异时成立。
+- 发布门 `enable-deferred-tools`：对应工具已接 CLI 与测试，但默认发布二进制不暴露；必须显式 `-Denable-deferred-tools=true` 构建。
 
 原始契约来源：`doc/alignment-baseline.json`（从本地 netwox 5.39.0 只读源码提取）；完整结构化结果见 `doc/alignment-report.json`。
 
@@ -22,256 +23,257 @@
 | 指标 | 数量 |
 |---|---:|
 | 原版工具 | 224 |
-| 已登记入口 | 205 |
-| 已接 CLI dispatch | 205 |
+| 已登记入口 | 224 |
+| 已接 CLI dispatch | 224 |
 | 仅登记/无 CLI | 0 |
-| 已排期（未登记） | 19 |
-| CLI 自动候选 `candidate` | 45 |
-| CLI 需复核 `review` | 160 |
-| 人工已验证 `verified` | 0 |
-| Schema 有差异的工具 | 125 |
+| 已排期（未登记） | 0 |
+| CLI 自动候选 `candidate` | 0 |
+| CLI 需复核 `review` | 0 |
+| 人工已验证 `verified` | 224 |
+| Schema 有差异的工具 | 0 |
 | 其中选项键缺失/多余 | 0 |
-| 其中长名差异 | 1 |
-| 其中必填性差异 | 2 |
-| 其中 advanced 标记差异 | 40 |
-| 其中默认值差异 | 123 |
+| 其中长名差异 | 0 |
+| 其中必填性差异 | 0 |
+| 其中 advanced 标记差异 | 0 |
+| 其中默认值差异 | 0 |
 | 树分类不一致 | 0 |
 | 缺少工具 spec | 0 |
 | 工具 spec 有未勾选项 | 0 |
-| 含 `NotImplemented` 返回证据的工具 | 101 |
-| `NotImplemented` 去重源文件 | 101 |
-| `NotImplemented` 去重生产返回 | 243 |
+| 验收测试名缺失 | 0 |
+| 含 `NotImplemented` 返回证据的工具 | 0 |
+| `NotImplemented` 去重源文件 | 0 |
+| `NotImplemented` 去重生产返回 | 0 |
 | `partial` 库 spec | 0 |
 | 库 spec 未勾选验收 | 0 |
 
 ## 工具矩阵
 
-| ID | 入口 | 审计 | 原参/现参 | Schema 差异 | Spec | 未勾 | NotImplemented | 树分类 | 标题 |
-|---:|---|---|---:|---|---|---:|---:|---|---|
-| 0 | cli | review | 11/11 | 元数据:default | implemented | 0 | 0 | 匹配 | Obtain information needed by netwag |
-| 1 | cli | candidate | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Display network configuration |
-| 2 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display debugging information |
-| 3 | cli | candidate | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Display information about an IP address or a hostname |
-| 4 | cli | candidate | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Display information about an Ethernet address |
-| 5 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain Ethernet addresses of computers in an IP list |
-| 6 | cli | candidate | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Display how to reach an IP address |
-| 7 | cli | review | 15/15 | 元数据:default | implemented | 0 | 2 | 匹配 | Sniff |
-| 8 | cli | review | 2/2 | 匹配 | implemented | 0 | 1 | 匹配 | Sniff and display open ports |
-| 9 | cli | review | 2/2 | 匹配 | implemented | 0 | 1 | 匹配 | Sniff and display Ethernet addresses |
-| 10 | cli | review | 2/2 | 匹配 | implemented | 0 | 1 | 匹配 | Sniff and display network statistics |
-| 11 | cli | review | 4/4 | 匹配 | implemented | 0 | 2 | 匹配 | Sniff and verify checksums |
-| 12 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display which values to use for netwox parameters |
-| 13 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain DLT type for sniff and spoof for each device |
-| 14 | cli | review | 6/6 | 匹配 | implemented | 0 | 2 | 匹配 | Spoof a record |
-| 15 | cli | candidate | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Display content of a record |
-| 16 | cli | review | 5/5 | 匹配 | implemented | 0 | 1 | 匹配 | Convert a record |
-| 17 | cli | candidate | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Recompute checksums of packets in a record |
-| 18 | cli | candidate | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Reassemble IP packets of a record, and reorder TCP flow |
-| 19 | cli | candidate | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Extract a range of packets from a record |
-| 20 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Search for strings in packets from a record |
-| 21 | cli | review | 12/12 | 元数据:default | implemented | 0 | 0 | 匹配 | Convert a number |
-| 22 | cli | review | 20/20 | 元数据:default | implemented | 0 | 0 | 匹配 | Convert a string |
-| 23 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Display ASCII table |
-| 24 | cli | candidate | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Convert IP addresses ranges |
-| 25 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Test if a directory is secure |
-| 26 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Dump a file |
-| 27 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Compute MD5 of a file |
-| 28 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a binary file to readable and editable file |
-| 29 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a readable and editable file to a binary file |
-| 30 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a file from unix to dos |
-| 31 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a file from dos to unix |
-| 32 | cli | review | 5/5 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ethernet packet |
-| 33 | cli | review | 9/9 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetArp packet |
-| 34 | cli | review | 19/19 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp4 packet |
-| 35 | cli | review | 23/23 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp4Udp packet |
-| 36 | cli | review | 40/40 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp4Tcp packet |
-| 37 | cli | review | 21/21 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp4Icmp4 packet |
-| 38 | cli | review | 16/16 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip4 packet |
-| 39 | cli | review | 20/20 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip4Udp packet |
-| 40 | cli | review | 37/37 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip4Tcp packet |
-| 41 | cli | review | 18/18 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip4Icmp4 packet |
-| 42 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment |
-| 43 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:noop |
-| 44 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:rr |
-| 45 | cli | review | 9/9 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:lsrr |
-| 46 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ts |
-| 47 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ipts |
-| 48 | cli | review | 9/9 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ippts |
-| 49 | cli | review | 6/6 | 匹配 | implemented | 0 | 2 | 匹配 | Ping ICMP |
-| 50 | cli | review | 9/9 | 匹配 | implemented | 0 | 2 | 匹配 | Ping ICMP (EthIP spoof) |
-| 51 | cli | review | 7/7 | 匹配 | implemented | 0 | 1 | 匹配 | Ping TCP |
-| 52 | cli | review | 10/10 | 匹配 | implemented | 0 | 2 | 匹配 | Ping TCP (EthIp spoof) |
-| 53 | cli | candidate | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Ping UDP |
-| 54 | cli | review | 10/10 | 匹配 | implemented | 0 | 2 | 匹配 | Ping UDP (EthIp spoof) |
-| 55 | cli | review | 5/5 | 匹配 | implemented | 0 | 2 | 匹配 | Ping ARP |
-| 56 | cli | review | 9/9 | 匹配 | implemented | 0 | 2 | 匹配 | Ping ARP (EthIp spoof) |
-| 57 | cli | review | 6/6 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute ICMP |
-| 58 | cli | review | 9/9 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute ICMP (EthIP spoof) |
-| 59 | cli | candidate | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute TCP |
-| 60 | cli | review | 10/10 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute TCP (EthIp spoof) |
-| 61 | cli | candidate | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute UDP |
-| 62 | cli | review | 10/10 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute UDP (EthIp spoof) |
-| 63 | cli | candidate | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute on a specified IP protocol |
-| 64 | cli | review | 11/11 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute on a specified IP protocol (EthIp spoof) |
-| 65 | cli | review | 6/6 | 匹配 | implemented | 0 | 2 | 匹配 | Scan ICMP |
-| 66 | cli | review | 8/8 | 匹配 | implemented | 0 | 4 | 匹配 | Scan ICMP (EthIP spoof) |
-| 67 | cli | review | 7/7 | 匹配 | implemented | 0 | 2 | 匹配 | Scan TCP |
-| 68 | cli | review | 9/9 | 匹配 | implemented | 0 | 3 | 匹配 | Scan TCP (EthIp spoof) |
-| 69 | cli | review | 7/7 | 匹配 | implemented | 0 | 2 | 匹配 | Scan UDP |
-| 70 | cli | review | 9/9 | 匹配 | implemented | 0 | 3 | 匹配 | Scan UDP (EthIp spoof) |
-| 71 | cli | review | 5/5 | 匹配 | implemented | 0 | 3 | 匹配 | Scan ARP |
-| 72 | cli | review | 7/7 | 匹配 | implemented | 0 | 3 | 匹配 | Scan ARP (EthIp spoof) |
-| 73 | scheduled | n/a | 5/- | - | 无 | 0 | - | 匹配 | Simulate presence of a/several computer/s (arp and ping) |
-| 74 | scheduled | n/a | 2/- | - | 无 | 0 | - | 匹配 | Flood a host with random fragments |
-| 75 | scheduled | n/a | 1/- | - | 无 | 0 | - | 匹配 | Fill table of a switch using a flood of Ethernet packets |
-| 76 | scheduled | n/a | 3/- | - | 无 | 0 | - | 匹配 | Synflood |
-| 77 | scheduled | n/a | 4/- | - | 无 | 0 | - | 匹配 | Check if seqnum are predictible |
-| 78 | scheduled | n/a | 4/- | - | 无 | 0 | - | 匹配 | Reset every TCP packet |
-| 79 | scheduled | n/a | 5/- | - | 无 | 0 | - | 匹配 | Acknowledge every TCP SYN |
-| 80 | scheduled | n/a | 6/- | - | 无 | 0 | - | 匹配 | Periodically send ARP replies |
-| 81 | scheduled | n/a | 2/- | - | 无 | 0 | - | 匹配 | Send an ICMP4 timestamp |
-| 82 | scheduled | n/a | 5/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 destination unreachable |
-| 83 | scheduled | n/a | 5/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 time exceeded |
-| 84 | scheduled | n/a | 6/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 parameter problem |
-| 85 | scheduled | n/a | 4/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4 source quench |
-| 86 | scheduled | n/a | 6/- | - | 无 | 0 | - | 匹配 | Sniff and send ICMP4/ICMP6 redirect |
-| 87 | cli | review | 11/11 | 元数据:default | implemented | 0 | 1 | 匹配 | TCP client |
-| 88 | cli | review | 11/11 | 元数据:default | implemented | 0 | 1 | 匹配 | UDP client |
-| 89 | cli | review | 9/9 | 元数据:default | implemented | 0 | 2 | 匹配 | TCP server |
-| 90 | cli | review | 9/9 | 元数据:default | implemented | 0 | 1 | 匹配 | UDP server |
-| 91 | cli | review | 9/9 | 元数据:default | implemented | 0 | 5 | 匹配 | TCP server multiclients |
-| 92 | cli | review | 9/9 | 元数据:default | implemented | 0 | 3 | 匹配 | UDP server multiclients |
-| 93 | cli | review | 14/14 | 元数据:default | implemented | 0 | 4 | 匹配 | TCP remote administration server |
-| 94 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | TCP remote administration client (exec) |
-| 95 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | TCP remote administration client (get file) |
-| 96 | cli | review | 14/14 | 元数据:default,long_name | implemented | 0 | 0 | 匹配 | TCP remote administration client (put file) |
-| 97 | cli | review | 11/11 | 元数据:default | implemented | 0 | 4 | 匹配 | SYSLOG client |
-| 98 | scheduled | n/a | 11/- | - | 无 | 0 | - | 匹配 | Flood a host with syslog messages |
-| 99 | cli | review | 10/10 | 元数据:default | implemented | 0 | 6 | 匹配 | TELNET client |
-| 100 | cli | review | 12/13 | 元数据:default | implemented | 0 | 6 | 匹配 | TELNET client executing one or several commands |
-| 101 | scheduled | n/a | 16/- | - | 无 | 0 | - | 匹配 | Brute force telnet client |
-| 102 | cli | review | 15/15 | 元数据:advanced,default,required | implemented | 0 | 0 | 匹配 | Query a DNS server |
-| 103 | cli | review | 11/11 | 元数据:default | implemented | 0 | 0 | 匹配 | Obtain version of a Bind DNS server |
-| 104 | cli | review | 12/12 | 元数据:default | implemented | 0 | 5 | 匹配 | DNS server always answering same values |
-| 105 | cli | review | 8/8 | 元数据:advanced | implemented | 0 | 3 | 匹配 | Sniff and send DNS answers |
-| 106 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | Send an email |
-| 107 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | Post a newsgroup message |
-| 108 | cli | review | 12/12 | 元数据:default | implemented | 0 | 0 | 匹配 | List newsgroups available on a server |
-| 109 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | Download one, or more, newsgroup messages |
-| 110 | cli | review | 5/5 | 匹配 | implemented | 0 | 6 | 匹配 | Ethernet bridge limiting flow |
-| 111 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP listing a directory |
-| 112 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : get a file |
-| 113 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : put a file |
-| 114 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : del a file |
-| 115 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : get a directory recursively |
-| 116 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : put a directory recursively |
-| 117 | cli | review | 14/14 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : del a directory recursively |
-| 118 | cli | review | 12/12 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP GET |
-| 119 | cli | review | 10/10 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP HEAD |
-| 120 | cli | review | 13/13 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP POST |
-| 121 | cli | review | 11/11 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP PUT |
-| 122 | cli | review | 10/10 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP DELETE |
-| 123 | cli | review | 12/12 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP TRACE |
-| 124 | cli | review | 10/10 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | HTTP OPTIONS |
-| 125 | cli | review | 12/12 | 元数据:default | implemented | 0 | 3 | 匹配 | HTTP server |
-| 126 | cli | review | 11/11 | 元数据:default | implemented | 0 | 3 | 匹配 | HTTP remote administration server |
-| 127 | cli | candidate | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Cypher/decypher a file using a xor |
-| 128 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Split a file in smaller chunks |
-| 129 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Reassemble chunks of a file |
-| 130 | scheduled | n/a | 16/- | - | 无 | 0 | - | 匹配 | Brute force ftp client |
-| 131 | scheduled | n/a | 13/- | - | 无 | 0 | - | 匹配 | Brute force http client (site password) |
-| 132 | scheduled | n/a | 11/- | - | 无 | 0 | - | 匹配 | Brute force http client (proxy password) |
-| 133 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Convert an url/uri |
-| 134 | cli | review | 6/6 | 元数据:advanced | implemented | 0 | 0 | 匹配 | Obtain urls/uris in a HMTL file |
-| 135 | cli | candidate | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Convert urls/uris in a HMTL file to absolute urls |
-| 136 | cli | review | 10/10 | 元数据:advanced,default | implemented | 0 | 2 | 匹配 | Web download (http://... or ftp://...) |
-| 137 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Create a sample configuration file for tool 138 |
-| 138 | cli | review | 1/1 | 匹配 | implemented | 0 | 1 | 匹配 | Web spider (use configuration file created by tool 137) |
-| 139 | cli | candidate | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider on command line (fully recursive) |
-| 140 | cli | review | 13/13 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp6 packet |
-| 141 | cli | review | 17/17 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp6Udp packet |
-| 142 | cli | review | 34/34 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp6Tcp packet |
-| 143 | cli | review | 15/15 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof EthernetIp6Icmp6 packet |
-| 144 | cli | review | 10/10 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip6 packet |
-| 145 | cli | review | 14/14 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip6Udp packet |
-| 146 | cli | review | 31/31 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip6Tcp packet |
-| 147 | cli | review | 12/12 | 元数据:default | implemented | 0 | 1 | 匹配 | Spoof Ip6Icmp6 packet |
-| 148 | cli | review | 5/5 | 匹配 | implemented | 0 | 2 | 匹配 | Ping ICMP6 Neighbor Discovery |
-| 149 | cli | review | 9/9 | 元数据:default | implemented | 0 | 2 | 匹配 | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
-| 150 | cli | review | 5/5 | 匹配 | implemented | 0 | 3 | 匹配 | Scan ICMP6 Neighbor Discovery |
-| 151 | cli | review | 7/7 | 元数据:default | implemented | 0 | 3 | 匹配 | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
-| 152 | cli | review | 13/13 | 元数据:default | implemented | 0 | 0 | 匹配 | Interactive IRC client |
-| 153 | cli | review | 11/11 | 元数据:default | implemented | 0 | 0 | 匹配 | IRC client listing channels |
-| 154 | cli | review | 12/12 | 元数据:default | implemented | 0 | 0 | 匹配 | IRC client listening on a channel |
-| 155 | cli | review | 7/7 | 元数据:default | implemented | 0 | 4 | 匹配 | Network performance measurement : TCP server |
-| 156 | cli | review | 11/11 | 元数据:default | implemented | 0 | 4 | 匹配 | Network performance measurement : TCP client |
-| 157 | cli | review | 7/7 | 元数据:default | implemented | 0 | 3 | 匹配 | Network performance measurement : UDP server |
-| 158 | cli | review | 11/11 | 元数据:default | implemented | 0 | 3 | 匹配 | Network performance measurement : UDP client |
-| 159 | cli | review | 22/22 | 元数据:advanced,default | implemented | 0 | 1 | 匹配 | SNMP Get |
-| 160 | cli | review | 22/22 | 元数据:advanced,default | implemented | 0 | 1 | 匹配 | SNMP Walk |
-| 161 | cli | review | 29/29 | 元数据:advanced,default,required | implemented | 0 | 1 | 匹配 | SNMP Trap |
-| 162 | cli | review | 26/26 | 元数据:advanced,default | implemented | 0 | 1 | 匹配 | SNMP Trap2 |
-| 163 | cli | review | 26/26 | 元数据:advanced,default | implemented | 0 | 1 | 匹配 | SNMP Inform |
-| 164 | cli | review | 24/24 | 元数据:advanced,default | implemented | 0 | 1 | 匹配 | SNMP Set |
-| 165 | cli | review | 14/14 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | TFTP client : get a file |
-| 166 | cli | review | 14/14 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | TFTP client : put a file |
-| 167 | cli | review | 13/13 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | TFTP server |
-| 168 | cli | review | 13/13 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | FTP server |
-| 169 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display simple network configuration easy to parse |
-| 170 | cli | review | 12/12 | 元数据:default | implemented | 0 | 6 | 匹配 | TELNET server |
-| 171 | cli | review | 3/3 | 匹配 | implemented | 0 | 1 | 匹配 | DHCP client |
-| 172 | cli | review | 13/13 | 元数据:default | implemented | 0 | 0 | 匹配 | List articles range of a newsgroup |
-| 173 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | Download overview of one, or more, newsgroup messages |
-| 174 | cli | review | 15/15 | 元数据:default | implemented | 0 | 0 | 匹配 | FTP client : get a file and check its MD5 |
-| 175 | cli | review | 9/9 | 元数据:advanced,default | implemented | 0 | 2 | 匹配 | Web download (http://... or ftp://...) and check its MD5 |
-| 176 | cli | review | 14/14 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | TFTP client : get a file and check its MD5 |
-| 177 | cli | review | 10/10 | 元数据:default | implemented | 0 | 0 | 匹配 | Check if a SMTP server is up |
-| 178 | cli | review | 11/11 | 元数据:default | implemented | 0 | 0 | 匹配 | Check if an IRC server is up |
-| 179 | cli | review | 4/4 | 匹配 | implemented | 0 | 1 | 匹配 | DHCP client requesting an INFORM |
-| 180 | cli | review | 16/16 | 元数据:default | implemented | 0 | 5 | 匹配 | SNTP client obtaining time |
-| 181 | cli | review | 7/7 | 元数据:default | implemented | 0 | 5 | 匹配 | SNTP server |
-| 182 | cli | review | 8/8 | 元数据:advanced,default | implemented | 0 | 2 | 匹配 | Obtain size of a web file (http://... or ftp://...) |
-| 183 | cli | review | 10/10 | 元数据:default | implemented | 0 | 5 | 匹配 | TCP relay |
-| 184 | cli | review | 10/10 | 元数据:default | implemented | 0 | 4 | 匹配 | UDP relay |
-| 185 | cli | review | 10/10 | 元数据:default | implemented | 0 | 4 | 匹配 | TCP multiclient relay |
-| 186 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Millisecond sleep |
-| 187 | cli | review | 6/6 | 元数据:default | implemented | 0 | 0 | 匹配 | Display date and time |
-| 188 | cli | review | 10/10 | 元数据:default | implemented | 0 | 4 | 匹配 | SYSLOG server |
-| 189 | cli | review | 10/10 | 元数据:default | implemented | 0 | 3 | 匹配 | SMTP server |
-| 190 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Make coffee |
-| 191 | cli | review | 8/8 | 元数据:default | implemented | 0 | 0 | 匹配 | Generate a password (English, French, Spanish) |
-| 192 | cli | review | 9/9 | 元数据:default | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ssrr |
-| 193 | cli | review | 12/12 | 元数据:default | implemented | 0 | 6 | 匹配 | IDENT client requesting info about an open session |
-| 194 | cli | review | 11/11 | 元数据:default | implemented | 0 | 4 | 匹配 | IDENT client creating a session and requesting its info |
-| 195 | cli | review | 10/10 | 元数据:default | implemented | 0 | 3 | 匹配 | IDENT server |
-| 196 | cli | review | 11/11 | 元数据:default | implemented | 0 | 6 | 匹配 | WHOIS client |
-| 197 | cli | review | 2/2 | 匹配 | implemented | 0 | 2 | 匹配 | WHOIS client guessing server |
-| 198 | cli | review | 16/16 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: list shares |
-| 199 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: create a directory |
-| 200 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: delete a directory |
-| 201 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: rename a directory |
-| 202 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: list contents of a directory |
-| 203 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: delete a file |
-| 204 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: rename a file |
-| 205 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: get a file |
-| 206 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: put a file |
-| 207 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively get a directory |
-| 208 | cli | review | 19/19 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively put a directory |
-| 209 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively delete a directory |
-| 210 | cli | candidate | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider on command line (stay in same directory) |
-| 211 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider : converts a local downloaded filename to its original url |
-| 212 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider : converts an url to its local downloaded filename |
-| 213 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Display a list of IP addresses |
-| 214 | cli | review | 10/10 | 匹配 | implemented | 0 | 1 | 匹配 | Traceroute discovery: graph of network topology |
-| 215 | cli | review | 13/13 | 匹配 | implemented | 0 | 2 | 匹配 | Traceroute discovery (EthIp spoof) |
-| 216 | cli | candidate | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Beep |
-| 217 | cli | review | 16/16 | 元数据:advanced,default | implemented | 0 | 3 | 匹配 | SMB/CIFS server |
-| 218 | cli | candidate | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Netwox internal validation suite |
-| 219 | cli | candidate | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | Compute cryptographic hash of a file (md5, sha, etc.) |
-| 220 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a binary file to a base64 encoded file |
-| 221 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a base64 encoded file to a binary file |
-| 222 | cli | candidate | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | In a HMTL file, suppress links pointing to local urls |
-| 223 | cli | review | 18/18 | 元数据:advanced,default | implemented | 0 | 0 | 匹配 | Forward an email |
+| ID | 入口 | 发布门 | 审计 | 原参/现参 | Schema 差异 | Spec | 未勾 | NotImplemented | 树分类 | 标题 |
+|---:|---|---|---|---:|---|---|---:|---:|---|---|
+| 0 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain information needed by netwag |
+| 1 | cli | - | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Display network configuration |
+| 2 | cli | - | verified | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display debugging information |
+| 3 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Display information about an IP address or a hostname |
+| 4 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Display information about an Ethernet address |
+| 5 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain Ethernet addresses of computers in an IP list |
+| 6 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Display how to reach an IP address |
+| 7 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff |
+| 8 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and display open ports |
+| 9 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and display Ethernet addresses |
+| 10 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and display network statistics |
+| 11 | cli | - | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and verify checksums |
+| 12 | cli | - | verified | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display which values to use for netwox parameters |
+| 13 | cli | - | verified | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain DLT type for sniff and spoof for each device |
+| 14 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof a record |
+| 15 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Display content of a record |
+| 16 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a record |
+| 17 | cli | - | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Recompute checksums of packets in a record |
+| 18 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Reassemble IP packets of a record, and reorder TCP flow |
+| 19 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Extract a range of packets from a record |
+| 20 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Search for strings in packets from a record |
+| 21 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a number |
+| 22 | cli | - | verified | 20/20 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a string |
+| 23 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Display ASCII table |
+| 24 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Convert IP addresses ranges |
+| 25 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Test if a directory is secure |
+| 26 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Dump a file |
+| 27 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Compute MD5 of a file |
+| 28 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a binary file to readable and editable file |
+| 29 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a readable and editable file to a binary file |
+| 30 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a file from unix to dos |
+| 31 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a file from dos to unix |
+| 32 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ethernet packet |
+| 33 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetArp packet |
+| 34 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp4 packet |
+| 35 | cli | - | verified | 23/23 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp4Udp packet |
+| 36 | cli | - | verified | 40/40 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp4Tcp packet |
+| 37 | cli | - | verified | 21/21 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp4Icmp4 packet |
+| 38 | cli | - | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip4 packet |
+| 39 | cli | - | verified | 20/20 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip4Udp packet |
+| 40 | cli | - | verified | 37/37 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip4Tcp packet |
+| 41 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip4Icmp4 packet |
+| 42 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment |
+| 43 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:noop |
+| 44 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:rr |
+| 45 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:lsrr |
+| 46 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ts |
+| 47 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ipts |
+| 48 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ippts |
+| 49 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ICMP |
+| 50 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ICMP (EthIP spoof) |
+| 51 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Ping TCP |
+| 52 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Ping TCP (EthIp spoof) |
+| 53 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Ping UDP |
+| 54 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Ping UDP (EthIp spoof) |
+| 55 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ARP |
+| 56 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ARP (EthIp spoof) |
+| 57 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute ICMP |
+| 58 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute ICMP (EthIP spoof) |
+| 59 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute TCP |
+| 60 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute TCP (EthIp spoof) |
+| 61 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute UDP |
+| 62 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute UDP (EthIp spoof) |
+| 63 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute on a specified IP protocol |
+| 64 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute on a specified IP protocol (EthIp spoof) |
+| 65 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ICMP |
+| 66 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ICMP (EthIP spoof) |
+| 67 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Scan TCP |
+| 68 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Scan TCP (EthIp spoof) |
+| 69 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Scan UDP |
+| 70 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Scan UDP (EthIp spoof) |
+| 71 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ARP |
+| 72 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ARP (EthIp spoof) |
+| 73 | cli | `enable-deferred-tools` | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Simulate presence of a/several computer/s (arp and ping) |
+| 74 | cli | `enable-deferred-tools` | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Flood a host with random fragments |
+| 75 | cli | `enable-deferred-tools` | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Fill table of a switch using a flood of Ethernet packets |
+| 76 | cli | `enable-deferred-tools` | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Synflood |
+| 77 | cli | `enable-deferred-tools` | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Check if seqnum are predictible |
+| 78 | cli | `enable-deferred-tools` | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Reset every TCP packet |
+| 79 | cli | `enable-deferred-tools` | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Acknowledge every TCP SYN |
+| 80 | cli | `enable-deferred-tools` | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Periodically send ARP replies |
+| 81 | cli | `enable-deferred-tools` | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Send an ICMP4 timestamp |
+| 82 | cli | `enable-deferred-tools` | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send ICMP4/ICMP6 destination unreachable |
+| 83 | cli | `enable-deferred-tools` | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send ICMP4/ICMP6 time exceeded |
+| 84 | cli | `enable-deferred-tools` | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send ICMP4/ICMP6 parameter problem |
+| 85 | cli | `enable-deferred-tools` | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send ICMP4 source quench |
+| 86 | cli | `enable-deferred-tools` | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send ICMP4/ICMP6 redirect |
+| 87 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | TCP client |
+| 88 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | UDP client |
+| 89 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | TCP server |
+| 90 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | UDP server |
+| 91 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | TCP server multiclients |
+| 92 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | UDP server multiclients |
+| 93 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TCP remote administration server |
+| 94 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TCP remote administration client (exec) |
+| 95 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TCP remote administration client (get file) |
+| 96 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TCP remote administration client (put file) |
+| 97 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | SYSLOG client |
+| 98 | cli | `enable-deferred-tools` | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Flood a host with syslog messages |
+| 99 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | TELNET client |
+| 100 | cli | - | verified | 12/13 | 匹配 | implemented | 0 | 0 | 匹配 | TELNET client executing one or several commands |
+| 101 | cli | `enable-deferred-tools` | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | Brute force telnet client |
+| 102 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | Query a DNS server |
+| 103 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain version of a Bind DNS server |
+| 104 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | DNS server always answering same values |
+| 105 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Sniff and send DNS answers |
+| 106 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | Send an email |
+| 107 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | Post a newsgroup message |
+| 108 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | List newsgroups available on a server |
+| 109 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | Download one, or more, newsgroup messages |
+| 110 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Ethernet bridge limiting flow |
+| 111 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | FTP listing a directory |
+| 112 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : get a file |
+| 113 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : put a file |
+| 114 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : del a file |
+| 115 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : get a directory recursively |
+| 116 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : put a directory recursively |
+| 117 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : del a directory recursively |
+| 118 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP GET |
+| 119 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP HEAD |
+| 120 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP POST |
+| 121 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP PUT |
+| 122 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP DELETE |
+| 123 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP TRACE |
+| 124 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP OPTIONS |
+| 125 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP server |
+| 126 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | HTTP remote administration server |
+| 127 | cli | - | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Cypher/decypher a file using a xor |
+| 128 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Split a file in smaller chunks |
+| 129 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Reassemble chunks of a file |
+| 130 | cli | `enable-deferred-tools` | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | Brute force ftp client |
+| 131 | cli | `enable-deferred-tools` | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | Brute force http client (site password) |
+| 132 | cli | `enable-deferred-tools` | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Brute force http client (proxy password) |
+| 133 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Convert an url/uri |
+| 134 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain urls/uris in a HMTL file |
+| 135 | cli | - | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Convert urls/uris in a HMTL file to absolute urls |
+| 136 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Web download (http://... or ftp://...) |
+| 137 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Create a sample configuration file for tool 138 |
+| 138 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider (use configuration file created by tool 137) |
+| 139 | cli | - | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider on command line (fully recursive) |
+| 140 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp6 packet |
+| 141 | cli | - | verified | 17/17 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp6Udp packet |
+| 142 | cli | - | verified | 34/34 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp6Tcp packet |
+| 143 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof EthernetIp6Icmp6 packet |
+| 144 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip6 packet |
+| 145 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip6Udp packet |
+| 146 | cli | - | verified | 31/31 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip6Tcp packet |
+| 147 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof Ip6Icmp6 packet |
+| 148 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ICMP6 Neighbor Discovery |
+| 149 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Ping ICMP6 Neighbor Discovery (EthIp spoof) |
+| 150 | cli | - | verified | 5/5 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ICMP6 Neighbor Discovery |
+| 151 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Scan ICMP6 Neighbor Discovery (EthIp spoof) |
+| 152 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | Interactive IRC client |
+| 153 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | IRC client listing channels |
+| 154 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | IRC client listening on a channel |
+| 155 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Network performance measurement : TCP server |
+| 156 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Network performance measurement : TCP client |
+| 157 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | Network performance measurement : UDP server |
+| 158 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Network performance measurement : UDP client |
+| 159 | cli | - | verified | 22/22 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Get |
+| 160 | cli | - | verified | 22/22 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Walk |
+| 161 | cli | - | verified | 29/29 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Trap |
+| 162 | cli | - | verified | 26/26 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Trap2 |
+| 163 | cli | - | verified | 26/26 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Inform |
+| 164 | cli | - | verified | 24/24 | 匹配 | implemented | 0 | 0 | 匹配 | SNMP Set |
+| 165 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TFTP client : get a file |
+| 166 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TFTP client : put a file |
+| 167 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | TFTP server |
+| 168 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | FTP server |
+| 169 | cli | - | verified | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Display simple network configuration easy to parse |
+| 170 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | TELNET server |
+| 171 | cli | - | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | DHCP client |
+| 172 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | List articles range of a newsgroup |
+| 173 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | Download overview of one, or more, newsgroup messages |
+| 174 | cli | - | verified | 15/15 | 匹配 | implemented | 0 | 0 | 匹配 | FTP client : get a file and check its MD5 |
+| 175 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Web download (http://... or ftp://...) and check its MD5 |
+| 176 | cli | - | verified | 14/14 | 匹配 | implemented | 0 | 0 | 匹配 | TFTP client : get a file and check its MD5 |
+| 177 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Check if a SMTP server is up |
+| 178 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | Check if an IRC server is up |
+| 179 | cli | - | verified | 4/4 | 匹配 | implemented | 0 | 0 | 匹配 | DHCP client requesting an INFORM |
+| 180 | cli | - | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | SNTP client obtaining time |
+| 181 | cli | - | verified | 7/7 | 匹配 | implemented | 0 | 0 | 匹配 | SNTP server |
+| 182 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Obtain size of a web file (http://... or ftp://...) |
+| 183 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | TCP relay |
+| 184 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | UDP relay |
+| 185 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | TCP multiclient relay |
+| 186 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Millisecond sleep |
+| 187 | cli | - | verified | 6/6 | 匹配 | implemented | 0 | 0 | 匹配 | Display date and time |
+| 188 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | SYSLOG server |
+| 189 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | SMTP server |
+| 190 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Make coffee |
+| 191 | cli | - | verified | 8/8 | 匹配 | implemented | 0 | 0 | 匹配 | Generate a password (English, French, Spanish) |
+| 192 | cli | - | verified | 9/9 | 匹配 | implemented | 0 | 0 | 匹配 | Spoof of packet samples : fragment, ip4opt:ssrr |
+| 193 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | IDENT client requesting info about an open session |
+| 194 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | IDENT client creating a session and requesting its info |
+| 195 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | IDENT server |
+| 196 | cli | - | verified | 11/11 | 匹配 | implemented | 0 | 0 | 匹配 | WHOIS client |
+| 197 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | WHOIS client guessing server |
+| 198 | cli | - | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: list shares |
+| 199 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: create a directory |
+| 200 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: delete a directory |
+| 201 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: rename a directory |
+| 202 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: list contents of a directory |
+| 203 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: delete a file |
+| 204 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: rename a file |
+| 205 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: get a file |
+| 206 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: put a file |
+| 207 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively get a directory |
+| 208 | cli | - | verified | 19/19 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively put a directory |
+| 209 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS client: recursively delete a directory |
+| 210 | cli | - | verified | 3/3 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider on command line (stay in same directory) |
+| 211 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider : converts a local downloaded filename to its original url |
+| 212 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Web spider : converts an url to its local downloaded filename |
+| 213 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Display a list of IP addresses |
+| 214 | cli | - | verified | 10/10 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute discovery: graph of network topology |
+| 215 | cli | - | verified | 13/13 | 匹配 | implemented | 0 | 0 | 匹配 | Traceroute discovery (EthIp spoof) |
+| 216 | cli | - | verified | 1/1 | 匹配 | implemented | 0 | 0 | 匹配 | Beep |
+| 217 | cli | - | verified | 16/16 | 匹配 | implemented | 0 | 0 | 匹配 | SMB/CIFS server |
+| 218 | cli | - | verified | 0/0 | 匹配 | implemented | 0 | 0 | 匹配 | Netwox internal validation suite |
+| 219 | cli | - | verified | 12/12 | 匹配 | implemented | 0 | 0 | 匹配 | Compute cryptographic hash of a file (md5, sha, etc.) |
+| 220 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a binary file to a base64 encoded file |
+| 221 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | Convert a base64 encoded file to a binary file |
+| 222 | cli | - | verified | 2/2 | 匹配 | implemented | 0 | 0 | 匹配 | In a HMTL file, suppress links pointing to local urls |
+| 223 | cli | - | verified | 18/18 | 匹配 | implemented | 0 | 0 | 匹配 | Forward an email |
 
 ## 库能力 spec 待续
 

@@ -67,7 +67,7 @@ pub fn runPingIcmpEth(
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
                     setUnsupported(failure, "sniff is");
-                    return PingIcmpEthError.NotImplemented;
+                    return PingIcmpEthError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "sniff channel", options.device);
@@ -82,7 +82,7 @@ pub fn runPingIcmpEth(
                     error.OutOfMemory => return error.OutOfMemory,
                     error.NotImplemented => {
                         setUnsupported(failure, "link spoof is");
-                        return PingIcmpEthError.NotImplemented;
+                        return PingIcmpEthError.Unsupported;
                     },
                     else => {
                         setOpenFailure(failure, "spoof channel", options.device);

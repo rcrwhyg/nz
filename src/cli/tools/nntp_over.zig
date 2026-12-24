@@ -44,10 +44,6 @@ pub fn runNntpOver(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try nntp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             var client = try nntp_common.openTcp(
                 ctx,
                 options.connection,
@@ -73,10 +69,6 @@ pub fn runNntpOverWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try nntp_common.ensureTransportSupported(
-                options.connection,
-                failure,
-            );
             try downloadOverview(ctx, options, client, failure);
             return nntp_common.emptyResult(ctx);
         },

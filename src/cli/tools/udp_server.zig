@@ -25,8 +25,8 @@ const AddressFamily = client_socket.AddressFamily;
 pub const UdpServerError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟服务端或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 监听、收发或键盘通道失败。
     Channel,
     /// 标准输出失败。
@@ -299,8 +299,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP server");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP server");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP server socket");
@@ -320,8 +320,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {

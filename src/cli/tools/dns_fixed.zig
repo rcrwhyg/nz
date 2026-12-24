@@ -28,8 +28,8 @@ const default_dns_port: u16 = 53;
 pub const DnsFixedError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 套接字打开、接收或发送失败。
     Channel,
     /// 屏幕输出失败。
@@ -68,7 +68,6 @@ pub fn runDnsFixed(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             const info = buildSockInfo(options);
             var server = client_socket.openUdpServer(
                 ctx.io,
@@ -80,8 +79,8 @@ pub fn runDnsFixed(
                     return DnsFixedError.Parse;
                 },
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP server");
-                    return DnsFixedError.NotImplemented;
+                    setUnsupported(failure, "UDP server");
+                    return DnsFixedError.Unsupported;
                 },
                 else => {
                     setOpenFailure(failure, "UDP server socket", null);
@@ -108,24 +107,9 @@ pub fn runDnsFixedWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try ensureTransportSupported(options, failure);
             try serve(ctx, options, server, failure);
             return ctx.allocator.dupe(u8, "");
         },
-    }
-}
-
-fn ensureTransportSupported(
-    options: Options,
-    failure: ?*Fail,
-) DnsFixedError!void {
-    if (options.device != null or options.source_ethernet != null) {
-        setNotImplemented(failure, "virtual UDP server");
-        return DnsFixedError.NotImplemented;
-    }
-    if (options.ip4_options.len != 0 or options.ip6_extensions.len != 0) {
-        setNotImplemented(failure, "UDP IP options");
-        return DnsFixedError.NotImplemented;
     }
 }
 
@@ -256,8 +240,8 @@ fn serve(
             switch (receive_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP receive");
-                    return DnsFixedError.NotImplemented;
+                    setUnsupported(failure, "UDP receive");
+                    return DnsFixedError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "UDP receive");
@@ -296,6 +280,7 @@ fn handleDatagram(
         .authority_name_server = options.authority_name_server,
         .authority_name_server_ip = options.authority_name_server_ip,
         .ttl = options.ttl,
+        // 工具 104 对齐上游：不支持的类型返回 RCODE=NOTIMP。
         .ignore_unimplemented = false,
     }) catch |answer_error| switch (answer_error) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -313,8 +298,8 @@ fn handleDatagram(
             ) catch |send_error| switch (send_error) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotImplemented => {
-                    setNotImplemented(failure, "UDP send");
-                    return DnsFixedError.NotImplemented;
+                    setUnsupported(failure, "UDP send");
+                    return DnsFixedError.Unsupported;
                 },
                 else => {
                     setOperationFailure(failure, "UDP send");
@@ -402,8 +387,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOpenFailure(
@@ -682,7 +667,7 @@ test "t104_ignores_malformed_and_displays_valid_packets" {
     try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "203.0.113.10") != null);
 }
 
-test "t104_server_options_and_unsupported_transport" {
+test "t104_server_options_and_supported_transport" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const parsed = try parseOptions(
@@ -734,10 +719,16 @@ test "t104_server_options_and_unsupported_transport" {
         "-A", "203.0.113.53",
         "-d", "eth0",
     };
-    try std.testing.expectError(
-        DnsFixedError.NotImplemented,
-        runDnsFixedWith(&t.ctx, &virtual_args, &fake, &failure),
-    );
+    const virtual = try parseOptions(&t.ctx, &virtual_args, &failure);
+    switch (virtual) {
+        .help => return error.TestUnexpectedResult,
+        .options => |options| {
+            try std.testing.expectEqual(
+                client_socket.InitMode.virt,
+                buildSockInfo(options).init_mode,
+            );
+        },
+    }
     const options_args = [_][]const u8{
         "-h", "host.example",
         "-H", "203.0.113.10",
@@ -745,8 +736,14 @@ test "t104_server_options_and_unsupported_transport" {
         "-A", "203.0.113.53",
         "-o", "00",
     };
-    try std.testing.expectError(
-        DnsFixedError.NotImplemented,
-        runDnsFixedWith(&t.ctx, &options_args, &fake, &failure),
-    );
+    const options = try parseOptions(&t.ctx, &options_args, &failure);
+    switch (options) {
+        .help => return error.TestUnexpectedResult,
+        .options => |parsed_options| {
+            try std.testing.expectEqualStrings(
+                "00",
+                buildSockInfo(parsed_options).ip4_options,
+            );
+        },
+    }
 }

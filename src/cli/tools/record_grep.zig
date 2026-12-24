@@ -116,16 +116,34 @@ fn parseOptions(
                 }
                 return RecordGrepError.Parse;
             };
-            const is_string = values.getBool('S') orelse false;
-            const is_mixed = values.getBool('M') orelse false;
-            const is_regexp = values.getBool('R') orelse false;
+            const search_options = [_]struct { key: u8, mode: Mode }{
+                .{ .key = 'S', .mode = .string },
+                .{ .key = 'M', .mode = .mixed },
+                .{ .key = 'R', .mode = .regexp },
+            };
+            var selected_mode: ?Mode = null;
             var selected: u8 = 0;
-            if (is_string) selected += 1;
-            if (is_mixed) selected += 1;
-            if (is_regexp) selected += 1;
+            for (search_options) |option| {
+                if (!values.isset(option.key)) continue;
+                if (!(values.getBool(option.key) orelse false)) continue;
+                selected_mode = option.mode;
+                selected += 1;
+            }
             if (selected > 1) {
                 if (failure) |f| f.* = .{ .conflict = "search options" };
                 return RecordGrepError.Parse;
+            }
+            if (selected == 0) {
+                if (!values.isset('S') and
+                    (values.getBool('S') orelse false))
+                {
+                    selected_mode = .string;
+                } else {
+                    if (failure) |f| {
+                        f.* = .{ .invalid_argument = "one search mode" };
+                    }
+                    return RecordGrepError.Parse;
+                }
             }
             return .{ .options = .{
                 .source_path = values.getString('f').?,
@@ -133,7 +151,7 @@ fn parseOptions(
                 .encoding = encoding,
                 .pattern = values.getString('p').?,
                 .case_sensitive = values.getBool('c') orelse false,
-                .mode = if (is_mixed) .mixed else if (is_regexp) .regexp else .string,
+                .mode = selected_mode.?,
             } };
         },
     }

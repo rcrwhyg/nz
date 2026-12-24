@@ -1,8 +1,8 @@
 //! 工具 14：按 record 发送报文（record-spoof）。
 //!
 //! 对照 `spec/netwox/record/014.md` 与 `tools/000014.c`：DLT 非 raw 时
-//! 走链路发送；当前 v1 生产路径只开放 Linux 链路通道，raw IP 路径显式
-//! 未实现。测试通过假通道验证逐包发送、DLT 校验和 --keypress。
+//! 走链路发送；raw IP 记录走 `IpSpoof`。测试通过假通道验证逐包发送、
+//! DLT 校验和 --keypress。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -20,8 +20,8 @@ const RecordReader = nz_net.sys.RecordReader;
 pub const RecordSpoofError = error{
     /// 参数解析失败。
     Parse,
-    /// 依赖能力尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// spoof 通道打开或发送失败。
     Channel,
     /// record DLT 与通道 DLT 不一致。
@@ -60,10 +60,39 @@ pub fn runRecordSpoof(
         .help => |include_advanced| return formatHelp(ctx.allocator, include_advanced),
         .options => |options| {
             if (options.dlt_kind == .raw) {
-                if (failure) |f| {
-                    f.* = .{ .not_implemented = "raw IP spoof path is" };
-                }
-                return RecordSpoofError.NotImplemented;
+                const strategy = nz_net.net.spoof.IpSpoofStrategy.parse(
+                    options.spoofip,
+                ) orelse {
+                    if (failure) |f| {
+                        f.* = .{ .invalid_value = .{
+                            .field = "spoofip",
+                            .value = options.spoofip,
+                        } };
+                    }
+                    return RecordSpoofError.Parse;
+                };
+                var channel = nz_net.net.spoof.IpSpoof.open(
+                    ctx.io,
+                    ctx.allocator,
+                    strategy,
+                ) catch |open_error| switch (open_error) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {
+                        if (failure) |f| {
+                            f.* = .{
+                                .io_failure = .{
+                                    .operation = .open,
+                                    .subject = "IP spoof channel",
+                                },
+                            };
+                        }
+                        return RecordSpoofError.Channel;
+                    },
+                };
+                defer channel.close();
+                var keys = StdinKeyPress{};
+                try runWithOptions(ctx, options, &channel, &keys, failure);
+                return ctx.allocator.alloc(u8, 0);
             }
             if (options.dlt_kind != .ether) {
                 if (failure) |f| {
@@ -106,7 +135,7 @@ pub fn runRecordSpoof(
                             },
                         };
                     }
-                    return RecordSpoofError.NotImplemented;
+                    return RecordSpoofError.Channel;
                 },
                 else => {
                     if (failure) |f| {
@@ -424,6 +453,29 @@ test "t014_keypress_waits" {
     _ = try runRecordSpoofWith(&t.ctx, &.{ "-f", path, "-k" }, &channel, &keys, null);
     try std.testing.expectEqual(@as(usize, 2), keys.waits);
     try std.testing.expectEqual(@as(usize, 2), channel.sent.items.len);
+}
+
+test "t014_raw_dlt_uses_raw_spoof_channel" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const path = try tempPath(t.ctx.allocator, "raw");
+    defer deleteQuietly(t.ctx.io, path);
+    const packets = [_][]const u8{
+        &[_]u8{ 0x45, 0, 0, 20, 0, 0, 0, 0, 64, 17, 0, 0, 192, 0, 2, 1, 192, 0, 2, 2 },
+    };
+    try writeRecord(&t.ctx, path, &packets);
+    var channel = nz_net.net.spoof.FakeSpoof.init(t.ctx.allocator);
+    defer channel.deinit();
+    channel.dlt_type = .raw;
+    var keys = FakeKeys{};
+    _ = try runRecordSpoofWith(
+        &t.ctx,
+        &.{ "-f", path, "-t", "raw" },
+        &channel,
+        &keys,
+        null,
+    );
+    try std.testing.expectEqual(@as(usize, 1), channel.sent.items.len);
 }
 
 // spec `t014_stdin_flag_in_tool0`

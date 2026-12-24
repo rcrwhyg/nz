@@ -26,7 +26,7 @@ pub const SpoofIp6Icmp6Error = error{
     /// 参数解析失败。
     Parse,
     /// 平台暂无 raw/link 发送后端。
-    NotImplemented,
+    Unsupported,
     /// 通道打开或发送失败。
     Channel,
     /// IPv6/ICMPv6 组帧失败。
@@ -157,7 +157,10 @@ fn parseOptions(
             );
             errdefer header.deinit(ctx.allocator);
 
-            const type_text = values.getU32('o') orelse 128;
+            const type_text = if (values.isset('o'))
+                values.getU32('o').?
+            else
+                128;
             const icmp_kind = Icmp6Type.fromNumber(type_text) orelse {
                 setInvalid(failure, "icmp-type", "unsupported ICMPv6 type");
                 return SpoofIp6Icmp6Error.Parse;
@@ -219,7 +222,7 @@ fn runWithChannel(
                     },
                 };
             }
-            return SpoofIp6Icmp6Error.NotImplemented;
+            return SpoofIp6Icmp6Error.Unsupported;
         },
         else => {
             if (failure) |f| {

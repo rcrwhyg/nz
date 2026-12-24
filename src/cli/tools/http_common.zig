@@ -26,7 +26,7 @@ pub const Error = http.Error || error{
     /// 参数解析失败。
     Parse,
     /// 不支持的直连 scheme。
-    NotImplemented,
+    Unsupported,
     /// 本地输出文件打开失败。
     FileIo,
 };
@@ -210,6 +210,35 @@ pub fn executeHashReal(
         &request,
         alg,
     ) catch |request_error| failHttp(request_error, failure);
+}
+
+/// 执行一次 GET 并只返回 HTTP 状态码（后置 131/132 使用）。
+pub fn getStatusReal(
+    ctx: *RunCtx,
+    options: Options,
+    failure: ?*Fail,
+) Error!u16 {
+    var client = buildClient(ctx, options);
+    var request = prepareRequest(
+        ctx,
+        &client,
+        options,
+        .get,
+        null,
+        null,
+        failure,
+    ) catch |prepare_error| return prepare_error;
+    defer request.deinit(ctx.allocator);
+    var transport = try openRealTransport(ctx, &request, failure);
+    defer transport.close();
+    var response = client.execute(
+        &transport,
+        &request,
+        null,
+        null,
+    ) catch |request_error| return failHttp(request_error, failure);
+    defer response.deinit(ctx.allocator);
+    return response.status_code;
 }
 
 /// 注入 TCP 通道与解析器执行请求。
@@ -600,7 +629,7 @@ pub fn failHttp(
         },
         error.UnsupportedScheme => {
             setUnsupported(failure, "HTTP URI scheme");
-            return error.NotImplemented;
+            return error.Unsupported;
         },
         error.Channel => {
             setOperationFailure(failure, "HTTP channel");

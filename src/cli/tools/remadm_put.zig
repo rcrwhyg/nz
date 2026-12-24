@@ -20,8 +20,8 @@ const remadm = nz_net.net.remadm;
 pub const RemadmPutError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟客户端、本地绑定或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// TCP 或会话通道失败。
     Channel,
     /// 服务端认证、权限、超时或协议失败。
@@ -93,10 +93,6 @@ pub fn runRemadmPutWith(
             return formatHelp(ctx.allocator, include_advanced);
         },
         .options => |options| {
-            try client_common.ensureTransportSupported(
-                options.transport,
-                failure,
-            );
             const contents = try readSourceFile(
                 ctx,
                 options.src_file,
@@ -209,7 +205,7 @@ fn formatHelp(allocator: std.mem.Allocator, include_advanced: bool) ![]u8 {
     try buf.writeAll("\n  -i|--dst-ip        destination IP address (required)");
     try buf.writeAll("\n  -p|--dst-port      destination port (required)");
     try buf.writeAll("\n  -f|--src-file      local source file (required)");
-    try buf.writeAll("\n  -F|--dst-file      remote destination file (required)");
+    try buf.writeAll("\n  -F|--file          remote destination file (required)");
     try buf.writeAll("\n  -w|--password      remadm password (default: netwox)");
     try buf.writeAll("\n  -x|--cypher        enable weak XOR stream encryption (advanced)");
     try buf.writeAll("\n  -T|--timeout       timeout in seconds (advanced, default: 100)");
@@ -320,7 +316,7 @@ test "t096_puts_file" {
         "1234",
         "--src-file",
         source_path,
-        "--dst-file",
+        "--file",
         "remote/uploaded.txt",
     };
 

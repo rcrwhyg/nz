@@ -24,8 +24,8 @@ const SockInfo = client_socket.SockInfo;
 pub const UdpClientError = error{
     /// 参数解析失败。
     Parse,
-    /// 虚拟套接字或 IP 选项尚未实现。
-    NotImplemented,
+    /// 底层通道或平台不支持。
+    Unsupported,
     /// UDP 或键盘输入通道失败。
     Channel,
     /// 标准输出失败。
@@ -309,8 +309,8 @@ fn mapOpenError(
             return error.Parse;
         },
         error.NotImplemented => {
-            setNotImplemented(failure, "UDP client");
-            return error.NotImplemented;
+            setUnsupported(failure, "UDP client");
+            return error.Unsupported;
         },
         else => {
             setOperationFailure(failure, "UDP client socket");
@@ -330,8 +330,8 @@ fn setInvalid(failure: ?*Fail, field: []const u8, value: []const u8) void {
     }
 }
 
-fn setNotImplemented(failure: ?*Fail, subject: []const u8) void {
-    if (failure) |f| f.* = .{ .not_implemented = subject };
+fn setUnsupported(failure: ?*Fail, subject: []const u8) void {
+    if (failure) |f| f.* = .{ .unsupported = .{ .subject = subject, .platform = true } };
 }
 
 fn setOperationFailure(failure: ?*Fail, operation: []const u8) void {
