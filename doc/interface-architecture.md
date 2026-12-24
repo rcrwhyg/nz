@@ -1,6 +1,6 @@
 # 工具接口与多视图架构决策
 
-- 状态：方案 C 已确认；M0/M1/M2 已提交，M3 安全边界已实现待 review，M6 继续 UI 视图
+- 状态：方案 C 已确认；M0/M1/M2 与 M3 安全核心已提交，M3 compat 收口待 review，M6 继续 UI 视图
 - 日期：2026-12-21
 - 范围：人类 CLI、机器/AI、未来 native GUI/TUI 与工具 0 契约
 - 关联：[evolution.md](evolution.md) 的 E1/E7、[netwox/000.md](../spec/netwox/000.md)、[netwox/tool0.md](netwox/tool0.md)
@@ -54,13 +54,15 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
    - 工具 0 的能力模型与呈现/传输格式解耦；现有行协议只是一种呈现适配器，
      核心业务逻辑不得依赖其具体分隔符和字段排版。
    - M0 已确定：现代默认命令为 `catalog` / `schema` / `doc` / `complete` /
-     `form` / `run`；旧工具 0 与行协议只在显式 `compat` profile 保留到 M3。
+     `form` / `run`；旧工具 0 与行协议曾在显式 `compat` profile 保留到 M3，
+     现已在 M3 收口移除，`v0.1.0` 保存旧行为。
    - M1 已落地 `nz.catalog.v1` / `nz.tool.v1` / `nz.result.v1` /
      `nz.event.v1` / `nz.error.v1` 契约与共享 `ToolDescriptor`。
    - M2 已落地协作式会话运行时、有界事件/输入队列、显式背压与丢弃策略、
      确定性超时、取消、脱敏历史和 `nz.history.v1`；CLI 与库共用同一对象。
    - M3 已落地统一策略引擎：默认 `local` 最小权限、显式目标授权、restricted
-     启用、危险确认、dry-run、`nz.receipt.v1`、隐私保留和根模块防绕过。
+     启用、危险确认、dry-run、`nz.receipt.v1`、隐私保留和根模块防绕过；
+     compat 收口移除生产 compat profile 与构建开关，v0.1.0 保存旧行协议。
 
 ## 待定事项
 

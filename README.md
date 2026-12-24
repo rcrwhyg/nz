@@ -16,9 +16,9 @@ License: [GPL-3.0-only](LICENSE)
 | CLI | netwox | `nz` | Numeric tool IDs plus named subcommands |
 | GUI | netwag | `nz-gui` | Native GUI workbench after modernization M0-M5 (gate 6/M6), no webview |
 
-Phase 1 is complete and preserved by the immutable `v0.1.0` tag. All 224 CLI entries are dispatched and manually verified, including the information-only entry for tool 218. The 19 deferred audit/bruteforce tools are feature-gated and require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
+Phase 1 is complete and preserved by the immutable `v0.1.0` tag, including all 224 numeric entries and the legacy tool 0 line protocol. The 19 deferred audit/bruteforce tools in that tag require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
 
-Modernization M0/M1/M2 are committed. M3 adds a unified security gateway with `local`/`lab`/`privileged` capability profiles, scoped target authorization, restricted opt-in, mandatory confirmation for dangerous operations, dry-run plans, versioned audit receipts, privacy/retention rules and anti-bypass API boundaries; it is implemented and awaiting review. M4-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
+Modernization M0/M1/M2 and the M3 security core are committed. M3 adds a unified security gateway with `local`/`lab`/`privileged` capability profiles, scoped target authorization, restricted opt-in, mandatory confirmation for dangerous operations, dry-run plans, versioned audit receipts, privacy/retention rules and anti-bypass API boundaries. The M3 compat close-out is implemented and awaiting review: `nz compat` and `-Denable-compat-profile` are gone from the modern product. M4-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
@@ -37,7 +37,7 @@ The local `netw-ib-ox-ag-5.39.0/` tree is read-only and gitignored.
 
 ## Modern CLI
 
-The default profile is `modern`. The phase-1 compatibility surface is explicit and can be compiled out with `-Denable-compat-profile=false`:
+`modern` is the only runtime profile. Phase-1 numeric commands and tool 0 live only in the immutable `v0.1.0` tag:
 
 ```bash
 nz catalog --json
@@ -46,7 +46,6 @@ nz doc file-md5
 nz run --output json --timeout-ms 10000 --drop-policy block file-md5 -f README.md
 nz run --output json --capability-profile privileged --authorize device:eth0 --dry-run sniff --device eth0
 nz run --output ndjson file-md5 -f README.md
-nz compat 27 -f README.md
 ```
 
 The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`, `privacy`, `security`, `session`, `session_protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types and golden byte assertions.

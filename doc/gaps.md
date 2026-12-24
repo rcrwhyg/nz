@@ -9,17 +9,22 @@
 
 ## 待 review
 
-- **M3 安全执行、隐私与外部接口边界（实现完成）**：统一策略引擎
+- **M3 compat 收口（待 review）**：生产 `compat` profile、`runCompat`、
+  `compatCatalogText` 与 `-Denable-compat-profile` 已移除；`compat`
+  子命令与 `--profile compat` 明确返回 M3 移除错误；224 个 descriptor 的
+  当前 `compat_available` 恒为 false。第一阶段源码与对齐测试保留为
+  test-only 的 `v0.1.0` 审计证据，不进入生产路径。
+- **M3 安全执行、隐私与外部接口边界（安全核心已提交 `f0d09e9`）**：统一策略引擎
   `security.zig` 提供 `local`/`lab`/`privileged` profile、目标范围授权、
   restricted 显式启用、危险操作确认、dry-run 计划与 `nz.receipt.v1` 回执；
   `privacy.zig` 统一秘密脱敏、载荷导出与保留策略；`api` 所有入口强制经过
-  策略，根模块隐藏内部执行直通。13 条验收测试详见
+  策略，根模块隐藏内部执行直通。15 条验收测试详见
   [m3-security-boundary.md](../spec/modern/m3-security-boundary.md)。
 
 ## 已关闭
 
 - **现代化 M0 契约（方案 `1A + 2A + 3A`）**：默认 `modern` profile；`compat`
-  显式选择、承接未标为 `remove` 的 208 项并在 M3 后移除；机器接口为
+  曾显式承接未标为 `remove` 的 208 项，已在 M3 收口移除；机器接口为
   `catalog`/`schema`/`doc`/`complete`/
   `form`/`run` 加共享 Zig 库 API；统一 `nz.*.v1` 契约、结构化错误和逐工具
   安全元数据。224 项去向见 [modern-disposition.md](modern-disposition.md)，
@@ -31,10 +36,11 @@
   [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **M2 会话运行时与资源模型（已提交并推送 `90485c2`）**：协作式会话状态机、
   有界事件/输入队列、显式背压与丢弃策略、逻辑时钟、取消/超时、资源指标和
-  秘密隔离；`nz run` 无命令文件/二次 kill，`compat` 仍保留工具 0 路径。
+  秘密隔离；`nz run` 无命令文件/二次 kill，M2 时的 `compat` 工具 0 路径
+  已在 M3 移除。
   验收沉淀于 [m2-session-runtime.md](../spec/modern/m2-session-runtime.md)。
 - **两阶段路线与现代化顺序（2026-12-23 拍板）**：闸 5 完整收口即第一阶段完成并打 tag 永久保留；随后主线按 `M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7` 进入现代化。下一阶段主旨是现代化工具，过时兼容和载体果断删除，现代接口、安全模型和协议果断新增；契约/版本、测试基础设施、安全元数据和性能基线在 M0-M4 按 [modernization.md](modernization.md) 的退出条件落地。
-- **工具接口架构（方案 C，2026-12-21 拍板；M0/M1/M2/M3 落地）**：人类、机器/AI、GUI 同为一等消费者；由单一 `ToolDescriptor` 派生 catalog/schema/doc/complete/form/help 与执行视图；机器/AI 使用版本化 JSON/NDJSON 和结构化错误；工具 0 能力由现代内置命令承接，旧行协议仅留 `compat` 到 M3。详见 [interface-architecture.md](interface-architecture.md) 与 [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
+- **工具接口架构（方案 C，2026-12-21 拍板；M0/M1/M2/M3 落地）**：人类、机器/AI、GUI 同为一等消费者；由单一 `ToolDescriptor` 派生 catalog/schema/doc/complete/form/help 与执行视图；机器/AI 使用版本化 JSON/NDJSON 和结构化错误；工具 0 能力由现代内置命令承接，旧行协议已在 M3 收口移除并由 `v0.1.0` 保存。详见 [interface-architecture.md](interface-architecture.md) 与 [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内
 - netwox 每工具 HTML：`tools/N.html`
@@ -45,7 +51,7 @@
 - 复刻口径：走“能力全集覆盖、非 1:1 克隆”路线
 - 许可证：按 GPL-3 路线推进（当前阶段不走 MIT/Apache）
 - ~~native GUI crate：egui~~（**作废**：Rust 独占生态；闸 6 前重新选型，见待拍板）
-- CLI 调用方式：第一阶段双模式保留在 `v0.1.0` 与显式 `compat` profile；现代默认使用 `nz run <name>`（M0 `1A`）
+- CLI 调用方式：第一阶段数字接口与工具 0 仅保存在 `v0.1.0`；M3 收口移除 `compat`，现代 CLI 只使用 `nz run <name>` 等现代命令（M0 `1A`）
 - 目标平台：Tier 1 = macOS aarch64 + Linux x86_64；Tier 2 = Windows + FreeBSD（不阻塞提交）
 - 包结构切分：**现在就拆**（Zig 路径依赖包：`lib/nz_net` + `lib/nz_arg` + 根包 CLI；GUI 包闸 6 建）
 - 工具参数解析：**自研 `nz-arg` 包**（MVP 含长名前缀 / argfile / MORE；`--kbd`/RADIO/Generate 后置）

@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：implemented（已提交并推送 `90485c2`；随后进入 M3）
+- 状态：implemented（已提交并推送 `90485c2`；M3 收口后移除 compat profile）
 - 前置：M0/M1 已提交并推送
 
 ## 目标
@@ -103,6 +103,8 @@
   控制事件挤掉。
 - `compat` profile 继续使用第一阶段工具 0 协议；现代默认路径不读取或删除
   命令文件，不调用 `kill`/`taskkill`。
+- M3 收口后 `compat` profile 已从生产面移除；本 spec 的 compat 描述属于
+  M2 历史范围，旧工具 0 路径只在 `v0.1.0` tag 保存。
 - 当前进程不提供常驻 daemon；未来 UI/Agent 在同一进程内持有 manager，
   以 `start`/`step`/`pause`/`resume`/`cancel`/事件队列驱动长时会话。
 
@@ -121,7 +123,6 @@
 ```bash
 zig build test
 zig build test -Denable-deferred-tools=true
-zig build test -Denable-compat-profile=false
 (cd lib/nz_net && zig build test)
 (cd lib/nz_arg && zig build test)
 python3 scripts/audit_structure.py --check

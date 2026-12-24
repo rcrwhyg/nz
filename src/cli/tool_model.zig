@@ -282,7 +282,7 @@ fn descriptorFromEntry(entry: ToolEntry) ?ToolDescriptor {
         .disposition = disposition.disposition,
         .modern_destination = disposition.destination,
         .modern_visibility = disposition.modern_visibility,
-        .compat_available = disposition.compat_available,
+        .compat_available = false,
         .schema = tool_schemas.schemaForTool(entry.id),
         .text = tool_schemas.textMetaForTool(entry.id),
         .safety = tool_security.forTool(entry.id) orelse return null,
@@ -319,23 +319,6 @@ pub fn catalogText(
         } else {
             try buf.writer.print("{s}\t{s}", .{ command.name, command.title });
         }
-    }
-    return buf.toOwnedSlice();
-}
-
-/// 渲染 compat profile 仍提供的入口（M0 `remove` 不再列出）。
-pub fn compatCatalogText(allocator: std.mem.Allocator) ![]u8 {
-    var buf: std.Io.Writer.Allocating = .init(allocator);
-    defer buf.deinit();
-    try buf.writer.writeAll("nz compat tools:");
-    for (registry.ALL_TOOL_ENTRIES) |entry| {
-        const disposition = tool_disposition.forTool(entry.id) orelse continue;
-        if (!disposition.compat_available) continue;
-        if (entry.publish == .deferred and !build_options.enable_deferred_tools) continue;
-        try buf.writer.print(
-            "\n  {d:>3}  {s}  ({s})",
-            .{ entry.id, entry.title, entry.suggested_name },
-        );
     }
     return buf.toOwnedSlice();
 }
@@ -827,6 +810,14 @@ test "m1_disposition_visibility_and_merge" {
 
     try std.testing.expect(!tool_disposition.forTool(21).?.compat_available);
     try std.testing.expect(!tool_disposition.forTool(93).?.compat_available);
+}
+
+test "m3_descriptors_compat_retired" {
+    var index: usize = 0;
+    while (index < count()) : (index += 1) {
+        const descriptor = descriptorAt(index) orelse return error.TestUnexpectedResult;
+        try std.testing.expect(!descriptor.compat_available);
+    }
 }
 
 test "m1_schema_json_matches_model" {

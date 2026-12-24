@@ -62,7 +62,7 @@ lib/nz_net/src/sdk.zig        公共假后端、packet/filter 类型与 golden �
 src/main.zig                  CLI 进程入口
 src/cli.zig                   CLI 库面与公共重导出
 src/cli/runtime.zig           RunCtx / Fail / 参数解析适配边界
-src/cli/registry.zig          工具选择、目录、搜索树与结果呈现
+src/cli/registry.zig          v0.1.0 登记/审计元数据；生产不再走 compat 分发
 src/cli/tool_model.zig        单一规范工具描述与派生视图
 src/cli/tool_security.zig     224 项安全/执行元数据
 src/cli/tool_disposition.zig  由 dispositions.json 生成的 M0 去向/准入表
@@ -72,7 +72,7 @@ src/cli/privacy.zig           秘密脱敏、导出策略与数据保留级别
 src/cli/security.zig          M3 能力 profile、目标授权、dry-run 与回执
 src/cli/session.zig           M2 会话状态机、事件队列、背压与资源限制
 src/cli/session_protocol.zig  M1 工具 API 与 M2 会话的事件/历史适配
-src/cli/app.zig               modern/compat profile 路由
+src/cli/app.zig               modern CLI 路由与 compat 移除提示
 src/cli/tools/tools.zig       工具聚合与执行分发
 src/cli/tools/<family>/       与 spec/netwox/<family>/ 对齐的工具实现
 src/cli/tools/common/         跨协议族内部支撑模块

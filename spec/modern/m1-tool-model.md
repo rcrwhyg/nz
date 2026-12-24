@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：implemented（已提交并推送；随后进入 M2）
+- 状态：implemented（已提交并推送；M3 收口后移除生产 compat profile）
 - 前置：M0 已完成；实现不得改变 `compat` profile 保留项的 5.39.0 行为
 
 ## 范围
@@ -57,6 +57,8 @@
   第二份硬编码处置表。
 - `compat` profile 下旧命令和工具 0 行协议继续遵从第一阶段契约；
   `modern` profile 不默认暴露数字命令语法。
+- M3 收口后生产 `compat` profile 已移除；上述兼容行为仅由 `v0.1.0` tag
+  保存，现代主线保持 `modern` 单 profile。
 - `modern` 的 catalog、schema、doc、complete、form、run 使用同一准入过滤；
   不得只在 catalog 隐藏 `compat_only`/`remove`，却允许 schema 或 run 绕过。
 - `restricted` 在 `modern` 中始终默认不可执行；构建显式启用只放开编译和
@@ -83,7 +85,6 @@
 python3 scripts/gen_modern_disposition.py --check
 zig build test
 zig build test -Denable-deferred-tools=true
-zig build test -Denable-compat-profile=false
 (cd lib/nz_net && zig build test)
 (cd lib/nz_arg && zig build test)
 pre-commit run --all-files

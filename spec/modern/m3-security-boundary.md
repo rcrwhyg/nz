@@ -2,8 +2,9 @@
 
 ## 状态
 
-- 状态：implemented（安全核心；待用户 review、未提交、未进入 M4）
-- 前置：M0/M1/M2 已提交并推送；M3 不改变 `compat` 的 5.39.0 行为
+- 状态：implemented（安全核心已提交 `f0d09e9`；compat 收口已实现、待 review；未进入 M4）
+- 前置：M0/M1/M2 已提交并推送；旧 `compat` 5.39.0 行为仅由 `v0.1.0`
+  tag 保存，M3 收口移除生产入口
 
 ## 目标
 
@@ -108,12 +109,24 @@ hostname 采用 ASCII 大小写不敏感精确匹配。
 
 - 不做 OS 级沙箱、驱动权限替代或真实远端身份认证；平台权限边界仍由 OS
   决定。
-- `compat` 的物理删除与 `v0.1.0` 差分收尾属于 M3 收口动作，在本安全单元
-  review 后单独执行；本单元保持其 5.39.0 行为不变，不把旧兼容逻辑混入新
-  安全引擎。
+- M3 收口已移除生产 `compat` 入口与构建开关：`compat` 子命令、`--profile
+  compat`、`runCompat`、`compatCatalogText` 与 `-Denable-compat-profile`
+  均退出主线；`v0.1.0` tag 保存旧数字接口、工具 0 行协议和兼容实现。
+  第一阶段源码与对齐测试保留为 test-only 回归证据，不再进入生产路径。
 - 不实现 M4 的 record 回放/PCAPNG 导出；M3 提供其必须复用的脱敏与保留
   策略。
 - 不引入常驻 Agent 服务、网络监听式控制面或第三方依赖。
+
+## Compat 收口
+
+- 生产 CLI 对 `compat` / `--profile compat` 返回明确 M3 移除错误；`help`
+  不再列出 compat，裸数字命令继续拒绝。
+- `-Denable-compat-profile` 已从 `build.zig`、pre-commit 测试脚本和 CI
+  矩阵删除；默认、deferred 与两个子包测试保留。
+- `ToolDescriptor.compat_available` 作为 v1 JSON 字段保留但恒为 `false`；
+  `compatCatalogText` 已删除。M0 处置表仍是历史决策数据。
+- `tool0`/命令文件等第一阶段源码仅作为 `v0.1.0` 对齐审计证据保留在测试
+  导入中；生产二进制与根 `nz` 模块没有 compat 路由。
 
 ## 验收
 
@@ -130,13 +143,14 @@ hostname 采用 ASCII 大小写不敏感精确匹配。
 - [x] `m3_cli_policy_options_and_receipt`
 - [x] `m3_confirmation_required_before_execution`
 - [x] `m3_internal_execution_not_exported`
+- [x] `m3_compat_profile_removed`
+- [x] `m3_descriptors_compat_retired`
 
 ## 验收命令
 
 ```bash
 zig build test
 zig build test -Denable-deferred-tools=true
-zig build test -Denable-compat-profile=false
 (cd lib/nz_net && zig build test)
 (cd lib/nz_arg && zig build test)
 python3 scripts/audit_structure.py --check

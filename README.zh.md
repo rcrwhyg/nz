@@ -16,9 +16,9 @@
 | CLI | netwox | `nz` | 数字工具号 + 具名子命令（双模式） |
 | GUI | netwag | `nz-gui` | 现代化 M0-M5 后、闸 6/M6 实施的 native GUI 工作台，不用 webview |
 
-第一阶段已完成并由不可变 tag `v0.1.0` 封存。224 个 CLI 入口已全部接入并人工核验，其中工具 218 是只输出验证说明与映射的信息型入口。19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
+第一阶段已完成并由不可变 tag `v0.1.0` 封存，其中包括全部 224 个数字入口与旧工具 0 行协议。该 tag 中 19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-现代化 M0/M1/M2 已提交。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；当前实现完成、待 review。`M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
+现代化 M0/M1/M2 与 M3 安全核心已提交。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界。M3 compat 收口已实现并待 review：现代产品中已无 `nz compat` 与 `-Denable-compat-profile`。`M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 
@@ -37,7 +37,7 @@ pre-commit run --all-files
 
 ## 现代 CLI
 
-默认 profile 为 `modern`；第一阶段兼容面必须显式进入，并可用 `-Denable-compat-profile=false` 从构建中裁掉：
+`modern` 是唯一运行时 profile。第一阶段数字命令与工具 0 只保留在不可变 `v0.1.0` tag：
 
 ```bash
 nz catalog --json
@@ -46,7 +46,6 @@ nz doc file-md5
 nz run --output json --timeout-ms 10000 --drop-policy block file-md5 -f README.md
 nz run --output json --capability-profile privileged --authorize device:eth0 --dry-run sniff --device eth0
 nz run --output ndjson file-md5 -f README.md
-nz compat 27 -f README.md
 ```
 
 根包导出共享的 `nz` 库模块（`api`、`tool_model`、`contract`、`protocol`、`privacy`、`security`、`session`、`session_protocol`），`nz_net.sdk` 暴露确定性假后端、报文/过滤器类型与 golden 字节断言。

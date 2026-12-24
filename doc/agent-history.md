@@ -1095,15 +1095,26 @@
      `nz.receipt.v1`，dry-run 输出 `nz.plan.v1`；回执记录 capability profile、
      风险、目标范围、脱敏参数摘要、时间、会话、结果、特权需求与降权请求。
      会话历史增加 `data_sensitivity` 与 `retention`，写 `m3-security-boundary.md`。
-     13 条 M3 验收测试与默认/deferred 根包测试通过，当前等待用户 review，尚未
-     提交。`compat` 的物理删除按 M0 口径留在 M3 收口确认后执行，本单元不改变
-     其 5.39.0 行为。
+     13 条 M3 验收测试与默认/deferred 根包测试通过；用户 review 后提交并推送为
+     `f0d09e9`，随后进入 M3 compat 收口。
+245. **M3 compat 收口**：按用户确认移除生产 `compat` profile 与
+     `-Denable-compat-profile` 构建开关。`nz compat` / `--profile compat`
+     现在确定性返回 M3 移除错误，裸数字入口继续拒绝；删除 `runCompat`
+     与 `compatCatalogText`，`contract.Profile.compat` 仅用于识别并拒绝旧
+     参数。`ToolDescriptor.compat_available` 作为 v1 JSON 字段保留但 224 项
+     均恒为 false；`tool_disposition` 历史 M0 数据仍供审计。CI、pre-commit
+     测试脚本与验收命令移除 compat 构建步骤；默认、deferred、两个子包和
+     Linux/macOS 矩阵保留。第一阶段 `tool0`/命令文件/行协议源码与对齐测试
+     仅作为 test-only 归档证据，不在生产二进制或根模块路由中；旧行为由
+     `v0.1.0` tag 唯一保存。新增 `m3_compat_profile_removed` 与
+     `m3_descriptors_compat_retired`，M3 验收共 15 条；当前等待用户 review，
+     尚未提交。
 
 ## 当前闸与状态
 
-- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1/M2 已提交并推送，当前为
-  现代化 **M3 安全执行、隐私与外部接口边界**（实现已完成，待用户 review；
-  未提交，未进入 M4，不进入闸 6/M6）。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1/M2 与 M3 安全核心
+  `f0d09e9` 已提交并推送；当前 M3 compat 收口已实现，待用户 review，尚未
+  提交，未进入 M4 或闸 6/M6。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1125,9 +1136,9 @@
   执行前被拒绝；`privileged + device:eth0 + dry-run` 可检查 sniff 计划与
   回执且不触发抓包；`--confirm` 缺失时真实高危调用在执行前拒绝。回执与参数
   摘要不含秘密，载荷/凭据默认 `ephemeral`，导出可整体脱敏。
-- `compat` profile 的构建门为 `-Denable-compat-profile=true`（默认 true），
-  M3 迁移窗口结束后删除；`remove` 的 16 项不进入 compat。现代代码不得再回导
-  CLI 包根或重新引入第二套 schema。
+- M3 compat 收口已移除生产 `compat` profile 与构建开关；`v0.1.0` tag 保存
+  第一阶段数字接口、工具 0 行协议和兼容实现，当前源码/测试仅作对齐归档。
+  现代代码不得再回导 CLI 包根或重新引入第二套 schema。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
@@ -1135,7 +1146,7 @@
 - GUI 闸未开，native 选型待拍板。
 - **现代化口径**：第一阶段已封存于 `v0.1.0` 并作为差分基线；主线只维护
   `modern` 契约、进程内会话运行时与统一安全/隐私边界，旧数字入口/工具 0
-  行协议仅作为 `compat` 适配器保留至 M3 收口。旧设计/取舍/兼容载体按
+  行协议已在 M3 收口退出主线。旧设计/取舍/兼容载体按
   `doc/modernization.md` 的 M0-M5 退出条件处理。
 
 ## 已固化的工作流

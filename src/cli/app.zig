@@ -5,7 +5,6 @@ const build_options = @import("build_options");
 const api = @import("api.zig");
 const contract = @import("contract.zig");
 const protocol = @import("protocol.zig");
-const registry = @import("registry.zig");
 const runtime = @import("runtime.zig");
 const security = @import("security.zig");
 const session = @import("session.zig");
@@ -16,7 +15,7 @@ const version = @import("version.zig");
 const Fail = runtime.Fail;
 const RunCtx = runtime.RunCtx;
 
-/// 运行一次现代或兼容 CLI，并返回进程退出码。
+/// 运行一次现代 CLI，并返回进程退出码。
 pub fn run(
     ctx: *RunCtx,
     raw_arguments: []const []const u8,
@@ -24,7 +23,6 @@ pub fn run(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     var arguments = raw_arguments;
     var profile: contract.Profile = .modern;
-    var profile_explicit = false;
 
     if (arguments.len > 0 and std.mem.eql(u8, arguments[0], "--profile")) {
         if (arguments.len < 2) {
@@ -35,7 +33,6 @@ pub fn run(
             try ctx.stderr.print("nz: invalid profile: {s}\n", .{arguments[1]});
             return 2;
         };
-        profile_explicit = true;
         arguments = arguments[2..];
     } else if (arguments.len > 0 and std.mem.startsWith(u8, arguments[0], "--profile=")) {
         const value = arguments[0]["--profile=".len..];
@@ -43,21 +40,18 @@ pub fn run(
             try ctx.stderr.print("nz: invalid profile: {s}\n", .{value});
             return 2;
         };
-        profile_explicit = true;
         arguments = arguments[1..];
     }
 
-    if (!profile_explicit and arguments.len > 0 and
-        std.mem.eql(u8, arguments[0], "compat"))
+    if (profile == .compat or
+        (arguments.len > 0 and std.mem.eql(u8, arguments[0], "compat")))
     {
-        profile = .compat;
-        arguments = arguments[1..];
+        try ctx.stderr.writeAll(
+            "nz: compat profile was removed in M3; use v0.1.0 for the phase-1 CLI\n",
+        );
+        return 2;
     }
-
-    return switch (profile) {
-        .modern => runModern(ctx, arguments, failure),
-        .compat => runCompat(ctx, arguments, failure),
-    };
+    return runModern(ctx, arguments, failure);
 }
 
 fn runModern(
@@ -85,8 +79,8 @@ fn runModern(
     }
     if (std.mem.eql(u8, command, "help") or std.mem.eql(u8, command, "--help")) {
         try ctx.stdout.writeAll(
-            "Usage: nz [--profile modern|compat] <command>\n" ++
-                "Commands: catalog, schema, doc, complete, form, run, compat, version\n",
+            "Usage: nz [--profile modern] <command>\n" ++
+                "Commands: catalog, schema, doc, complete, form, run, version\n",
         );
         return 0;
     }
@@ -572,55 +566,6 @@ fn drainSessionEvents(
     }
 }
 
-fn runCompat(
-    ctx: *RunCtx,
-    arguments: []const []const u8,
-    failure: *Fail,
-) error{ OutOfMemory, WriteFailed }!i32 {
-    if (!build_options.enable_compat_profile) {
-        try ctx.stderr.writeAll("nz: compat profile is disabled in this build\n");
-        return 2;
-    }
-    const compat_argv = try ctx.allocator.alloc([]const u8, arguments.len + 1);
-    compat_argv[0] = "nz";
-    @memcpy(compat_argv[1..], arguments);
-    const request = registry.dispatch(compat_argv, failure) catch {
-        try ctx.stderr.writeAll("nz: ");
-        try failure.write(ctx.stderr);
-        try ctx.stderr.writeByte('\n');
-        return 2;
-    };
-    return switch (request) {
-        .catalog => blk: {
-            const text = try tool_model.compatCatalogText(ctx.allocator);
-            try writeOutput(ctx.stdout, text);
-            break :blk 0;
-        },
-        .run => |run_request| blk: {
-            const descriptor = tool_model.descriptorById(run_request.entry.id) orelse {
-                try ctx.stderr.print(
-                    "nz: unknown compat tool: {d}\n",
-                    .{run_request.entry.id},
-                );
-                break :blk 2;
-            };
-            if (!descriptor.compat_available) {
-                try ctx.stderr.print(
-                    "nz: tool {d} ({s}) is retired from compat by M0\n",
-                    .{ descriptor.id, descriptor.name },
-                );
-                break :blk 2;
-            }
-            break :blk registry.invokeTool(
-                ctx,
-                run_request.entry,
-                run_request.tool_arguments,
-                failure,
-            );
-        },
-    };
-}
-
 fn writeOutput(writer: *std.Io.Writer, text: []const u8) error{OutOfMemory}!void {
     if (text.len == 0) return;
     writer.writeAll(text) catch return error.OutOfMemory;
@@ -663,26 +608,37 @@ test "m1_modern_compat_profiles" {
     try std.testing.expect(std.mem.indexOf(u8, t.stderrText(), "unknown modern command") != null);
 
     const compat_code = try run(&t.ctx, &.{ "compat", "27", "--help" }, &failure);
-    if (build_options.enable_compat_profile) {
-        try std.testing.expectEqual(@as(i32, 0), compat_code);
-        try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "file-md5") != null);
-        const explicit_profile_code = try run(
-            &t.ctx,
-            &.{ "--profile", "compat", "27", "--help" },
-            &failure,
-        );
-        try std.testing.expectEqual(@as(i32, 0), explicit_profile_code);
-        const removed_compat_code = try run(
-            &t.ctx,
-            &.{ "compat", "21", "--help" },
-            &failure,
-        );
-        try std.testing.expectEqual(@as(i32, 2), removed_compat_code);
-        try std.testing.expect(std.mem.indexOf(u8, t.stderrText(), "retired from compat") != null);
-    } else {
-        try std.testing.expectEqual(@as(i32, 2), compat_code);
-        try std.testing.expect(std.mem.indexOf(u8, t.stderrText(), "disabled") != null);
-    }
+    try std.testing.expectEqual(@as(i32, 2), compat_code);
+    try std.testing.expect(std.mem.indexOf(u8, t.stderrText(), "removed in M3") != null);
+    const explicit_profile_code = try run(
+        &t.ctx,
+        &.{ "--profile", "compat", "27", "--help" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), explicit_profile_code);
+}
+
+test "m3_compat_profile_removed" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+
+    const help_code = try run(&t.ctx, &.{"help"}, &failure);
+    try std.testing.expectEqual(@as(i32, 0), help_code);
+    try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "compat") == null);
+
+    const compat_code = try run(&t.ctx, &.{ "compat", "27" }, &failure);
+    try std.testing.expectEqual(@as(i32, 2), compat_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t.stderrText(), "compat profile was removed in M3") != null,
+    );
+
+    const modern_profile_code = try run(
+        &t.ctx,
+        &.{ "--profile", "modern", "catalog", "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), modern_profile_code);
 }
 
 test "m1_disposition_command_admission" {

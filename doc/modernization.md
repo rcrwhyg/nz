@@ -1,6 +1,6 @@
 # 对齐后的现代化改造指导
 
-- 状态：M0/M1/M2 已提交并推送；M3 安全执行、隐私与外部接口边界已实现并待 review；尚未进入 M4
+- 状态：M0/M1/M2 与 M3 安全核心（`f0d09e9`）已推送；M3 compat 收口已实现并待 review；尚未进入 M4
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -240,7 +240,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 **代表场景**
 在授权范围内发起一次 sniff/spoof 类的 dry-run，检查计划、权限和回执；越界目标被拒绝，实际执行记录可关联到同一会话，敏感字段在日志和导出中按策略脱敏。
 
-**M3 落地（待 review）**
+**M3 落地（安全核心已提交 `f0d09e9`；compat 收口待 review）**
 - `src/cli/security.zig` 是唯一策略判定点：默认 `local` profile；`lab` 允许
   授权范围内非特权网络操作；`privileged` 才允许特权/关键能力。目标授权使用
   `host:` / `network:` / `device:` / `scope:` token，并由 `nz-net` 做 IP 集合
@@ -252,8 +252,11 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   `nz.receipt.v1`；高危/特权/restricted 操作必须确认或 dry-run。
 - `src/cli/privacy.zig` 统一秘密脱敏、载荷导出策略与保留级别；会话历史携带
   `data_sensitivity` 与 `retention`，计划/回执记录特权与降权请求。
-- 13 条同名验收测试覆盖 profile、目标匹配、restricted、确认、dry-run、
-  回执、API/根模块防绕过、CLI 与隐私保留。
+- compat 收口移除生产 `compat` profile、`runCompat`、`compatCatalogText`
+  与 `-Denable-compat-profile`；descriptor 的当前 `compat_available`
+  恒为 `false`，`v0.1.0` tag 是旧数字接口/工具 0 行协议的唯一边界。
+- 15 条同名验收测试覆盖 profile、目标匹配、restricted、确认、dry-run、
+  回执、API/根模块防绕过、CLI、隐私保留与 compat 移除。
 
 ### M4：确定性实验室、record 与协议感知分析
 

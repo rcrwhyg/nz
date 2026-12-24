@@ -17,6 +17,10 @@
   `restricted`、`compat_only`），继续使用 5.39.0 的数字工具号、建议名和
   工具 0 行协议；`remove` 不进入 `compat`。它只作差分参照与迁移适配，
   不作为现代默认面；M3 收口时删除，除非另有书面延期决定。
+- **M3 收口执行**：生产 CLI 已拒绝 `compat` 与 `--profile compat`；
+  `-Denable-compat-profile`、`runCompat` 与 `compatCatalogText` 已移除，
+  descriptor 当前 `compat_available` 恒为 false。`v0.1.0` tag 是第一阶段
+  数字接口、工具 0 行协议与 `compat_only`/`remove` 能力的唯一归档。
 
 **备选**
 
@@ -117,8 +121,8 @@
 - `restricted`（19 项）：即第一阶段 deferred 工具，全部保留为现代受限
   能力，默认隐藏，在 M3 接入显式启用、授权范围和确认后才允许执行；它们
   不是删除项。
-- `compat_only`（55 项）：不进入 `modern`，只在显式 `compat` profile 中
-  保留到 M3；M3 后从主线移除，行为由 `v0.1.0` tag 永久保存。
+- `compat_only`（55 项）：不进入 `modern`；M3 收口后生产面不再提供，行为由
+  `v0.1.0` tag 永久保存。
 - `remove`（16 项）：`modern` 与 `compat` 均不提供，只存在于 `v0.1.0`
   tag；每个移除项都必须在清单中给出明确原因。
 

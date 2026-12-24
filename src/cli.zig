@@ -1,4 +1,4 @@
-//! `nz` CLI 库面：登记表、工具 0、分发（二进制入口见 `main.zig`）。
+//! `nz` CLI 库面：现代模型、契约、会话、安全与进程内 API。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -17,10 +17,10 @@ pub const session = @import("cli/session.zig");
 pub const session_protocol = @import("cli/session_protocol.zig");
 pub const api = @import("cli/api.zig");
 pub const protocol = @import("cli/protocol.zig");
-pub const error_text = @import("cli/error_text.zig");
 
 test {
     std.testing.refAllDecls(@This());
+    // Phase-1 archive sources stay test-only for v0.1.0 alignment coverage.
     _ = @import("cli/registry.zig");
     _ = @import("cli/contract.zig");
     _ = @import("cli/privacy.zig");
@@ -51,9 +51,6 @@ pub const parseArgs = failure.parseArgs;
 
 /// 一次 CLI 运行或库调用的公共资源。
 pub const RunCtx = runtime.RunCtx;
-
-/// 工具 0 可注入行为。
-pub const Tool0Hooks = runtime.Tool0Hooks;
 
 test "m3_internal_execution_not_exported" {
     try std.testing.expect(!@hasDecl(@This(), "tools"));

@@ -39,7 +39,7 @@ pub const plan_contract = "nz.plan.v1";
 pub const Profile = enum {
     /// 默认现代命令和机器接口。
     modern,
-    /// 第一阶段 5.39.0 兼容适配面。
+    /// 第一阶段 5.39.0 兼容适配面；M3 收口后仅用于识别并拒绝旧参数。
     compat,
 
     /// 稳定小写名。
@@ -297,7 +297,7 @@ pub const ToolDescriptor = struct {
     modern_destination: ?[]const u8,
     /// 现代目录可见性。
     modern_visibility: ModernVisibility,
-    /// M1 的 compat profile 是否仍可调用。
+    /// M1 兼容窗期间的可用性；M3 收口后恒为 false，字段保留以兼容 v1。
     compat_available: bool,
     /// 类型化参数 schema。
     schema: ?nz_arg.ArgSchema,
