@@ -9,6 +9,7 @@
 | 文件 | 内容 |
 |------|------|
 | [architecture.md](architecture.md) | 三层对照与源码/HTML 指针 |
+| [architecture-audit.md](architecture-audit.md) | 第一阶段基线的代码、目录、包边界和质量门体检记录 |
 | [interface-architecture.md](interface-architecture.md) | 工具接口与多视图架构决策（人类/机器/AI/GUI；工具 0 形态待定） |
 | [inventory.md](inventory.md) | netwib 模块、223 工具、netwag 功能面 |
 | [gaps.md](gaps.md) | 动手写代码前仍待拍板的缺口 |

@@ -210,7 +210,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/net_conf.zig",
+        "file": "src/cli/tools/info/net_conf.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -249,7 +249,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/debug_info.zig",
+        "file": "src/cli/tools/info/debug_info.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -345,7 +345,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/host_info.zig",
+        "file": "src/cli/tools/info/host_info.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -425,7 +425,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/eth_info.zig",
+        "file": "src/cli/tools/info/eth_info.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -481,7 +481,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/arp_scan.zig",
+        "file": "src/cli/tools/diagnose/arp_scan.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -577,7 +577,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/route_to.zig",
+        "file": "src/cli/tools/diagnose/route_to.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -737,7 +737,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sniff.zig",
+        "file": "src/cli/tools/sniff/sniff.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -793,7 +793,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sniff_ports.zig",
+        "file": "src/cli/tools/sniff/sniff_ports.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -851,7 +851,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sniff_eth.zig",
+        "file": "src/cli/tools/sniff/sniff_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -907,7 +907,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sniff_stats.zig",
+        "file": "src/cli/tools/sniff/sniff_stats.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -979,7 +979,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sniff_csum.zig",
+        "file": "src/cli/tools/sniff/sniff_csum.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1018,7 +1018,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/param_values.zig",
+        "file": "src/cli/tools/info/param_values.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1057,7 +1057,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dlt_info.zig",
+        "file": "src/cli/tools/info/dlt_info.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1149,7 +1149,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_spoof.zig",
+        "file": "src/cli/tools/record/record_spoof.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1233,7 +1233,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_show.zig",
+        "file": "src/cli/tools/record/record_show.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1313,7 +1313,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_convert.zig",
+        "file": "src/cli/tools/record/record_convert.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1385,7 +1385,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_csum.zig",
+        "file": "src/cli/tools/record/record_csum.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1465,7 +1465,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_reasm.zig",
+        "file": "src/cli/tools/record/record_reasm.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1545,7 +1545,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_slice.zig",
+        "file": "src/cli/tools/record/record_slice.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1649,7 +1649,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/record_grep.zig",
+        "file": "src/cli/tools/record/record_grep.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1785,7 +1785,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/conv_num.zig",
+        "file": "src/cli/tools/files/conv_num.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -1985,7 +1985,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/conv_str.zig",
+        "file": "src/cli/tools/files/conv_str.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2041,7 +2041,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ascii_table.zig",
+        "file": "src/cli/tools/files/ascii_table.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2121,7 +2121,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ip_calc.zig",
+        "file": "src/cli/tools/files/ip_calc.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2171,7 +2171,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dir_secure.zig",
+        "file": "src/cli/tools/files/dir_secure.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2229,7 +2229,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_dump.zig",
+        "file": "src/cli/tools/files/file_dump.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2277,7 +2277,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_md5.zig",
+        "file": "src/cli/tools/files/file_md5.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2333,7 +2333,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bin_to_mixed.zig",
+        "file": "src/cli/tools/files/bin_to_mixed.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2389,7 +2389,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/mixed_to_bin.zig",
+        "file": "src/cli/tools/files/mixed_to_bin.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2445,7 +2445,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/unix_to_dos.zig",
+        "file": "src/cli/tools/files/unix_to_dos.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2501,7 +2501,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dos_to_unix.zig",
+        "file": "src/cli/tools/files/dos_to_unix.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2581,7 +2581,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth.zig",
+        "file": "src/cli/tools/spoof/spoof_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2693,7 +2693,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_arp.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_arp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -2887,7 +2887,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip4.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip4.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -3113,7 +3113,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip4_udp.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip4_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -3477,7 +3477,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip4_tcp.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip4_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -3689,7 +3689,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip4_icmp4.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip4_icmp4.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -3861,7 +3861,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip4.zig",
+        "file": "src/cli/tools/spoof/spoof_ip4.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4061,7 +4061,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip4_udp.zig",
+        "file": "src/cli/tools/spoof/spoof_ip4_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4399,7 +4399,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip4_tcp.zig",
+        "file": "src/cli/tools/spoof/spoof_ip4_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4585,7 +4585,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip4_icmp4.zig",
+        "file": "src/cli/tools/spoof/spoof_ip4_icmp4.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4691,7 +4691,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample.zig",
+        "file": "src/cli/tools/spoof/spoof_sample.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4797,7 +4797,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_noop.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_noop.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -4907,7 +4907,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_rr.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_rr.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5025,7 +5025,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_lsrr.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_lsrr.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5135,7 +5135,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_ts.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_ts.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5245,7 +5245,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_ipts.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_ipts.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5363,7 +5363,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_ippts.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_ippts.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5457,7 +5457,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_icmp.zig",
+        "file": "src/cli/tools/diagnose/ping_icmp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5569,7 +5569,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_icmp_eth.zig",
+        "file": "src/cli/tools/diagnose/ping_icmp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5665,7 +5665,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_tcp.zig",
+        "file": "src/cli/tools/diagnose/ping_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5785,7 +5785,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_tcp_eth.zig",
+        "file": "src/cli/tools/diagnose/ping_tcp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -5881,7 +5881,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_udp.zig",
+        "file": "src/cli/tools/diagnose/ping_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6001,7 +6001,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_udp_eth.zig",
+        "file": "src/cli/tools/diagnose/ping_udp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6081,7 +6081,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_arp.zig",
+        "file": "src/cli/tools/diagnose/ping_arp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6193,7 +6193,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_arp_eth.zig",
+        "file": "src/cli/tools/diagnose/ping_arp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6281,7 +6281,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_icmp.zig",
+        "file": "src/cli/tools/diagnose/trace_icmp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6393,7 +6393,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_icmp_eth.zig",
+        "file": "src/cli/tools/diagnose/trace_icmp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6489,7 +6489,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_tcp.zig",
+        "file": "src/cli/tools/diagnose/trace_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6609,7 +6609,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_tcp_eth.zig",
+        "file": "src/cli/tools/diagnose/trace_tcp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6705,7 +6705,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_udp.zig",
+        "file": "src/cli/tools/diagnose/trace_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6825,7 +6825,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_udp_eth.zig",
+        "file": "src/cli/tools/diagnose/trace_udp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -6929,7 +6929,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_ipproto.zig",
+        "file": "src/cli/tools/diagnose/trace_ipproto.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7057,7 +7057,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_ipproto_eth.zig",
+        "file": "src/cli/tools/diagnose/trace_ipproto_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7145,7 +7145,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_icmp.zig",
+        "file": "src/cli/tools/diagnose/scan_icmp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7249,7 +7249,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_icmp_eth.zig",
+        "file": "src/cli/tools/diagnose/scan_icmp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7345,7 +7345,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_tcp.zig",
+        "file": "src/cli/tools/diagnose/scan_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7457,7 +7457,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_tcp_eth.zig",
+        "file": "src/cli/tools/diagnose/scan_tcp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7553,7 +7553,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_udp.zig",
+        "file": "src/cli/tools/diagnose/scan_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7665,7 +7665,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_udp_eth.zig",
+        "file": "src/cli/tools/diagnose/scan_udp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7745,7 +7745,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_arp.zig",
+        "file": "src/cli/tools/diagnose/scan_arp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7841,7 +7841,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_arp_eth.zig",
+        "file": "src/cli/tools/diagnose/scan_arp_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7921,7 +7921,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -7983,7 +7983,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8031,7 +8031,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8095,7 +8095,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8167,7 +8167,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8239,7 +8239,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8319,7 +8319,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8407,7 +8407,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8465,7 +8465,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8545,7 +8545,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8625,7 +8625,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8713,7 +8713,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8785,7 +8785,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -8873,7 +8873,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/netaudit.zig",
+        "file": "src/cli/tools/netaudit/netaudit.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9001,7 +9001,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tcp_client.zig",
+        "file": "src/cli/tools/transport/tcp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9129,7 +9129,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/udp_client.zig",
+        "file": "src/cli/tools/transport/udp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9241,7 +9241,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tcp_server.zig",
+        "file": "src/cli/tools/transport/tcp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9353,7 +9353,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/udp_server.zig",
+        "file": "src/cli/tools/transport/udp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9465,7 +9465,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tcp_mulser.zig",
+        "file": "src/cli/tools/transport/tcp_mulser.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9577,7 +9577,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/udp_mulser.zig",
+        "file": "src/cli/tools/transport/udp_mulser.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9729,7 +9729,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/remadm_server.zig",
+        "file": "src/cli/tools/remadm/remadm_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -9881,7 +9881,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/remadm_exec.zig",
+        "file": "src/cli/tools/remadm/remadm_exec.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10033,7 +10033,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/remadm_get.zig",
+        "file": "src/cli/tools/remadm/remadm_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10185,7 +10185,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/remadm_put.zig",
+        "file": "src/cli/tools/remadm/remadm_put.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10313,7 +10313,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/syslog_client.zig",
+        "file": "src/cli/tools/syslog/syslog_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10441,7 +10441,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bruteforce.zig",
+        "file": "src/cli/tools/netaudit/bruteforce.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10561,7 +10561,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/telnet_client.zig",
+        "file": "src/cli/tools/telnet/telnet_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10705,7 +10705,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/telnet_exec.zig",
+        "file": "src/cli/tools/telnet/telnet_exec.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -10873,7 +10873,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bruteforce.zig",
+        "file": "src/cli/tools/netaudit/bruteforce.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11035,7 +11035,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dns_query.zig",
+        "file": "src/cli/tools/dns/dns_query.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11165,7 +11165,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dns_bind_version.zig",
+        "file": "src/cli/tools/dns/dns_bind_version.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11303,7 +11303,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dns_fixed.zig",
+        "file": "src/cli/tools/dns/dns_fixed.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11407,7 +11407,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dns_answer.zig",
+        "file": "src/cli/tools/dns/dns_answer.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11591,7 +11591,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smtp_send.zig",
+        "file": "src/cli/tools/smtp/smtp_send.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11775,7 +11775,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/nntp_post.zig",
+        "file": "src/cli/tools/nntp/nntp_post.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -11911,7 +11911,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/nntp_list.zig",
+        "file": "src/cli/tools/nntp/nntp_list.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12071,7 +12071,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/nntp_get.zig",
+        "file": "src/cli/tools/nntp/nntp_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12151,7 +12151,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/eth_bridge.zig",
+        "file": "src/cli/tools/transport/eth_bridge.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12305,7 +12305,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_ls.zig",
+        "file": "src/cli/tools/ftp/ftp_ls.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12465,7 +12465,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_get.zig",
+        "file": "src/cli/tools/ftp/ftp_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12625,7 +12625,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_put.zig",
+        "file": "src/cli/tools/ftp/ftp_put.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12777,7 +12777,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_rm.zig",
+        "file": "src/cli/tools/ftp/ftp_rm.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -12937,7 +12937,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_get_dir.zig",
+        "file": "src/cli/tools/ftp/ftp_get_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13097,7 +13097,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_put_dir.zig",
+        "file": "src/cli/tools/ftp/ftp_put_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13249,7 +13249,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_rm_dir.zig",
+        "file": "src/cli/tools/ftp/ftp_rm_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13385,7 +13385,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_get.zig",
+        "file": "src/cli/tools/http/http_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13505,7 +13505,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_head.zig",
+        "file": "src/cli/tools/http/http_head.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13649,7 +13649,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_post.zig",
+        "file": "src/cli/tools/http/http_post.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13777,7 +13777,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_put.zig",
+        "file": "src/cli/tools/http/http_put.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -13897,7 +13897,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_delete.zig",
+        "file": "src/cli/tools/http/http_delete.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14033,7 +14033,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_trace.zig",
+        "file": "src/cli/tools/http/http_trace.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14153,7 +14153,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_options.zig",
+        "file": "src/cli/tools/http/http_options.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14289,7 +14289,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/http_server.zig",
+        "file": "src/cli/tools/http/http_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14417,7 +14417,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/remadm_http.zig",
+        "file": "src/cli/tools/remadm/remadm_http.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14483,7 +14483,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_xor.zig",
+        "file": "src/cli/tools/files/file_xor.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14539,7 +14539,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_split.zig",
+        "file": "src/cli/tools/files/file_split.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14587,7 +14587,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_join.zig",
+        "file": "src/cli/tools/files/file_join.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14755,7 +14755,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bruteforce.zig",
+        "file": "src/cli/tools/netaudit/bruteforce.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -14901,7 +14901,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bruteforce.zig",
+        "file": "src/cli/tools/netaudit/bruteforce.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15031,7 +15031,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/bruteforce.zig",
+        "file": "src/cli/tools/netaudit/bruteforce.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15081,7 +15081,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/url_convert.zig",
+        "file": "src/cli/tools/http/url_convert.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15171,7 +15171,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/html_urls.zig",
+        "file": "src/cli/tools/http/html_urls.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15237,7 +15237,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/html_abs.zig",
+        "file": "src/cli/tools/http/html_abs.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15357,7 +15357,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/web_get.zig",
+        "file": "src/cli/tools/http/web_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15407,7 +15407,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_conf_sample.zig",
+        "file": "src/cli/tools/http/spider_conf_sample.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15455,7 +15455,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_conf.zig",
+        "file": "src/cli/tools/http/spider_conf.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15519,7 +15519,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_full.zig",
+        "file": "src/cli/tools/http/spider_full.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15663,7 +15663,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip6.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip6.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -15841,7 +15841,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip6_udp.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip6_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -16157,7 +16157,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip6_tcp.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip6_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -16321,7 +16321,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_eth_ip6_icmp6.zig",
+        "file": "src/cli/tools/spoof/spoof_eth_ip6_icmp6.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -16445,7 +16445,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip6.zig",
+        "file": "src/cli/tools/spoof/spoof_ip6.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -16597,7 +16597,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip6_udp.zig",
+        "file": "src/cli/tools/spoof/spoof_ip6_udp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -16887,7 +16887,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip6_tcp.zig",
+        "file": "src/cli/tools/spoof/spoof_ip6_tcp.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17025,7 +17025,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_ip6_icmp6.zig",
+        "file": "src/cli/tools/spoof/spoof_ip6_icmp6.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17107,7 +17107,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_nsolic.zig",
+        "file": "src/cli/tools/diagnose/ping_nsolic.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17219,7 +17219,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ping_nsolic_eth.zig",
+        "file": "src/cli/tools/diagnose/ping_nsolic_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17299,7 +17299,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_nsolic.zig",
+        "file": "src/cli/tools/diagnose/scan_nsolic.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17395,7 +17395,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/scan_nsolic_eth.zig",
+        "file": "src/cli/tools/diagnose/scan_nsolic_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17539,7 +17539,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/irc_client.zig",
+        "file": "src/cli/tools/irc/irc_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17667,7 +17667,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/irc_list.zig",
+        "file": "src/cli/tools/irc/irc_list.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17803,7 +17803,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/irc_listen.zig",
+        "file": "src/cli/tools/irc/irc_listen.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -17899,7 +17899,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/perf_tcp_server.zig",
+        "file": "src/cli/tools/transport/perf_tcp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18027,7 +18027,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/perf_tcp_client.zig",
+        "file": "src/cli/tools/transport/perf_tcp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18123,7 +18123,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/perf_udp_server.zig",
+        "file": "src/cli/tools/transport/perf_udp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18251,7 +18251,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/perf_udp_client.zig",
+        "file": "src/cli/tools/transport/perf_udp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18467,7 +18467,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_get.zig",
+        "file": "src/cli/tools/snmp/snmp_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18683,7 +18683,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_walk.zig",
+        "file": "src/cli/tools/snmp/snmp_walk.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -18955,7 +18955,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_trap.zig",
+        "file": "src/cli/tools/snmp/snmp_trap.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -19203,7 +19203,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_trap2.zig",
+        "file": "src/cli/tools/snmp/snmp_trap2.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -19451,7 +19451,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_inform.zig",
+        "file": "src/cli/tools/snmp/snmp_inform.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -19683,7 +19683,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/snmp_set.zig",
+        "file": "src/cli/tools/snmp/snmp_set.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -19835,7 +19835,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tftp_get.zig",
+        "file": "src/cli/tools/ftp/tftp_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -19987,7 +19987,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tftp_put.zig",
+        "file": "src/cli/tools/ftp/tftp_put.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20131,7 +20131,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tftp_server.zig",
+        "file": "src/cli/tools/ftp/tftp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20275,7 +20275,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_server.zig",
+        "file": "src/cli/tools/ftp/ftp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20314,7 +20314,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/net_conf_simple.zig",
+        "file": "src/cli/tools/info/net_conf_simple.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20450,7 +20450,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/telnet_server.zig",
+        "file": "src/cli/tools/telnet/telnet_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20514,7 +20514,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dhcp_client.zig",
+        "file": "src/cli/tools/dhcp/dhcp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20658,7 +20658,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/nntp_range.zig",
+        "file": "src/cli/tools/nntp/nntp_range.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20818,7 +20818,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/nntp_over.zig",
+        "file": "src/cli/tools/nntp/nntp_over.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -20978,7 +20978,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ftp_get_md5.zig",
+        "file": "src/cli/tools/ftp/ftp_get_md5.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21090,7 +21090,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/web_get_md5.zig",
+        "file": "src/cli/tools/http/web_get_md5.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21244,7 +21244,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tftp_get_md5.zig",
+        "file": "src/cli/tools/ftp/tftp_get_md5.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21364,7 +21364,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smtp_probe.zig",
+        "file": "src/cli/tools/smtp/smtp_probe.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21492,7 +21492,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/irc_probe.zig",
+        "file": "src/cli/tools/irc/irc_probe.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21564,7 +21564,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/dhcp_inform.zig",
+        "file": "src/cli/tools/dhcp/dhcp_inform.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21732,7 +21732,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sntp_client.zig",
+        "file": "src/cli/tools/sntp/sntp_client.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21828,7 +21828,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sntp_server.zig",
+        "file": "src/cli/tools/sntp/sntp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -21932,7 +21932,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/web_size.zig",
+        "file": "src/cli/tools/http/web_size.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22054,7 +22054,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tcp_relay.zig",
+        "file": "src/cli/tools/transport/tcp_relay.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22176,7 +22176,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/udp_relay.zig",
+        "file": "src/cli/tools/transport/udp_relay.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22298,7 +22298,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/tcp_mulrelay.zig",
+        "file": "src/cli/tools/transport/tcp_mulrelay.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22348,7 +22348,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/sleep_ms.zig",
+        "file": "src/cli/tools/files/sleep_ms.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22436,7 +22436,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/datetime.zig",
+        "file": "src/cli/tools/info/datetime.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22556,7 +22556,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/syslog_server.zig",
+        "file": "src/cli/tools/syslog/syslog_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22676,7 +22676,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smtp_server.zig",
+        "file": "src/cli/tools/smtp/smtp_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22724,7 +22724,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/coffee.zig",
+        "file": "src/cli/tools/files/coffee.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22828,7 +22828,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/gen_password.zig",
+        "file": "src/cli/tools/files/gen_password.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -22942,7 +22942,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spoof_sample_ssrr.zig",
+        "file": "src/cli/tools/spoof/spoof_sample_ssrr.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23084,7 +23084,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ident_query.zig",
+        "file": "src/cli/tools/ident/ident_query.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23212,7 +23212,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ident_probe.zig",
+        "file": "src/cli/tools/ident/ident_probe.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23332,7 +23332,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ident_server.zig",
+        "file": "src/cli/tools/ident/ident_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23460,7 +23460,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/whois.zig",
+        "file": "src/cli/tools/whois/whois.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23516,7 +23516,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/whois_guess.zig",
+        "file": "src/cli/tools/whois/whois_guess.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23684,7 +23684,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_shares.zig",
+        "file": "src/cli/tools/smb/smb_shares.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -23868,7 +23868,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_mkdir.zig",
+        "file": "src/cli/tools/smb/smb_mkdir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24052,7 +24052,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_rmdir.zig",
+        "file": "src/cli/tools/smb/smb_rmdir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24244,7 +24244,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_mv_dir.zig",
+        "file": "src/cli/tools/smb/smb_mv_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24428,7 +24428,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_ls.zig",
+        "file": "src/cli/tools/smb/smb_ls.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24612,7 +24612,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_rm.zig",
+        "file": "src/cli/tools/smb/smb_rm.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24804,7 +24804,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_mv.zig",
+        "file": "src/cli/tools/smb/smb_mv.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -24996,7 +24996,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_get.zig",
+        "file": "src/cli/tools/smb/smb_get.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25188,7 +25188,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_put.zig",
+        "file": "src/cli/tools/smb/smb_put.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25380,7 +25380,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_get_dir.zig",
+        "file": "src/cli/tools/smb/smb_get_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25572,7 +25572,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_put_dir.zig",
+        "file": "src/cli/tools/smb/smb_put_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25756,7 +25756,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_rm_dir.zig",
+        "file": "src/cli/tools/smb/smb_rm_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25820,7 +25820,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_dir.zig",
+        "file": "src/cli/tools/http/spider_dir.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25876,7 +25876,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_file_to_url.zig",
+        "file": "src/cli/tools/http/spider_file_to_url.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25932,7 +25932,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/spider_url_to_file.zig",
+        "file": "src/cli/tools/http/spider_url_to_file.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -25988,7 +25988,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/ip_list.zig",
+        "file": "src/cli/tools/info/ip_list.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26108,7 +26108,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_map.zig",
+        "file": "src/cli/tools/diagnose/trace_map.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26254,7 +26254,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/trace_map_eth.zig",
+        "file": "src/cli/tools/diagnose/trace_map_eth.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26304,7 +26304,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/beep.zig",
+        "file": "src/cli/tools/files/beep.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26472,7 +26472,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smb_server.zig",
+        "file": "src/cli/tools/smb/smb_server.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26647,7 +26647,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_hash.zig",
+        "file": "src/cli/tools/files/file_hash.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26703,7 +26703,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_b64_enc.zig",
+        "file": "src/cli/tools/files/file_b64_enc.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26759,7 +26759,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/file_b64_dec.zig",
+        "file": "src/cli/tools/files/file_b64_dec.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26815,7 +26815,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/html_unlink_local.zig",
+        "file": "src/cli/tools/http/html_unlink_local.zig",
         "not_implemented_returns": 0
       },
       "tree": {
@@ -26999,7 +26999,7 @@
         "missing_test_names": []
       },
       "code": {
-        "file": "src/cli/tools/smtp_fwd.zig",
+        "file": "src/cli/tools/smtp/smtp_fwd.zig",
         "not_implemented_returns": 0
       },
       "tree": {

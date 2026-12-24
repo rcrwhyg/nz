@@ -852,27 +852,27 @@ def parse_tool_sources() -> dict[int, str]:
         text,
     ):
         function_files[match.group(1)] = match.group(2)
-    registry_text = strip_comments(REGISTRY.read_text(encoding="utf-8"))
     result: dict[int, str] = {}
     for match in re.finditer(
-        r'(\d+)\s*=>\s*@import\("tools/tools\.zig"\)\.(run\w+)',
-        registry_text,
+        r'(\d+)\s*=>\s*@import\("\.\./([^"]+)"\)\.(run\w+)\(',
+        text,
+    ):
+        result[int(match.group(1))] = match.group(2)
+    for match in re.finditer(
+        r'(\d+)\s*=>\s*(run\w+)\(',
+        text,
     ):
         filename = function_files.get(match.group(2))
         if filename:
             result[int(match.group(1))] = f"tools/{filename}"
-    for match in re.finditer(
-        r'(\d+)\s*=>\s*@import\("(?!tools/tools\.zig")([^"]+)"\)\.(run\w+)',
-        registry_text,
-    ):
-        result[int(match.group(1))] = match.group(2)
     fallback = re.search(
-        r'else\s*=>\s*@import\("tools/tools\.zig"\)\.(run\w+)',
-        registry_text,
+        r'else\s*=>\s*(run\w+)\(',
+        text,
     )
     if fallback:
         filename = function_files.get(fallback.group(1))
         if filename:
+            registry_text = strip_comments(REGISTRY.read_text(encoding="utf-8"))
             for tool_id in parse_id_list(registry_text, "IMPLEMENTED_TOOL_IDS"):
                 result.setdefault(tool_id, f"tools/{filename}")
     result[0] = "tool0.zig"

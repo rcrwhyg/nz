@@ -50,3 +50,23 @@ netwag (Tcl/Tk)   -->  nz-gui（native 包，选型闸 6 前拍板，禁止 webv
 - `src/*-bin_windows/` 预编译包
 - `installwindows.exe` 安装器
 - 对照树本身的构建系统（`genemake`）
+
+## Zig 工程布局
+
+结构体检后的主线布局如下：
+
+```text
+lib/nz_arg/src/               参数描述、解析与参数侧测试
+lib/nz_net/src/{dat,net,pkt,sys}/  可复用网络能力与注入式测试后端
+src/main.zig                  CLI 进程入口
+src/cli.zig                   CLI 库面与公共重导出
+src/cli/runtime.zig           RunCtx / Fail / 参数解析适配边界
+src/cli/registry.zig          工具选择、目录、搜索树与结果呈现
+src/cli/tools/tools.zig       工具聚合与执行分发
+src/cli/tools/<family>/       与 spec/netwox/<family>/ 对齐的工具实现
+src/cli/tools/common/         跨协议族内部支撑模块
+```
+
+工具模块只能依赖 `runtime.zig` 及其所需的能力包，不反向导入 `cli.zig`。
+`python3 scripts/audit_structure.py --check` 固化目录映射、导入可解析性和
+禁止依赖；逐工具对齐仍由 `scripts/audit_alignment.py --check` 负责。

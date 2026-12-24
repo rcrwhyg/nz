@@ -7,7 +7,7 @@
 - GUI/TUI 技术选型（M0-M5 后、闸 6/M6 前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案在现代化核心契约稳定后按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
 - 工具 0 最终呈现/传输形态及是否删除或降为兼容适配器：在现代化 M0 决定；规范模型、会话和机器接口由 M1/M2 承接能力面，详见 [interface-architecture.md](interface-architecture.md)。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
-- **现代化 M0 契约决策（第一阶段 tag 后）**：5.39.0 CLI / 工具 0 行协议删除或兼容适配范围、默认产品面和命名空间、API/schema 版本与弃用规则、旧明文工具默认可见性、后置审计位置、平台与依赖门槛。M0 必须给出逐项删除/保留清单和退出验收，见 [modernization.md](modernization.md)。当前闸 5 不提前改旧语义。
+- **现代化 M0 契约决策（当前）**：5.39.0 CLI / 工具 0 行协议删除或兼容适配范围、默认产品面和命名空间、API/schema 版本与弃用规则、旧明文工具默认可见性、后置审计位置、平台与依赖门槛。M0 必须给出逐项删除/保留清单和退出验收，见 [modernization.md](modernization.md)。第一阶段已封存于 `v0.1.0`；M0 决策确认前不改旧工具语义。
 
 ## 已关闭
 

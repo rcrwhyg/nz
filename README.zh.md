@@ -16,9 +16,9 @@
 | CLI | netwox | `nz` | 数字工具号 + 具名子命令（双模式） |
 | GUI | netwag | `nz-gui` | 现代化 M0-M5 后、闸 6/M6 实施的 native GUI 工作台，不用 webview |
 
-当前处于第 5 闸对齐审计：224 个 CLI 入口已全部接入，其中工具 218 是只输出验证说明与映射的信息型入口。19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`。入口覆盖不等于功能对齐，224 个工具的当前审计状态见 `doc/alignment-matrix.md`。
+第一阶段已完成并由不可变 tag `v0.1.0` 封存。224 个 CLI 入口已全部接入并人工核验，其中工具 218 是只输出验证说明与映射的信息型入口。19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-闸 5 完整收口后第一阶段结束并打不可变 tag；随后主线执行现代化 M0-M5，再进入闸 6/M6，详见 `doc/modernization.md`。
+主线当前进入现代化 M0 契约决策；`M0 → M1 → M2 → M3 → M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 

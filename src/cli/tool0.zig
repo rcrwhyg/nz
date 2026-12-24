@@ -4,7 +4,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const nz_arg = @import("nz_arg");
 const nz_net = @import("nz_net");
-const cli_mod = @import("../cli.zig");
+const runtime = @import("runtime.zig");
 const registry = @import("registry.zig");
 const tool_schemas = @import("tool_schemas.zig");
 const version = @import("version.zig");
@@ -13,14 +13,11 @@ const error_text = @import("error_text.zig");
 const surface = @import("surface.zig");
 const tools = @import("tools/tools.zig");
 
-const Fail = cli_mod.Fail;
-const RunCtx = cli_mod.RunCtx;
+const Fail = runtime.Fail;
+const RunCtx = runtime.RunCtx;
 
 /// 可注入行为（测试用：跳过按键等待）。
-pub const Tool0Hooks = struct {
-    /// 为 true 时 `--run-key` 不阻塞等待按键。
-    skip_key_wait: bool = false,
-};
+pub const Tool0Hooks = runtime.Tool0Hooks;
 
 /// 工具 0 运行错误（结构化失败负载写入 `failure`）。
 ///
@@ -106,7 +103,7 @@ pub fn runTool0(
 ) Tool0Error!Tool0Session {
     const hooks = ctx.tool0_hooks;
     const schema = tool_schemas.tool0Schema();
-    const outcome = cli_mod.parseArgs(
+    const outcome = runtime.parseArgs(
         ctx.allocator,
         ctx.io,
         &schema,
@@ -612,7 +609,7 @@ fn testHooks() Tool0Hooks {
 test "tool0_tools_lists_and_marks" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"--tools"}, &failure);
     const tools_surface = session.output.tools.?;
     try std.testing.expect(containsId(tools_surface.tools, 1));
@@ -666,7 +663,7 @@ fn containsToolId(list: []const u32, id: u32) bool {
 test "tool0_version_triple" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"-v"}, &failure);
     const v = session.output.version.?;
     try std.testing.expectEqual(@as(u32, 0), v.major);
@@ -678,7 +675,7 @@ test "tool0_version_triple" {
 test "tool0_error_text_nonempty" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const ok = try runTool0(&t.ctx, &.{ "-e", "-u", "0" }, &failure);
     try std.testing.expect(ok.output.err.?.text.len > 0);
     const other = try runTool0(&t.ctx, &.{ "--error", "--uint", "2001" }, &failure);
@@ -689,7 +686,7 @@ test "tool0_error_text_nonempty" {
 test "tool0_no_tcl_required" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-t", "-v", "-e", "-u", "0", "-c" }, &failure);
     const rendered = try session.output.render(t.ctx.allocator);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "section:tools") != null);
@@ -703,7 +700,7 @@ test "tool0_no_tcl_required" {
 test "tool0_toolhelp_form_has_advanced_split" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-h", "-u", "1" }, &failure);
     const help = session.output.toolhelp.?;
     try std.testing.expect(help.has_schema);
@@ -722,7 +719,7 @@ test "tool0_formupdate_deletes_file_and_skips_toolnum" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
     const path = try tempCmdFile(t, "1 -d\n");
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-f", "-u", "1", "-b", path }, &failure);
     try std.testing.expect(statcatch(std.Io.Dir.cwd().statFile(t.ctx.io, path, .{})) == null);
     const update = session.output.formupdate.?;
@@ -742,7 +739,7 @@ test "tool0_run_executes_and_deletes" {
     defer t.deinit();
     const path = try tempCmdFile(t, "0 -v\n");
     t.ctx.tool0_hooks = testHooks();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-r", "-b", path }, &failure);
     try std.testing.expect(statcatch(std.Io.Dir.cwd().statFile(t.ctx.io, path, .{})) == null);
     try std.testing.expectEqual(@as(i32, 0), session.exit_code);
@@ -758,7 +755,7 @@ test "tool0_run_key_skips_wait_in_tests" {
     defer t.deinit();
     const path = try tempCmdFile(t, "0 -v\n");
     t.ctx.tool0_hooks = testHooks();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-R", "-b", path }, &failure);
     try std.testing.expect(!session.output.run.?.waited_for_key);
 }
@@ -767,7 +764,7 @@ test "tool0_run_key_skips_wait_in_tests" {
 test "tool0_kill_missing_pid_ok" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{ "-k", "-u", "4294967294", "-b", "0" }, &failure);
     const kill = session.output.kill.?;
     try std.testing.expectEqual(@as(u32, 4294967294), kill.pid);
@@ -780,7 +777,7 @@ test "tool0_kill_missing_pid_ok" {
 test "tool0_conf_exports_fake_tables" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const session = try runTool0(&t.ctx, &.{"-c"}, &failure);
     const conf = session.output.conf.?;
     try std.testing.expect(conf.devices.len > 0);
@@ -797,7 +794,7 @@ test "tool0_conf_exports_fake_tables" {
 test "tool0_unknown_toolhelp_errors" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
-    var failure: cli_mod.Fail = .none;
+    var failure: runtime.Fail = .none;
     const result = runTool0(&t.ctx, &.{ "-h", "-u", "224" }, &failure);
     try std.testing.expectError(Tool0Error.UnknownTool, result);
     const message = try failure.renderAlloc(t.ctx.allocator);

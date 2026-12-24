@@ -1026,10 +1026,23 @@
      默认发布 205 与 feature-gated 19。当前审计为 `review=0`、
      `candidate=0`、`verified=224`，无未勾选 spec、无生产 `NotImplemented`
      返回、无 partial 库 spec；台账、矩阵和报告已重新生成。
+241. **第一阶段封存与 CLI 结构体检**：功能提交 `7a42d52` 的 Ubuntu CI
+     全绿；GitHub 托管 macOS runner 连续在排队 15 分钟后被取消且未进入
+     任何步骤，用户确认以 Ubuntu 通过为阶段放行条件，不打折扣地保留本地
+     macOS 全检记录与失败原因。按第一阶段 tag 后体检计划，将 234 个 CLI
+     模块按 `spec/netwox/` 的 23 个协议族归入子目录，跨族支撑模块收进
+     `common/`；新增 `src/cli/runtime.zig` 切断工具对包根 `cli.zig` 的
+     反向依赖；把 223 路执行分发从 `registry.zig` 迁入 `tools.zig::invoke`。
+     对齐脚本改读新分发边界，继续审计 `tools=224 cli=224 verified=224`。
+     新增 `scripts/audit_structure.py`，由 pre-commit 与 GitHub Actions
+     同时执行，检查包依赖、runtime 边界、导入可解析性、目录映射和孤立模块；
+     CI 同时补上此前缺失的对齐审计步骤。两次完整 `pre-commit run --all-files`
+     全绿，结构/对齐审计、根包默认/deferred 测试、`nz_net` 与 `nz_arg`
+     测试均通过。该结构体检提交封存为不可变 tag `v0.1.0`。
 
 ## 当前闸与状态
 
-- 当前仍在**闸 5：按族实现并对齐用户工具**。规则是一次一工具或一块库能力，不能整族抢跑。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；当前进入现代化 **M0 契约决策**，不进入闸 6/M6。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1037,8 +1050,9 @@
   `tools=224 cli=224 review=0 candidate=0 verified=224`，schema 差异、
   未勾选 spec、验收测试名缺失、生产 `NotImplemented` 与 partial 库 spec
   均为 0。补齐 19 个 feature-gated 工具及具名/数字入口均在发布门控制下。
-- 第一阶段收口尚待用户 review、提交/推送和 CI 结果；确认通过后才能打
-  第一阶段 tag 并进入 M0 现代化，不在本轮提前进入闸 6。
+- 第一阶段功能对齐提交 `7a42d52` 的 Ubuntu CI 与本地全质量门通过；macOS
+  托管 runner 连续因容量排队被 GitHub 取消。按用户确认，结构体检提交以
+  Ubuntu 通过作为阶段放行条件并封存为 `v0.1.0`；macOS 排队事实保留在记录中。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

@@ -16,9 +16,9 @@ License: [GPL-3.0-only](LICENSE)
 | CLI | netwox | `nz` | Numeric tool IDs plus named subcommands |
 | GUI | netwag | `nz-gui` | Native GUI workbench after modernization M0-M5 (gate 6/M6), no webview |
 
-Current gate: gate 5 alignment audit. All 224 CLI entries are dispatched, including the information-only entry for tool 218. The 19 deferred audit/bruteforce tools are feature-gated and require `-Denable-deferred-tools=true`. Entry coverage is not functional parity; see `doc/alignment-matrix.md` for the current 224-tool audit state.
+Phase 1 is complete and preserved by the immutable `v0.1.0` tag. All 224 CLI entries are dispatched and manually verified, including the information-only entry for tool 218. The 19 deferred audit/bruteforce tools are feature-gated and require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
 
-Gate 5 completion closes phase 1 and produces an immutable baseline tag. The mainline then runs modernization M0-M5 before gate 6/M6; see `doc/modernization.md`.
+The mainline is now in modernization M0 contract decisions. M0-M5 precede gate 6/M6; see `doc/modernization.md` and `doc/architecture-audit.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
