@@ -68,6 +68,8 @@ src/cli/tool_security.zig     224 项安全/执行元数据
 src/cli/tool_disposition.zig  由 dispositions.json 生成的 M0 去向/准入表
 src/cli/api.zig               进程内 modern 调用面
 src/cli/protocol.zig          JSON / NDJSON / 结构化错误 envelope
+src/cli/privacy.zig           秘密脱敏、导出策略与数据保留级别
+src/cli/security.zig          M3 能力 profile、目标授权、dry-run 与回执
 src/cli/session.zig           M2 会话状态机、事件队列、背压与资源限制
 src/cli/session_protocol.zig  M1 工具 API 与 M2 会话的事件/历史适配
 src/cli/app.zig               modern/compat profile 路由

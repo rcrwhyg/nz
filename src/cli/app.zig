@@ -7,6 +7,7 @@ const contract = @import("contract.zig");
 const protocol = @import("protocol.zig");
 const registry = @import("registry.zig");
 const runtime = @import("runtime.zig");
+const security = @import("security.zig");
 const session = @import("session.zig");
 const session_protocol = @import("session_protocol.zig");
 const tool_model = @import("tool_model.zig");
@@ -202,6 +203,9 @@ fn commandRun(
 ) error{ OutOfMemory, WriteFailed }!i32 {
     var format: contract.OutputFormat = .human;
     var start_options: session.StartOptions = .{};
+    var policy: security.Policy = .{};
+    var authorized_targets: std.ArrayList([]const u8) = .empty;
+    defer authorized_targets.deinit(ctx.allocator);
     var index: usize = 0;
     while (index < arguments.len) {
         const argument = arguments[index];
@@ -307,6 +311,64 @@ fn commandRun(
                 continue;
             },
         }
+        switch (matchRunOption(arguments, index, "--capability-profile")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll(
+                    "nz: --capability-profile requires local|lab|privileged\n",
+                );
+                return 2;
+            },
+            .value => |option| {
+                policy.profile = contract.CapabilityProfile.parse(option.text) orelse {
+                    try ctx.stderr.print(
+                        "nz: invalid capability profile: {s}\n",
+                        .{option.text},
+                    );
+                    return 2;
+                };
+                index += option.consumed;
+                continue;
+            },
+        }
+        switch (matchRunOption(arguments, index, "--authorize")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --authorize requires a target\n");
+                return 2;
+            },
+            .value => |option| {
+                const check = try security.validateAuthorizationTokens(
+                    ctx.allocator,
+                    &.{option.text},
+                );
+                if (!check) {
+                    try ctx.stderr.print(
+                        "nz: invalid authorization target: {s}\n",
+                        .{option.text},
+                    );
+                    return 2;
+                }
+                try authorized_targets.append(ctx.allocator, option.text);
+                index += option.consumed;
+                continue;
+            },
+        }
+        if (std.mem.eql(u8, argument, "--dry-run")) {
+            policy.dry_run = true;
+            index += 1;
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--confirm")) {
+            policy.confirmed = true;
+            index += 1;
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--enable-restricted")) {
+            policy.enable_restricted = true;
+            index += 1;
+            continue;
+        }
         if (std.mem.eql(u8, argument, "--json")) {
             format = .json;
             index += 1;
@@ -330,6 +392,8 @@ fn commandRun(
     }
     const selector = arguments[index];
     const tool_arguments = arguments[index + 1 ..];
+    policy.authorized_targets = authorized_targets.items;
+    policy.now_ms = currentTimeMillis(ctx.io);
 
     var manager = session.Manager.init(ctx.allocator, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -346,13 +410,14 @@ fn commandRun(
         },
     };
     defer manager.deinit();
-    const session_id = session_protocol.startTool(
+    const session_id = session_protocol.startToolWithPolicy(
         &manager,
         ctx.io,
         selector,
         tool_arguments,
         format,
         start_options,
+        policy,
     ) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
@@ -404,6 +469,12 @@ fn commandRun(
         }
     }
     return manager.exitCode(session_id) orelse 1;
+}
+
+fn currentTimeMillis(io: std.Io) u64 {
+    const milliseconds = std.Io.Timestamp.now(io, .real).toMilliseconds();
+    if (milliseconds <= 0) return 0;
+    return @intCast(milliseconds);
 }
 
 fn reportSessionRuntimeError(
@@ -959,4 +1030,148 @@ test "m2_cli_run_uses_session_without_files" {
         file_count += 1;
     }
     try std.testing.expectEqual(@as(usize, 1), file_count);
+}
+
+test "m3_cli_policy_options_and_receipt" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+    const code = try run(
+        &t.ctx,
+        &.{
+            "run",
+            "--output",
+            "json",
+            "--capability-profile",
+            "privileged",
+            "--authorize",
+            "device:eth0",
+            "--dry-run",
+            "sniff",
+            "--device",
+            "eth0",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), code);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stdoutText(),
+        .{},
+    );
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    try std.testing.expectEqualStrings("dry_run", root.get("status").?.string);
+    const data = root.get("data").?.object;
+    const plan = data.get("dry_run").?.object;
+    try std.testing.expectEqualStrings(
+        contract.plan_contract,
+        plan.get("contract").?.string,
+    );
+    const receipt = root.get("receipt").?.object;
+    try std.testing.expectEqualStrings(
+        contract.receipt_contract,
+        receipt.get("contract").?.string,
+    );
+    try std.testing.expectEqualStrings("dry_run", receipt.get("result").?.string);
+    try std.testing.expectEqual(@as(i64, 1), receipt.get("session_id").?.integer);
+    try std.testing.expect(receipt.get("time_ms").?.integer > 0);
+
+    const denied_t = try harness.TestHarness.init();
+    defer denied_t.deinit();
+    const denied_code = try run(
+        &denied_t.ctx,
+        &.{
+            "run",
+            "--output",
+            "json",
+            "--capability-profile",
+            "privileged",
+            "--authorize",
+            "device:eth1",
+            "--dry-run",
+            "sniff",
+            "--device",
+            "eth0",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), denied_code);
+    try std.testing.expectEqual(@as(usize, 0), denied_t.stdoutText().len);
+    var denied_json = try std.json.parseFromSlice(
+        std.json.Value,
+        denied_t.ctx.allocator,
+        denied_t.stderrText(),
+        .{},
+    );
+    defer denied_json.deinit();
+    const denied_root = denied_json.value.object;
+    try std.testing.expectEqualStrings(
+        "authorization_denied",
+        denied_root.get("error").?.object.get("code").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "denied",
+        denied_root.get("receipt").?.object.get("result").?.string,
+    );
+
+    const invalid_t = try harness.TestHarness.init();
+    defer invalid_t.deinit();
+    const invalid_code = try run(
+        &invalid_t.ctx,
+        &.{
+            "run",
+            "--authorize",
+            "network:not-an-ip",
+            "file-md5",
+            "--src-file",
+            "README.md",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), invalid_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, invalid_t.stderrText(), "invalid authorization target") != null,
+    );
+}
+
+test "m3_confirmation_required_before_execution" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+    const code = try run(
+        &t.ctx,
+        &.{
+            "run",
+            "--output",
+            "json",
+            "--capability-profile",
+            "privileged",
+            "--authorize",
+            "device:eth0",
+            "sniff",
+            "--device",
+            "eth0",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), code);
+    try std.testing.expectEqual(@as(usize, 0), t.stdoutText().len);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stderrText(),
+        .{},
+    );
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    try std.testing.expectEqualStrings(
+        "confirmation_required",
+        root.get("error").?.object.get("code").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "denied",
+        root.get("receipt").?.object.get("result").?.string,
+    );
 }

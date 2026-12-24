@@ -3,7 +3,9 @@
 const std = @import("std");
 const api = @import("api.zig");
 const contract = @import("contract.zig");
+const privacy = @import("privacy.zig");
 const protocol = @import("protocol.zig");
+const security = @import("security.zig");
 const session = @import("session.zig");
 const tool_model = @import("tool_model.zig");
 
@@ -13,6 +15,7 @@ const ToolJobContext = struct {
     selector: []const u8,
     arguments: []const []const u8,
     format: contract.OutputFormat,
+    policy: security.Policy = .{},
     prepared: bool = false,
     emitted: bool = false,
     rendered: []const u8 = "",
@@ -32,6 +35,27 @@ pub fn startTool(
     format: contract.OutputFormat,
     options: session.StartOptions,
 ) !session.SessionId {
+    return startToolWithPolicy(
+        manager,
+        io,
+        selector,
+        tool_arguments,
+        format,
+        options,
+        .{},
+    );
+}
+
+/// 使用显式 M3 安全策略启动工具会话。
+pub fn startToolWithPolicy(
+    manager: *session.Manager,
+    io: std.Io,
+    selector: []const u8,
+    tool_arguments: []const []const u8,
+    format: contract.OutputFormat,
+    options: session.StartOptions,
+    policy: security.Policy,
+) !session.SessionId {
     const allocator = manager.allocatorOf();
 
     var lookup_arena = std.heap.ArenaAllocator.init(allocator);
@@ -49,7 +73,7 @@ pub fn startTool(
     var secret_rules: []session.SecretRule = &.{};
     defer if (rules_owned) allocator.free(secret_rules);
     if (descriptor) |desc| {
-        secret_rules = try secretRulesForDescriptor(allocator, desc);
+        secret_rules = try privacy.secretRulesForDescriptor(allocator, desc);
         rules_owned = secret_rules.len > 0;
     }
 
@@ -72,16 +96,23 @@ pub fn startTool(
         arguments_copy[index] = try arena_allocator.dupe(u8, argument);
     }
     context.arguments = arguments_copy;
+    context.policy = try clonePolicy(arena_allocator, policy);
 
     const history_arguments: []const []const u8 = if (descriptor != null)
         tool_arguments
     else
         &.{};
+    const data_sensitivity: contract.DataSensitivity = if (descriptor) |desc|
+        desc.safety.data_sensitivity
+    else
+        .none;
     return try manager.start(.{
         .tool_id = if (descriptor) |desc| desc.id else null,
         .tool_name = if (descriptor) |desc| desc.name else selector,
         .arguments = history_arguments,
         .secret_rules = secret_rules,
+        .data_sensitivity = data_sensitivity,
+        .retention = privacy.defaultRetention(data_sensitivity),
         .options = options,
     }, .{
         .context = @ptrCast(context),
@@ -90,44 +121,31 @@ pub fn startTool(
     });
 }
 
-fn secretRulesForDescriptor(
+fn clonePolicy(
     allocator: std.mem.Allocator,
-    descriptor: contract.ToolDescriptor,
-) ![]session.SecretRule {
-    const count = descriptor.safety.secrets.len;
-    if (count == 0) return &.{};
-    const rules = try allocator.alloc(session.SecretRule, count);
-    errdefer allocator.free(rules);
-    for (descriptor.safety.secrets, 0..) |secret_name, index| {
-        var short_key: ?u8 = null;
-        var consumes_value = true;
-        if (descriptor.schema) |schema| {
-            for (schema.specs) |spec| {
-                if (std.mem.eql(u8, spec.long_name, secret_name)) {
-                    short_key = spec.key;
-                    consumes_value = spec.value_kind != .boolean;
-                    break;
-                }
-            }
-        }
-        rules[index] = .{
-            .long_name = secret_name,
-            .short_key = short_key,
-            .consumes_value = consumes_value,
-        };
+    policy: security.Policy,
+) error{OutOfMemory}!security.Policy {
+    var copy = policy;
+    const targets = try allocator.alloc([]const u8, policy.authorized_targets.len);
+    for (policy.authorized_targets, 0..) |target, index| {
+        targets[index] = try allocator.dupe(u8, target);
     }
-    return rules;
+    copy.authorized_targets = targets;
+    return copy;
 }
 
 fn toolJobStep(context: *anyopaque, driver: *session.Driver) error{OutOfMemory}!session.StepResult {
     const self: *ToolJobContext = @ptrCast(@alignCast(context));
     if (self.emitted) return terminalResult(self);
     if (!self.prepared) {
-        const outcome = try api.call(
+        var step_policy = self.policy;
+        step_policy.session_id = driver.session_id;
+        const outcome = try api.callWithPolicy(
             self.arena.allocator(),
             self.io,
             self.selector,
             self.arguments,
+            step_policy,
         );
         switch (outcome) {
             .success => {
@@ -276,6 +294,10 @@ pub fn renderHistoryJson(
         if (snapshot.finished_at_ms) |finished| try json.write(finished) else try json.write(null);
         try json.objectField("timeout_ms");
         if (snapshot.timeout_ms) |timeout| try json.write(timeout) else try json.write(null);
+        try json.objectField("data_sensitivity");
+        try json.write(snapshot.data_sensitivity.text());
+        try json.objectField("retention");
+        try json.write(snapshot.retention.text());
         try json.objectField("arguments");
         try json.beginArray();
         for (snapshot.redacted_arguments) |argument| try json.write(argument);
@@ -394,6 +416,14 @@ test "m2_session_event_and_history_contracts" {
     const record = sessions[0].object;
     try std.testing.expectEqualStrings("completed", record.get("state").?.string);
     try std.testing.expectEqual(@as(i64, 0), record.get("exit_code").?.integer);
+    try std.testing.expectEqualStrings(
+        "payload",
+        record.get("data_sensitivity").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "ephemeral",
+        record.get("retention").?.string,
+    );
     try std.testing.expectEqual(@as(usize, 2), record.get("arguments").?.array.items.len);
     try std.testing.expectEqualStrings("-f", record.get("arguments").?.array.items[0].string);
     try std.testing.expect(

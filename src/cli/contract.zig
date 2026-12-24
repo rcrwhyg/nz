@@ -29,6 +29,12 @@ pub const error_contract = "nz.error.v1";
 /// 会话历史 JSON 契约名。
 pub const history_contract = "nz.history.v1";
 
+/// 审计回执 JSON 契约名。
+pub const receipt_contract = "nz.receipt.v1";
+
+/// dry-run 执行计划契约名。
+pub const plan_contract = "nz.plan.v1";
+
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
     /// 默认现代命令和机器接口。
@@ -315,10 +321,143 @@ pub const Deprecation = struct {
     reason: []const u8,
 };
 
+/// M3 能力 profile。
+pub const CapabilityProfile = enum {
+    /// 仅本机文件、纯计算与本地查询；禁止网络、特权和高风险能力。
+    local,
+    /// 允许在显式授权目标内进行非特权网络操作；高危仍需确认。
+    lab,
+    /// 允许特权与关键能力；目标授权与危险操作确认仍不可省略。
+    privileged,
+
+    /// 稳定小写名。
+    pub fn text(self: CapabilityProfile) []const u8 {
+        return switch (self) {
+            .local => "local",
+            .lab => "lab",
+            .privileged => "privileged",
+        };
+    }
+
+    /// 解析稳定 profile 名。
+    pub fn parse(text_value: []const u8) ?CapabilityProfile {
+        if (std.mem.eql(u8, text_value, "local")) return .local;
+        if (std.mem.eql(u8, text_value, "lab")) return .lab;
+        if (std.mem.eql(u8, text_value, "privileged")) return .privileged;
+        return null;
+    }
+};
+
+/// 数据保留级别。
+pub const Retention = enum {
+    /// 输出载荷不写入历史或回执；仅保留当前会话控制状态。
+    ephemeral,
+    /// 会话控制记录保存在进程内，直到 manager 销毁。
+    session,
+    /// 允许由显式导出接口持久化；默认执行仍不落盘。
+    persistent,
+
+    /// 稳定小写名。
+    pub fn text(self: Retention) []const u8 {
+        return switch (self) {
+            .ephemeral => "ephemeral",
+            .session => "session",
+            .persistent => "persistent",
+        };
+    }
+};
+
+/// 审计回执最终结果。
+pub const ReceiptResult = enum {
+    /// 已授权，等待实际执行结果。
+    pending,
+    /// 工具成功完成。
+    success,
+    /// 工具执行失败。
+    failure,
+    /// 策略拒绝，未执行工具。
+    denied,
+    /// dry-run 完成，未执行工具。
+    dry_run,
+
+    /// 稳定小写名。
+    pub fn text(self: ReceiptResult) []const u8 {
+        return switch (self) {
+            .pending => "pending",
+            .success => "success",
+            .failure => "failure",
+            .denied => "denied",
+            .dry_run => "dry_run",
+        };
+    }
+};
+
+/// M3 审计回执；字符串归调用方 arena 所有。
+pub const AuditReceipt = struct {
+    /// 本轮采用的 capability profile。
+    capability_profile: CapabilityProfile,
+    /// 工具最高风险等级。
+    risk: RiskLevel,
+    /// 工具要求的目标范围。
+    required_scopes: TargetScopes,
+    /// 工具真实路径是否需要 root/管理员能力。
+    requires_privileged: bool,
+    /// 是否显式请求打开通道后降权。
+    privilege_drop_requested: bool,
+    /// 调用方显式提供的授权目标摘要。
+    authorized_targets: []const []const u8,
+    /// 从工具参数解析出的目标摘要。
+    analyzed_targets: []const []const u8,
+    /// 不含原始秘密的参数摘要。
+    parameter_summary: []const u8,
+    /// 判定或执行时间（调用方注入毫秒）。
+    time_ms: u64,
+    /// 归属会话号（若有）。
+    session_id: ?u64 = null,
+    /// 回执结果。
+    result: ReceiptResult,
+    /// 失败/拒绝时的稳定机器错误码。
+    error_code: ?[]const u8 = null,
+    /// 数据的最高敏感级别。
+    data_sensitivity: DataSensitivity,
+    /// 默认保留策略。
+    retention: Retention,
+};
+
+/// dry-run 产出的执行计划；不包含原始秘密。
+pub const ExecutionPlan = struct {
+    /// 工具号。
+    tool_id: u32,
+    /// 现代工具名。
+    tool_name: []const u8,
+    /// 风险等级。
+    risk: RiskLevel,
+    /// 工具外部副作用。
+    effects: Effects,
+    /// 工具要求的目标范围。
+    required_scopes: TargetScopes,
+    /// 工具真实路径是否需要 root/管理员能力。
+    requires_privileged: bool,
+    /// 是否显式请求打开通道后降权。
+    privilege_drop_requested: bool,
+    /// 从参数中解析出的目标。
+    analyzed_targets: []const []const u8,
+    /// 调用方显式授权目标。
+    authorized_targets: []const []const u8,
+    /// 真正执行时是否必须显式确认。
+    requires_confirmation: bool,
+    /// 是否为 restricted 能力。
+    restricted: bool,
+    /// 计划采用的能力 profile。
+    capability_profile: CapabilityProfile,
+};
+
 test "m1_contract_version_constants" {
     try std.testing.expectEqual(@as(u32, 1), schema_version);
     try std.testing.expectEqualStrings("1.0.0", api_version);
     try std.testing.expectEqual(Profile.modern, Profile.parse("modern").?);
     try std.testing.expectEqual(OutputFormat.ndjson, OutputFormat.parse("ndjson").?);
     try std.testing.expectEqual(RiskLevel.high, .high);
+    try std.testing.expectEqual(CapabilityProfile.lab, CapabilityProfile.parse("lab").?);
+    try std.testing.expectEqualStrings("ephemeral", Retention.ephemeral.text());
 }

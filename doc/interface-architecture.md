@@ -1,6 +1,6 @@
 # 工具接口与多视图架构决策
 
-- 状态：方案 C 已确认；M0/M1 已提交，M2 会话运行时已实现待 review，M3/M6 继续扩展安全与 UI 视图
+- 状态：方案 C 已确认；M0/M1/M2 已提交，M3 安全边界已实现待 review，M6 继续 UI 视图
 - 日期：2026-12-21
 - 范围：人类 CLI、机器/AI、未来 native GUI/TUI 与工具 0 契约
 - 关联：[evolution.md](evolution.md) 的 E1/E7、[netwox/000.md](../spec/netwox/000.md)、[netwox/tool0.md](netwox/tool0.md)
@@ -59,6 +59,8 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
      `nz.event.v1` / `nz.error.v1` 契约与共享 `ToolDescriptor`。
    - M2 已落地协作式会话运行时、有界事件/输入队列、显式背压与丢弃策略、
      确定性超时、取消、脱敏历史和 `nz.history.v1`；CLI 与库共用同一对象。
+   - M3 已落地统一策略引擎：默认 `local` 最小权限、显式目标授权、restricted
+     启用、危险确认、dry-run、`nz.receipt.v1`、隐私保留和根模块防绕过。
 
 ## 待定事项
 
@@ -66,7 +68,7 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
 
 - 未来 native GUI/TUI 的具体技术选型（M0-M5 后、闸 6/M6 前）及其对工具 0
   调用方式的影响。
-- M3 的授权目标范围与秘密生命周期，以及 M6 的 GUI/TUI 呈现形态。
+- M6 的 GUI/TUI 呈现形态。
 
 ## 落地约束与时序
 
@@ -75,7 +77,7 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
 - 新增已实现工具必须继续挂载 `ArgSchema`；统一导出、规范模型重构及机器接口
   在 M0 决定后由 M1 单独拆任务与验收。
 - 核心测试 SDK、虚拟 I/O 和版本化 schema 从 M1 进入公共契约；运行时、取消与
-  背压在 M2 收口；授权和外部 Agent 边界在 M3 收口。
+  背压在 M2 收口；授权、隐私和外部 Agent 边界已在 M3 收口。
 - 闸 6/M6 的 GUI 在 M0-M5 后选型并消费稳定模型；只替换适配/呈现层，不在 UI
   复制业务逻辑。
 - 不因本决策引入第三方运行时依赖。若需改变工具 0 对外格式或引入新的机器

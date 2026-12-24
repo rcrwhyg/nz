@@ -4,6 +4,8 @@
 //! 在同一进程中驱动溢出上限明确的长时会话。
 
 const std = @import("std");
+const contract = @import("contract.zig");
+const privacy = @import("privacy.zig");
 
 /// 单次 manager 内单调递增的会话号。
 pub const SessionId = u64;
@@ -247,17 +249,14 @@ pub const SessionSnapshot = struct {
     metrics: Metrics,
     /// 逻辑超时毫秒。
     timeout_ms: ?u64,
+    /// 会话涉及数据的最高敏感级别。
+    data_sensitivity: contract.DataSensitivity,
+    /// 默认保留策略。
+    retention: contract.Retention,
 };
 
 /// 秘密参数规则。
-pub const SecretRule = struct {
-    /// 长名（不含 `--`）。
-    long_name: []const u8,
-    /// 可选短键。
-    short_key: ?u8 = null,
-    /// 是否有独立值（布尔开关为 false）。
-    consumes_value: bool = true,
-};
+pub const SecretRule = privacy.SecretRule;
 
 /// 启动会话的输入描述。
 pub const StartSpec = struct {
@@ -269,6 +268,10 @@ pub const StartSpec = struct {
     arguments: []const []const u8 = &.{},
     /// 秘密参数规则。
     secret_rules: []const SecretRule = &.{},
+    /// 会话涉及数据的最高敏感级别。
+    data_sensitivity: contract.DataSensitivity = .none,
+    /// 覆盖默认保留策略；空表示按敏感级别派生。
+    retention: ?contract.Retention = null,
     /// 启动选项。
     options: StartOptions = .{},
 };
@@ -422,6 +425,8 @@ const Session = struct {
     drop_policy: DropPolicy,
     max_output_bytes: usize,
     max_input_bytes: usize,
+    data_sensitivity: contract.DataSensitivity,
+    retention: contract.Retention,
     redacted_arguments: [][]const u8,
     secret_values: [][]u8,
     queue: EventRing,
@@ -526,12 +531,12 @@ pub const Manager = struct {
         const resolved = try resolveOptions(self.limits, spec.options);
         try self.sessions.ensureUnusedCapacity(self.allocator, 1);
 
-        var redaction = try buildRedaction(
+        var redaction = try privacy.buildRedaction(
             self.allocator,
             spec.secret_rules,
             spec.arguments,
         );
-        errdefer freeRedaction(self.allocator, &redaction);
+        errdefer privacy.freeRedaction(self.allocator, &redaction);
 
         const tool_name = try self.allocator.dupe(u8, spec.tool_name);
         errdefer self.allocator.free(tool_name);
@@ -570,6 +575,9 @@ pub const Manager = struct {
             .drop_policy = resolved.drop_policy,
             .max_output_bytes = resolved.max_output_bytes,
             .max_input_bytes = self.limits.max_input_bytes,
+            .data_sensitivity = spec.data_sensitivity,
+            .retention = spec.retention orelse
+                privacy.defaultRetention(spec.data_sensitivity),
             .redacted_arguments = redaction.redacted_arguments,
             .secret_values = redaction.secret_values,
             .queue = queue,
@@ -784,6 +792,8 @@ pub const Manager = struct {
             .redacted_arguments = session.redacted_arguments,
             .metrics = session.metrics(0, 0),
             .timeout_ms = session.timeout_ms,
+            .data_sensitivity = session.data_sensitivity,
+            .retention = session.retention,
         };
     }
 
@@ -796,7 +806,7 @@ pub const Manager = struct {
     ) !Event {
         var summary_arena = std.heap.ArenaAllocator.init(self.allocator);
         defer summary_arena.deinit();
-        const full_summary = try commandSummary(
+        const full_summary = try privacy.commandSummary(
             summary_arena.allocator(),
             tool_name,
             arguments,
@@ -825,7 +835,7 @@ pub const Manager = struct {
         text_value: []const u8,
         exit_code: ?i32,
     ) !void {
-        const sanitized = try sanitizeText(
+        const sanitized = try privacy.sanitizeText(
             self.allocator,
             text_value,
             session.secret_values,
@@ -869,7 +879,7 @@ pub const Manager = struct {
         var sanitized: ?[]u8 = null;
         defer if (sanitized) |value| self.allocator.free(value);
         const text = if (kind == .stderr) blk: {
-            const value = try sanitizeText(
+            const value = try privacy.sanitizeText(
                 self.allocator,
                 text_value,
                 session.secret_values,
@@ -997,7 +1007,7 @@ pub const Manager = struct {
         text: []const u8,
     ) error{OutOfMemory}![]u8 {
         const session = self.findConst(id) orelse return allocator.dupe(u8, text);
-        return sanitizeText(allocator, text, session.secret_values);
+        return privacy.sanitizeText(allocator, text, session.secret_values);
     }
 
     fn destroySession(self: *Manager, session: *Session) void {
@@ -1069,218 +1079,6 @@ fn resolveOptions(
         .max_queue_bytes = queue_bytes,
         .max_output_bytes = output_bytes,
     };
-}
-
-const Redaction = struct {
-    redacted_arguments: [][]const u8,
-    secret_values: [][]u8,
-};
-
-fn freeRedaction(allocator: std.mem.Allocator, redaction: *Redaction) void {
-    for (redaction.redacted_arguments) |argument| allocator.free(argument);
-    allocator.free(redaction.redacted_arguments);
-    for (redaction.secret_values) |secret| allocator.free(secret);
-    allocator.free(redaction.secret_values);
-    redaction.* = undefined;
-}
-
-fn findLongRule(rules: []const SecretRule, name: []const u8) ?SecretRule {
-    for (rules) |rule| {
-        if (std.mem.eql(u8, rule.long_name, name)) return rule;
-    }
-    return null;
-}
-
-fn findShortRule(rules: []const SecretRule, key: u8) ?SecretRule {
-    for (rules) |rule| {
-        if (rule.short_key != null and rule.short_key.? == key) return rule;
-    }
-    return null;
-}
-
-fn appendSecret(
-    allocator: std.mem.Allocator,
-    secrets: *std.ArrayList([]u8),
-    value: []const u8,
-) !void {
-    if (value.len == 0) return;
-    for (secrets.items) |existing| {
-        if (std.mem.eql(u8, existing, value)) return;
-    }
-    const copy = try allocator.dupe(u8, value);
-    errdefer allocator.free(copy);
-    try secrets.append(allocator, copy);
-}
-
-fn buildRedaction(
-    allocator: std.mem.Allocator,
-    rules: []const SecretRule,
-    arguments: []const []const u8,
-) error{OutOfMemory}!Redaction {
-    const redacted = try allocator.alloc([]const u8, arguments.len);
-    var filled: usize = 0;
-    errdefer {
-        for (redacted[0..filled]) |argument| allocator.free(argument);
-        allocator.free(redacted);
-    }
-    var secrets: std.ArrayList([]u8) = .empty;
-    errdefer {
-        for (secrets.items) |secret| allocator.free(secret);
-        secrets.deinit(allocator);
-    }
-
-    var redact_next = false;
-    for (arguments) |argument| {
-        if (redact_next) {
-            try appendSecret(allocator, &secrets, argument);
-            redacted[filled] = try allocator.dupe(u8, "<redacted>");
-            filled += 1;
-            redact_next = false;
-            continue;
-        }
-        if (argument.len > 2 and argument[0] == '-' and argument[1] == '-') {
-            if (std.mem.indexOfScalar(u8, argument, '=')) |equals| {
-                const name = argument[2..equals];
-                if (findLongRule(rules, name)) |rule| {
-                    if (rule.consumes_value) {
-                        try appendSecret(allocator, &secrets, argument[equals + 1 ..]);
-                    }
-                    redacted[filled] = try allocator.print(
-                        "--{s}=<redacted>",
-                        .{name},
-                    );
-                    filled += 1;
-                    continue;
-                }
-            } else {
-                const name = argument[2..];
-                if (findLongRule(rules, name)) |rule| {
-                    redacted[filled] = try allocator.dupe(u8, argument);
-                    filled += 1;
-                    if (rule.consumes_value) redact_next = true;
-                    continue;
-                }
-            }
-        } else if (argument.len >= 2 and argument[0] == '-' and argument[1] != '-') {
-            if (findShortRule(rules, argument[1])) |rule| {
-                if (argument.len == 2) {
-                    redacted[filled] = try allocator.dupe(u8, argument);
-                    filled += 1;
-                    if (rule.consumes_value) redact_next = true;
-                } else if (rule.consumes_value) {
-                    try appendSecret(allocator, &secrets, argument[2..]);
-                    redacted[filled] = try allocator.print(
-                        "-{c}<redacted>",
-                        .{argument[1]},
-                    );
-                    filled += 1;
-                } else {
-                    redacted[filled] = try allocator.dupe(u8, argument);
-                    filled += 1;
-                }
-                continue;
-            }
-            var contains_secret = false;
-            var final_rule: ?SecretRule = null;
-            for (argument[1..], 1..) |byte, index| {
-                if (findShortRule(rules, byte)) |rule| {
-                    contains_secret = true;
-                    if (index == argument.len - 1) final_rule = rule;
-                }
-            }
-            if (contains_secret) {
-                redacted[filled] = try allocator.dupe(u8, "<redacted>");
-                filled += 1;
-                if (final_rule) |rule| {
-                    if (rule.consumes_value) redact_next = true;
-                }
-                continue;
-            }
-        }
-        redacted[filled] = try allocator.dupe(u8, argument);
-        filled += 1;
-    }
-    return .{
-        .redacted_arguments = redacted,
-        .secret_values = try secrets.toOwnedSlice(allocator),
-    };
-}
-
-fn sanitizeText(
-    allocator: std.mem.Allocator,
-    text: []const u8,
-    secrets: []const []const u8,
-) error{OutOfMemory}![]u8 {
-    var output: std.ArrayList(u8) = .empty;
-    errdefer output.deinit(allocator);
-    var index: usize = 0;
-    while (index < text.len) {
-        var matched = false;
-        for (secrets) |secret| {
-            if (secret.len == 0 or index + secret.len > text.len) continue;
-            if (std.mem.eql(u8, text[index..][0..secret.len], secret)) {
-                try output.appendSlice(allocator, "<redacted>");
-                index += secret.len;
-                matched = true;
-                break;
-            }
-        }
-        if (!matched) {
-            try output.append(allocator, text[index]);
-            index += 1;
-        }
-    }
-    return output.toOwnedSlice(allocator);
-}
-
-fn commandSummary(
-    allocator: std.mem.Allocator,
-    tool_name: []const u8,
-    arguments: []const []const u8,
-) error{OutOfMemory}![]u8 {
-    var out: std.Io.Writer.Allocating = .init(allocator);
-    defer out.deinit();
-    out.writer.writeAll(tool_name) catch return error.OutOfMemory;
-    for (arguments) |argument| {
-        out.writer.writeByte(' ') catch return error.OutOfMemory;
-        out.writer.writeAll(argument) catch return error.OutOfMemory;
-    }
-    return out.toOwnedSlice() catch return error.OutOfMemory;
-}
-
-test "session_core_unit" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    const rules = [_]SecretRule{
-        .{ .long_name = "password", .short_key = 'p', .consumes_value = true },
-    };
-    const raw = [_][]const u8{
-        "--password",
-        "hunter2",
-        "-p",
-        "alpha",
-        "--password=hidden",
-        "--keep",
-    };
-    const redaction = try buildRedaction(allocator, &rules, &raw);
-    try std.testing.expectEqual(@as(usize, 6), redaction.redacted_arguments.len);
-    try std.testing.expectEqualStrings("--password", redaction.redacted_arguments[0]);
-    try std.testing.expectEqualStrings("<redacted>", redaction.redacted_arguments[1]);
-    try std.testing.expectEqualStrings("-p", redaction.redacted_arguments[2]);
-    try std.testing.expectEqualStrings("<redacted>", redaction.redacted_arguments[3]);
-    try std.testing.expectEqualStrings("--password=<redacted>", redaction.redacted_arguments[4]);
-    try std.testing.expectEqualStrings("--keep", redaction.redacted_arguments[5]);
-    const sanitized = try sanitizeText(
-        allocator,
-        "password hunter2, alpha, hidden",
-        redaction.secret_values,
-    );
-    try std.testing.expectEqualStrings(
-        "password <redacted>, <redacted>, <redacted>",
-        sanitized,
-    );
 }
 
 const TestFramesJob = struct {

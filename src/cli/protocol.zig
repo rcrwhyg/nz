@@ -23,6 +23,7 @@ pub fn renderOutcome(
                 failure.tool_name,
                 failure.code,
                 failure.message,
+                failure.receipt,
             ),
         },
         .ndjson => switch (outcome) {
@@ -33,6 +34,7 @@ pub fn renderOutcome(
                 failure.tool_name,
                 failure.code,
                 failure.message,
+                failure.receipt,
             ),
         },
     };
@@ -48,8 +50,8 @@ pub fn renderStandaloneError(
     format: contract.OutputFormat,
 ) ![]u8 {
     return switch (format) {
-        .ndjson => renderErrorNdjson(allocator, tool_id, tool_name, code, message),
-        else => renderErrorJson(allocator, tool_id, tool_name, code, message),
+        .ndjson => renderErrorNdjson(allocator, tool_id, tool_name, code, message, null),
+        else => renderErrorJson(allocator, tool_id, tool_name, code, message, null),
     };
 }
 
@@ -71,11 +73,19 @@ fn renderSuccessJson(
         success.descriptor.name,
     );
     try json.objectField("status");
-    try json.write("ok");
+    try json.write(successStatus(success));
     try json.objectField("data");
     try writeToolOutput(&json, success.output);
+    if (success.receipt) |receipt| {
+        try json.objectField("receipt");
+        try writeReceipt(&json, receipt);
+    }
     try json.endObject();
     return out.toOwnedSlice();
+}
+
+fn successStatus(success: api.ExecutionSuccess) []const u8 {
+    return if (std.meta.activeTag(success.output) == .dry_run) "dry_run" else "ok";
 }
 
 fn renderSuccessNdjson(
@@ -97,8 +107,14 @@ fn renderSuccessNdjson(
         success.descriptor.id,
         success.descriptor.name,
     );
+    try json.objectField("status");
+    try json.write(successStatus(success));
     try json.objectField("data");
     try writeToolOutput(&json, success.output);
+    if (success.receipt) |receipt| {
+        try json.objectField("receipt");
+        try writeReceipt(&json, receipt);
+    }
     try json.endObject();
     try out.writer.writeByte('\n');
     return out.toOwnedSlice();
@@ -133,6 +149,10 @@ fn writeToolOutput(json: *std.json.Stringify, output: api.ToolOutput) !void {
             try json.objectField("bytes_written");
             try json.write(result.bytes_written);
         },
+        .dry_run => |plan| {
+            try json.objectField("dry_run");
+            try writePlan(json, plan);
+        },
     }
     try json.endObject();
 }
@@ -144,6 +164,7 @@ pub fn renderErrorJson(
     tool_name: ?[]const u8,
     code: []const u8,
     message: []const u8,
+    receipt: ?contract.AuditReceipt,
 ) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
@@ -156,6 +177,10 @@ pub fn renderErrorJson(
     try writeToolReference(&json, tool_id, tool_name);
     try json.objectField("error");
     try writeErrorBody(&json, code, message);
+    if (receipt) |value| {
+        try json.objectField("receipt");
+        try writeReceipt(&json, value);
+    }
     try json.endObject();
     return out.toOwnedSlice();
 }
@@ -166,6 +191,7 @@ fn renderErrorNdjson(
     tool_name: ?[]const u8,
     code: []const u8,
     message: []const u8,
+    receipt: ?contract.AuditReceipt,
 ) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
@@ -180,9 +206,120 @@ fn renderErrorNdjson(
     try writeToolReference(&json, tool_id, tool_name);
     try json.objectField("error");
     try writeErrorBody(&json, code, message);
+    if (receipt) |value| {
+        try json.objectField("receipt");
+        try writeReceipt(&json, value);
+    }
     try json.endObject();
     try out.writer.writeByte('\n');
     return out.toOwnedSlice();
+}
+
+fn writeReceipt(
+    json: *std.json.Stringify,
+    receipt: contract.AuditReceipt,
+) !void {
+    try json.beginObject();
+    try json.objectField("contract");
+    try json.write(contract.receipt_contract);
+    try json.objectField("capability_profile");
+    try json.write(receipt.capability_profile.text());
+    try json.objectField("risk");
+    try json.write(receipt.risk.text());
+    try json.objectField("data_sensitivity");
+    try json.write(receipt.data_sensitivity.text());
+    try json.objectField("retention");
+    try json.write(receipt.retention.text());
+    try json.objectField("required_scopes");
+    try writeScopes(json, receipt.required_scopes);
+    try json.objectField("requires_privileged");
+    try json.write(receipt.requires_privileged);
+    try json.objectField("privilege_drop_requested");
+    try json.write(receipt.privilege_drop_requested);
+    try json.objectField("authorized_targets");
+    try writeStringArray(json, receipt.authorized_targets);
+    try json.objectField("analyzed_targets");
+    try writeStringArray(json, receipt.analyzed_targets);
+    try json.objectField("parameter_summary");
+    try json.write(receipt.parameter_summary);
+    try json.objectField("time_ms");
+    try json.write(receipt.time_ms);
+    try json.objectField("session_id");
+    if (receipt.session_id) |session_id| {
+        try json.write(session_id);
+    } else {
+        try json.write(null);
+    }
+    try json.objectField("result");
+    try json.write(receipt.result.text());
+    try json.objectField("error_code");
+    if (receipt.error_code) |code| {
+        try json.write(code);
+    } else {
+        try json.write(null);
+    }
+    try json.endObject();
+}
+
+fn writePlan(
+    json: *std.json.Stringify,
+    plan: contract.ExecutionPlan,
+) !void {
+    try json.beginObject();
+    try json.objectField("contract");
+    try json.write(contract.plan_contract);
+    try writeToolReference(json, plan.tool_id, plan.tool_name);
+    try json.objectField("capability_profile");
+    try json.write(plan.capability_profile.text());
+    try json.objectField("risk");
+    try json.write(plan.risk.text());
+    try json.objectField("effects");
+    try writeEffects(json, plan.effects);
+    try json.objectField("required_scopes");
+    try writeScopes(json, plan.required_scopes);
+    try json.objectField("requires_privileged");
+    try json.write(plan.requires_privileged);
+    try json.objectField("privilege_drop_requested");
+    try json.write(plan.privilege_drop_requested);
+    try json.objectField("analyzed_targets");
+    try writeStringArray(json, plan.analyzed_targets);
+    try json.objectField("authorized_targets");
+    try writeStringArray(json, plan.authorized_targets);
+    try json.objectField("requires_confirmation");
+    try json.write(plan.requires_confirmation);
+    try json.objectField("restricted");
+    try json.write(plan.restricted);
+    try json.endObject();
+}
+
+fn writeEffects(json: *std.json.Stringify, effects: contract.Effects) !void {
+    try json.beginArray();
+    if (effects.filesystem_read) try json.write("filesystem_read");
+    if (effects.filesystem_write) try json.write("filesystem_write");
+    if (effects.network_read) try json.write("network_read");
+    if (effects.network_write) try json.write("network_write");
+    if (effects.process_control) try json.write("process_control");
+    if (effects.terminal) try json.write("terminal");
+    if (effects.waits) try json.write("waits");
+    try json.endArray();
+}
+
+fn writeScopes(json: *std.json.Stringify, scopes: contract.TargetScopes) !void {
+    try json.beginArray();
+    if (scopes.local) try json.write("local");
+    if (scopes.host) try json.write("host");
+    if (scopes.device) try json.write("device");
+    if (scopes.network) try json.write("network");
+    try json.endArray();
+}
+
+fn writeStringArray(
+    json: *std.json.Stringify,
+    values: []const []const u8,
+) !void {
+    try json.beginArray();
+    for (values) |value| try json.write(value);
+    try json.endArray();
 }
 
 fn writeErrorBody(
@@ -273,5 +410,88 @@ test "m1_json_ndjson_contracts" {
     try std.testing.expectEqualStrings(
         "result",
         parsed_ndjson.value.object.get("type").?.string,
+    );
+}
+
+test "m3_audit_receipt_contract" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const outcome = try api.callWithPolicy(
+        allocator,
+        std.testing.io,
+        "file-md5",
+        &.{ "-f", "README.md" },
+        .{ .now_ms = 1234, .session_id = 7 },
+    );
+    const rendered = try renderOutcome(allocator, outcome, .json);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        allocator,
+        rendered,
+        .{},
+    );
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    try std.testing.expectEqualStrings("ok", root.get("status").?.string);
+    const receipt = root.get("receipt").?.object;
+    try std.testing.expectEqualStrings(
+        contract.receipt_contract,
+        receipt.get("contract").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "local",
+        receipt.get("capability_profile").?.string,
+    );
+    try std.testing.expectEqualStrings("low", receipt.get("risk").?.string);
+    try std.testing.expectEqualStrings("success", receipt.get("result").?.string);
+    try std.testing.expectEqual(@as(i64, 1234), receipt.get("time_ms").?.integer);
+    try std.testing.expectEqual(@as(i64, 7), receipt.get("session_id").?.integer);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            receipt.get("parameter_summary").?.string,
+            "file-md5 -f README.md",
+        ) != null,
+    );
+}
+
+test "m3_api_denial_structured_error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const outcome = try api.call(
+        allocator,
+        std.testing.io,
+        "sniff",
+        &.{},
+    );
+    const rendered = try renderOutcome(allocator, outcome, .json);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        allocator,
+        rendered,
+        .{},
+    );
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    try std.testing.expectEqualStrings(
+        contract.error_contract,
+        root.get("contract").?.string,
+    );
+    const error_body = root.get("error").?.object;
+    try std.testing.expectEqualStrings(
+        "capability_profile_denied",
+        error_body.get("code").?.string,
+    );
+    const receipt = root.get("receipt").?.object;
+    try std.testing.expectEqualStrings(
+        contract.receipt_contract,
+        receipt.get("contract").?.string,
+    );
+    try std.testing.expectEqualStrings("denied", receipt.get("result").?.string);
+    try std.testing.expectEqualStrings(
+        "capability_profile_denied",
+        receipt.get("error_code").?.string,
     );
 }

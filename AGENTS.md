@@ -25,10 +25,9 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 5. 按族实现工具 — **已完成并封存于 `v0.1.0`**（224 项 CLI 入口全部接通；19 个后置审计/爆破工具由 `-Denable-deferred-tools=true` 控制，默认隐藏；工具 218 是只输出验证说明与映射的信息型入口。人工行为审计记录在 `doc/alignment-verified.json`，当前 `verified=224`；Ubuntu CI 与本地全质量门通过后封存）
 6. native GUI（在现代化 M0-M5 完成后进入；对应 M6）
 
-第一阶段已打不可变 tag `v0.1.0` 永久保留。M0 契约与 M1 规范工具模型/版本化
-契约已提交并推送。当前为 **M2：运行时、会话与资源模型**（实现完成，待用户
-review；尚未提交或进入 M3）。主线仍按
-`M2 → M3 → M4 → M5 → 闸 6/M6 → M7` 推进。
+第一阶段已打不可变 tag `v0.1.0` 永久保留。M0/M1/M2 已提交并推送。当前为
+**M3：安全执行、隐私与外部接口边界**（实现完成，待用户 review；尚未提交或
+进入 M4）。主线仍按 `M3 → M4 → M5 → 闸 6/M6 → M7` 推进。
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
 
@@ -76,6 +75,11 @@ review；尚未提交或进入 M3）。主线仍按
   `src/cli/tool_disposition.zig`，`catalog`/`schema`/`doc`/`complete`/`form`/
   `run` 共用准入：`merge` 不单列旧入口，`compat_only`/`remove` 不进入 modern，
   `remove` 同时不进入 compat，`restricted` 在 M3 前不可执行
+- **M3 安全边界**：所有执行入口统一经 `src/cli/security.zig`；默认 `local`
+  capability profile 只允许本机低/中风险能力。网络、设备、特权、高危与
+  restricted 能力必须显式 profile、目标授权、确认或 dry-run；根 `nz` 模块
+  不导出 `tools`/`registry`/`tool0` 等执行直通入口。秘密脱敏、导出脱敏与
+  保留策略统一由 `src/cli/privacy.zig` 处理，禁止在工具层复制第二套规则
 - **工具链**：Zig 0.17.x，`minimum_zig_version` 锁下限；升级仅在闸与闸之间，走决策协议
 - **CI**：GitHub Actions（`ci.yml` fmt/build/test/typos、compat 裁掉构建、结构与对齐审计，macOS + Linux 矩阵）；无第三方依赖，不再需要 Dependabot
 - **Release**：git-cliff changelog + GitHub Release（tag `v*` 触发）；版本升级手动改 `build.zig.zon`（release-plz 已随 Rust 弃用）
@@ -91,7 +95,7 @@ review；尚未提交或进入 M3）。主线仍按
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
 - `doc/architecture-audit.md` 第一阶段基线的代码、目录、包边界与质量门体检
 - `doc/modernization.md` 对齐后现代化的已确认路线、契约、M0-M7 退出条件与代表场景
-- `spec/modern/` M0 契约、M1 规范工具模型/机器接口与 M2 会话运行时 spec
+- `spec/modern/` M0 契约、M1 工具模型、M2 会话运行时与 M3 安全边界 spec
 - `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）

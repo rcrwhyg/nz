@@ -18,7 +18,7 @@ License: [GPL-3.0-only](LICENSE)
 
 Phase 1 is complete and preserved by the immutable `v0.1.0` tag. All 224 CLI entries are dispatched and manually verified, including the information-only entry for tool 218. The 19 deferred audit/bruteforce tools are feature-gated and require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
 
-Modernization M0/M1 are committed. M2 adds an in-process cooperative session runtime with bounded queues, explicit backpressure/drop policies, deterministic timeouts, cancellation, redacted history and `nz run` integration without command files or secondary kill; it is implemented and awaiting review. M3-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
+Modernization M0/M1/M2 are committed. M3 adds a unified security gateway with `local`/`lab`/`privileged` capability profiles, scoped target authorization, restricted opt-in, mandatory confirmation for dangerous operations, dry-run plans, versioned audit receipts, privacy/retention rules and anti-bypass API boundaries; it is implemented and awaiting review. M4-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
@@ -44,11 +44,12 @@ nz catalog --json
 nz schema file-md5 --json
 nz doc file-md5
 nz run --output json --timeout-ms 10000 --drop-policy block file-md5 -f README.md
-nz run --output ndjson conv-num -n 10 --disp-decimal
+nz run --output json --capability-profile privileged --authorize device:eth0 --dry-run sniff --device eth0
+nz run --output ndjson file-md5 -f README.md
 nz compat 27 -f README.md
 ```
 
-The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`, `session`, `session_protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types and golden byte assertions.
+The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`, `privacy`, `security`, `session`, `session_protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types and golden byte assertions.
 
 ## Authorized use
 

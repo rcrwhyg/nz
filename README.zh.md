@@ -18,7 +18,7 @@
 
 第一阶段已完成并由不可变 tag `v0.1.0` 封存。224 个 CLI 入口已全部接入并人工核验，其中工具 218 是只输出验证说明与映射的信息型入口。19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-现代化 M0/M1 已提交。M2 新增进程内协作式会话运行时，提供有界队列、显式背压/丢弃策略、确定性超时、取消、脱敏历史和 `nz run` 接入，不再依赖命令文件或二次拉起 `kill`；当前实现完成、待 review。`M3 → M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
+现代化 M0/M1/M2 已提交。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；当前实现完成、待 review。`M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 
@@ -44,11 +44,12 @@ nz catalog --json
 nz schema file-md5 --json
 nz doc file-md5
 nz run --output json --timeout-ms 10000 --drop-policy block file-md5 -f README.md
-nz run --output ndjson conv-num -n 10 --disp-decimal
+nz run --output json --capability-profile privileged --authorize device:eth0 --dry-run sniff --device eth0
+nz run --output ndjson file-md5 -f README.md
 nz compat 27 -f README.md
 ```
 
-根包导出共享的 `nz` 库模块（`api`、`tool_model`、`contract`、`protocol`、`session`、`session_protocol`），`nz_net.sdk` 暴露确定性假后端、报文/过滤器类型与 golden 字节断言。
+根包导出共享的 `nz` 库模块（`api`、`tool_model`、`contract`、`protocol`、`privacy`、`security`、`session`、`session_protocol`），`nz_net.sdk` 暴露确定性假后端、报文/过滤器类型与 golden 字节断言。
 
 ## 授权使用
 

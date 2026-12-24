@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const cli = @import("cli.zig");
+const app = @import("cli/app.zig");
 
 pub fn main(init: std.process.Init) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -26,7 +27,7 @@ pub fn main(init: std.process.Init) !void {
         ctx.stderr.flush() catch {};
     }
 
-    const exit_code = try cli.app.run(&ctx, argv[1..], &failure);
+    const exit_code = try app.run(&ctx, argv[1..], &failure);
     if (exit_code != 0) {
         ctx.stdout.flush() catch {};
         ctx.stderr.flush() catch {};

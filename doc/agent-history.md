@@ -1075,13 +1075,35 @@
      `--max-output-bytes`；结果事件先 `yielded`、消费端排空后再入终态，
      保证队列容量为 1 时仍能输出结果。`compat` 分支继续保留工具 0 命令文件
      路径，modern 分支不再读写命令文件或二次拉起 `kill`。10 条 M2 验收
-     测试及对应 spec 已落地，当前等待用户 review，尚未提交。
+     测试及对应 spec 已落地，用户 review 后提交并推送为 `90485c2`，随后进入
+     M3。
+244. **现代化 M3 安全执行、隐私与接口边界**：在不加入第三方依赖的前提下
+     新增 `src/cli/security.zig` 与 `src/cli/privacy.zig`，并把秘密脱敏从
+     session 抽成共享实现。策略引擎默认 `local` profile，只允许本机低/中风险
+     能力；`lab` 只开放授权范围内非特权网络操作；`privileged` 才开放特权与
+     critical 能力。目标授权支持 `host:` / `network:` / `device:` /
+     `scope:`，IP 集合复用 `nz_net.net.IpAddressSet` 做规范化区间子集匹配，
+     URI host 复用 `nz_net.dat.url`；`network:all` 仅允许在 privileged
+     profile 下使用，`host:all` 非法。restricted 同时要求构建开关与单次调用
+     `--enable-restricted`；高危、关键、特权和 restricted 真实执行要求
+     `--confirm`，dry-run 跳过确认但仍强制 profile 与目标授权。`nz run`
+     新增 `--capability-profile`、`--authorize`、`--dry-run`、`--confirm`、
+     `--enable-restricted`；`api.call`/`callById`/`callDescriptor` 默认最小
+     权限，新增 `*WithPolicy` 显式入口，会话与 CLI 共用。根 `nz` 模块不再导出
+     `app`/`tools`/`registry`/`tool0`/`surface`/`command_file` 直通执行入口。
+     结果/错误附带
+     `nz.receipt.v1`，dry-run 输出 `nz.plan.v1`；回执记录 capability profile、
+     风险、目标范围、脱敏参数摘要、时间、会话、结果、特权需求与降权请求。
+     会话历史增加 `data_sensitivity` 与 `retention`，写 `m3-security-boundary.md`。
+     13 条 M3 验收测试与默认/deferred 根包测试通过，当前等待用户 review，尚未
+     提交。`compat` 的物理删除按 M0 口径留在 M3 收口确认后执行，本单元不改变
+     其 5.39.0 行为。
 
 ## 当前闸与状态
 
-- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1 已提交并推送，当前为
-  现代化 **M2 运行时、会话与资源模型**（实现已完成，待用户 review；未提交，
-  未进入 M3，不进入闸 6/M6）。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1/M2 已提交并推送，当前为
+  现代化 **M3 安全执行、隐私与外部接口边界**（实现已完成，待用户 review；
+  未提交，未进入 M4，不进入闸 6/M6）。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1099,6 +1121,10 @@
   job 产出事件，消费端中途暂停、恢复、取消；manager 释放队列与 job，不产生
   临时命令文件或子进程。`nz run` 与库测试共用同一会话协议，无 descriptor 的
   参数不进入历史，秘密字段在摘要、历史与错误中均替换为 `<redacted>`。
+- M3 代表场景已闭环：默认 `local` 拒绝 sniff，越界 URI/CIDR/device 目标在
+  执行前被拒绝；`privileged + device:eth0 + dry-run` 可检查 sniff 计划与
+  回执且不触发抓包；`--confirm` 缺失时真实高危调用在执行前拒绝。回执与参数
+  摘要不含秘密，载荷/凭据默认 `ephemeral`，导出可整体脱敏。
 - `compat` profile 的构建门为 `-Denable-compat-profile=true`（默认 true），
   M3 迁移窗口结束后删除；`remove` 的 16 项不进入 compat。现代代码不得再回导
   CLI 包根或重新引入第二套 schema。
@@ -1108,9 +1134,9 @@
 - 后续工具必须先读对应 spec 与对齐报告，再实现/接库层，更新验收和审计产物。
 - GUI 闸未开，native 选型待拍板。
 - **现代化口径**：第一阶段已封存于 `v0.1.0` 并作为差分基线；主线只维护
-  `modern` 契约与进程内会话运行时，旧数字入口/工具 0 行协议仅作为 `compat`
-  适配器保留至 M3。旧设计/取舍/兼容载体按 `doc/modernization.md` 的
-  M0-M5 退出条件处理。
+  `modern` 契约、进程内会话运行时与统一安全/隐私边界，旧数字入口/工具 0
+  行协议仅作为 `compat` 适配器保留至 M3 收口。旧设计/取舍/兼容载体按
+  `doc/modernization.md` 的 M0-M5 退出条件处理。
 
 ## 已固化的工作流
 

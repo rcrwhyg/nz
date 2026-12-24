@@ -7,7 +7,8 @@
 |------|------|------|
 | [m0-contracts.md](m0-contracts.md) | 产品面、机器接口、版本、安全元数据与依赖边界决策 | implemented |
 | [m1-tool-model.md](m1-tool-model.md) | 单一规范工具模型、版本化契约与核心测试 SDK | implemented |
-| [m2-session-runtime.md](m2-session-runtime.md) | 协作式会话、流事件、背压、资源上限与秘密隔离 | implemented（待 review） |
+| [m2-session-runtime.md](m2-session-runtime.md) | 协作式会话、流事件、背压、资源上限与秘密隔离 | implemented |
+| [m3-security-boundary.md](m3-security-boundary.md) | 能力 profile、目标授权、确认、dry-run、回执与隐私边界 | implemented（待 review） |
 
 M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposition.md)。
 规范数据在 [dispositions.json](dispositions.json)，由

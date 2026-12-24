@@ -1,6 +1,6 @@
 # 对齐后的现代化改造指导
 
-- 状态：M0/M1 已提交并推送；M2 会话运行时与资源模型已实现并待 review；尚未进入 M3
+- 状态：M0/M1/M2 已提交并推送；M3 安全执行、隐私与外部接口边界已实现并待 review；尚未进入 M4
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -212,7 +212,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 **代表场景**
 程序启动一个长时抓包/解析会话，持续读取事件流，中途暂停与取消；同一流程能由 CLI、库和未来 UI 驱动，不产生临时命令文件，不泄漏秘密，也不遗留子进程。
 
-**M2 落地（待 review）**
+**M2 落地（已提交 `90485c2`）**
 - `src/cli/session.zig` 提供协作式状态机、事件环、有界 stdin、逻辑时钟、
   指标、取消/超时、资源上限与秘密脱敏；`session_protocol.zig` 把 M1 API
   适配到会话并渲染 `nz.event.v1` / `nz.history.v1`。
@@ -239,6 +239,21 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 
 **代表场景**
 在授权范围内发起一次 sniff/spoof 类的 dry-run，检查计划、权限和回执；越界目标被拒绝，实际执行记录可关联到同一会话，敏感字段在日志和导出中按策略脱敏。
+
+**M3 落地（待 review）**
+- `src/cli/security.zig` 是唯一策略判定点：默认 `local` profile；`lab` 允许
+  授权范围内非特权网络操作；`privileged` 才允许特权/关键能力。目标授权使用
+  `host:` / `network:` / `device:` / `scope:` token，并由 `nz-net` 做 IP 集合
+  子集匹配与 URI host 提取。
+- `api.call`/`callById`/`callDescriptor` 默认最小权限，显式 `*WithPolicy`
+  才能启用更高能力；会话与 `nz run` 复用同一策略；根模块不导出
+  `app`/`tools`/`registry`/`tool0`/`surface`/`command_file` 直通入口。
+- dry-run 返回 `nz.plan.v1` 且不执行工具；真实结果/错误附带
+  `nz.receipt.v1`；高危/特权/restricted 操作必须确认或 dry-run。
+- `src/cli/privacy.zig` 统一秘密脱敏、载荷导出策略与保留级别；会话历史携带
+  `data_sensitivity` 与 `retention`，计划/回执记录特权与降权请求。
+- 13 条同名验收测试覆盖 profile、目标匹配、restricted、确认、dry-run、
+  回执、API/根模块防绕过、CLI 与隐私保留。
 
 ### M4：确定性实验室、record 与协议感知分析
 
@@ -322,9 +337,9 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 |------|------|
 | [evolution.md](evolution.md) | 宏观演进原则；具体执行顺序以本文 M0-M7 为准 |
 | [positioning.md](positioning.md) | 产品定位、价值支柱、生态分工与能力准入硬边界 |
-| [interface-architecture.md](interface-architecture.md) | 方案 C 继续有效；工具 0、machine view、会话和 GUI 在 M0/M1/M2/M6 落地 |
+| [interface-architecture.md](interface-architecture.md) | 方案 C 继续有效；工具 0、machine view、会话、安全边界和 GUI 在 M0-M3/M6 落地 |
 | [gaps.md](gaps.md) | M0 残留决策仍登记为待拍板；对齐后路线已关闭 |
 | `AGENTS.md`、`spec/_index.md` | 已并入主线：闸 5 收口 → M0-M5 → 闸 6/M6 → M7 |
-| `spec/` | 闸 5 仍只执行既有对齐 spec；现代化 spec 从 M0/M1/M2 开始另开 |
+| `spec/` | 闸 5 仍只执行既有对齐 spec；现代化 spec 从 M0-M3 开始另开 |
 
 闸 5 完成前不执行本文的实现项；闸 5 完成后按 M0 开始现代化，不再把第一阶段 tag 当作长期维护分支。
