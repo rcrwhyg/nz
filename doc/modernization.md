@@ -148,6 +148,8 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 7. **安全、确定性和性能是接口的一部分。** 不只写在文档或测试脚本里。
 8. **依赖必须显式决策。** 零第三方运行时依赖仍是默认态；TLS/QUIC/DNSSEC 等先做构建、密码学和供应链决策。
 9. **一次一项、硬验收、可回退。** 每个里程碑先写 spec 和 exit criteria，再实现。
+10. **生态有边界。** 与 pcap/tcpdump/Wireshark/tshark/Scapy 的关系、原生协议
+    分析准入门槛与工作流衔接以 [positioning.md](positioning.md) 为准。
 
 ## M0-M7 日程与验收
 
@@ -307,6 +309,8 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 ## 明确不作为改造目标
 
 - 不以替代 Wireshark/Scapy 为唯一成功标准；它们是互操作对象。
+- 不自研抓包驱动、完整 libpcap 替代品或完整 BPF 编译器；不复制 Wireshark
+  完整 dissector 目录。
 - 不为怀旧保留 Tcl/Tk、webview、C ABI 形状或 netwib 最小公倍数限制。
 - 不在 schema、会话和安全模型稳定前先做插件系统或复杂 GUI。
 - 不对已有协议能力换皮重写；先做能力去重。
@@ -317,6 +321,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 | 文档 | 关系 |
 |------|------|
 | [evolution.md](evolution.md) | 宏观演进原则；具体执行顺序以本文 M0-M7 为准 |
+| [positioning.md](positioning.md) | 产品定位、价值支柱、生态分工与能力准入硬边界 |
 | [interface-architecture.md](interface-architecture.md) | 方案 C 继续有效；工具 0、machine view、会话和 GUI 在 M0/M1/M2/M6 落地 |
 | [gaps.md](gaps.md) | M0 残留决策仍登记为待拍板；对齐后路线已关闭 |
 | `AGENTS.md`、`spec/_index.md` | 已并入主线：闸 5 收口 → M0-M5 → 闸 6/M6 → M7 |

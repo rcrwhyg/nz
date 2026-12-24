@@ -14,3 +14,7 @@ M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposi
 `scripts/gen_modern_disposition.py` 生成 Markdown 与 `src/cli/tool_disposition.zig`；运行
 `python3 scripts/gen_modern_disposition.py --check` 校验 224 项覆盖、处置
 类别、现代去向和 restricted 集合。
+
+现代化产品定位、三个价值支柱、与 pcap/tcpdump/Wireshark/tshark/Scapy 的
+生态边界以及新协议原生分析准入门槛见
+[doc/positioning.md](../../doc/positioning.md)。
