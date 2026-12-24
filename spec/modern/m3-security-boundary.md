@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：implemented（安全核心已提交 `f0d09e9`；compat 收口已实现、待 review；未进入 M4）
+- 状态：implemented（安全核心 `f0d09e9`、compat 收口 `0f83270` 均已提交并推送）
 - 前置：M0/M1/M2 已提交并推送；旧 `compat` 5.39.0 行为仅由 `v0.1.0`
   tag 保存，M3 收口移除生产入口
 

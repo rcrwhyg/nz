@@ -10,6 +10,7 @@ pub const net = @import("net.zig");
 pub const pkt = @import("pkt.zig");
 pub const sys = @import("sys.zig");
 pub const sdk = @import("sdk.zig");
+pub const lab = @import("lab.zig");
 
 test {
     std.testing.refAllDecls(@This());
@@ -19,4 +20,5 @@ test {
     _ = @import("pkt.zig");
     _ = @import("sys.zig");
     _ = @import("sdk.zig");
+    _ = @import("lab.zig");
 }

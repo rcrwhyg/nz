@@ -1139,6 +1139,13 @@
 - M3 compat 收口已移除生产 `compat` profile 与构建开关；`v0.1.0` tag 保存
   第一阶段数字接口、工具 0 行协议和兼容实现，当前源码/测试仅作对齐归档。
   现代代码不得再回导 CLI 包根或重新引入第二套 schema。
+- M4 已实现并待 review（未提交/推送）：`nz_net.sys.pcapng` 与
+  `nz_net.lab` 覆盖 SHB/IDB/EPB、大小端、接口/注释元数据、经典 PCAP 输入、
+  固定种子场景、丢包/延迟/重复/乱序/截断、IP/TCP 双向流与 HTTP 查询、
+  过滤导出、TTL/TCP window 改写、时间轴回放和可配置资源上限；
+  `nz lab scenario|analyze|filter|replay` 已接入 modern CLI。
+  `seed=42` 默认场景有固定 2104 字节/SHA-256 golden 断言；本机 tshark 已与
+  PCAPNG/经典 PCAP 双向核对，全量质量门通过。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

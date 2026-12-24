@@ -1,6 +1,7 @@
 //! `nz_net` 公共测试 SDK：假后端、虚拟输入与 golden 断言。
 
 const std = @import("std");
+const err = @import("err.zig");
 const pkt = @import("pkt.zig");
 const device = @import("net/device.zig");
 const conf = @import("net/conf.zig");
@@ -10,6 +11,8 @@ const spoof = @import("net/spoof.zig");
 const sock = @import("net/sock.zig");
 const dhcp = @import("net/dhcp.zig");
 const bpf_filter = @import("net/bpf_filter.zig");
+const lab = @import("lab.zig");
+const pcapng = @import("sys/pcapng.zig");
 
 /// 公共类型化协议对象。
 pub const packet = struct {
@@ -82,6 +85,45 @@ pub const golden = struct {
     }
 };
 
+/// M4 确定性实验室与 PCAPNG SDK 入口。
+pub const deterministic = struct {
+    /// 实验室资源上限。
+    pub const Limits = lab.Limits;
+    /// 场景生成参数。
+    pub const ScenarioOptions = lab.ScenarioOptions;
+    /// 生成的确定性抓包。
+    pub const Scenario = lab.Scenario;
+    /// PCAPNG 分析结果。
+    pub const Analysis = lab.Analysis;
+    /// 过滤导出条件。
+    pub const FilterOptions = lab.FilterOptions;
+    /// 过滤导出结果。
+    pub const FilterResult = lab.FilterResult;
+    /// 时间轴回放摘要。
+    pub const FrameSummary = lab.FrameSummary;
+    /// 解码后的 PCAPNG 抓包。
+    pub const PcapngCapture = pcapng.Capture;
+    /// 小端 PCAPNG 构造器。
+    pub const PcapngBuilder = pcapng.Builder;
+
+    /// 生成固定种子的可复现抓包。
+    pub fn generateScenario(
+        allocator: std.mem.Allocator,
+        options: ScenarioOptions,
+    ) err.Error!Scenario {
+        return lab.generateScenario(allocator, options);
+    }
+
+    /// 解码并分析 PCAPNG 字节。
+    pub fn analyze(
+        allocator: std.mem.Allocator,
+        bytes: []const u8,
+        limits: Limits,
+    ) err.Error!Analysis {
+        return lab.analyze(allocator, bytes, limits);
+    }
+};
+
 test "m1_nz_net_sdk_fake_backends" {
     const allocator = std.testing.allocator;
 
@@ -119,4 +161,22 @@ test "m1_nz_net_sdk_fake_backends" {
     defer sender.deinit();
     try sender.send(frame);
     try golden.expectBytesEqual(frame, sender.sent.items[0]);
+}
+
+test "m4_nz_net_sdk_deterministic_lab" {
+    const allocator = std.testing.allocator;
+    var scenario = try deterministic.generateScenario(allocator, .{
+        .seed = 11,
+        .drop = 0,
+        .delay_ms = 0,
+        .duplicate = 0,
+        .reorder = 0,
+        .truncate = 0,
+    });
+    defer scenario.deinit(allocator);
+    var analysis = try deterministic.analyze(allocator, scenario.bytes, .{});
+    defer analysis.deinit();
+    try std.testing.expectEqual(@as(usize, 1), analysis.flows.len);
+    try std.testing.expect(analysis.flows[0].handshake_complete);
+    try std.testing.expect(analysis.flows[0].http != null);
 }

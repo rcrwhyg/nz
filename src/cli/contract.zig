@@ -35,6 +35,18 @@ pub const receipt_contract = "nz.receipt.v1";
 /// dry-run 执行计划契约名。
 pub const plan_contract = "nz.plan.v1";
 
+/// M4 确定性场景生成契约名。
+pub const lab_scenario_contract = "nz.lab.scenario.v1";
+
+/// M4 PCAPNG 分析契约名。
+pub const lab_analysis_contract = "nz.lab.analysis.v1";
+
+/// M4 过滤导出契约名。
+pub const lab_filter_contract = "nz.lab.filter.v1";
+
+/// M4 时间轴回放契约名。
+pub const lab_replay_contract = "nz.lab.replay.v1";
+
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
     /// 默认现代命令和机器接口。

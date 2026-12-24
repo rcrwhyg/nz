@@ -59,15 +59,45 @@ const Group = struct {
     fragments: std.ArrayList(Fragment) = .empty,
 };
 
+/// IP 分片重组缓存上限。
+pub const ReassemblyLimits = struct {
+    /// 同时缓存的分片组数量。
+    max_groups: usize = 4096,
+    /// 单个分片组最多缓存的分片数。
+    max_fragments_per_group: usize = 128,
+    /// 所有未完成分片组累计字节上限。
+    max_cached_bytes: usize = 16 << 20,
+};
+
 /// IPv4/IPv6 分片重组器。
 pub const IpReassembler = struct {
     allocator: std.mem.Allocator,
     dlt: ?Dlt,
     groups: std.ArrayList(Group) = .empty,
+    limits: ReassemblyLimits = .{},
+    cached_bytes: usize = 0,
 
     /// 初始化；`dlt == null` 时全部原样透传。
     pub fn init(allocator: std.mem.Allocator, dlt: ?Dlt) IpReassembler {
         return .{ .allocator = allocator, .dlt = dlt };
+    }
+
+    /// 初始化并设置重组缓存上限。
+    pub fn initWithLimits(
+        allocator: std.mem.Allocator,
+        dlt: ?Dlt,
+        limits: ReassemblyLimits,
+    ) IpReassembler {
+        return .{
+            .allocator = allocator,
+            .dlt = dlt,
+            .limits = limits,
+        };
+    }
+
+    /// 当前等待补全的分片组数量。
+    pub fn pendingGroupCount(self: *const IpReassembler) usize {
+        return self.groups.items.len;
     }
 
     /// 丢弃未完成的分片组并释放缓存。
@@ -77,6 +107,7 @@ pub const IpReassembler = struct {
             group.fragments.deinit(self.allocator);
         }
         self.groups.deinit(self.allocator);
+        self.cached_bytes = 0;
     }
 
     /// 送入一包；不完整分片组留在内部，缺片由 `deinit` 丢弃。
@@ -328,6 +359,10 @@ pub const IpReassembler = struct {
                     return .pending;
                 }
             }
+            if (!self.canAdmitFragment(group_index, fragment.packet.len)) {
+                self.allocator.free(fragment.packet);
+                return err.Error.InvalidParameter;
+            }
             self.groups.items[group_index].fragments.append(
                 self.allocator,
                 fragment,
@@ -335,24 +370,49 @@ pub const IpReassembler = struct {
                 self.allocator.free(fragment.packet);
                 return err.Error.OutOfMemory;
             };
+            self.cached_bytes += fragment.packet.len;
             if (try self.tryAssemble(group_index)) |assembled| {
                 return .{ .packet = assembled };
             }
             return .pending;
+        }
+        if (self.groups.items.len >= self.limits.max_groups or
+            self.limits.max_fragments_per_group == 0 or
+            fragment.packet.len > self.limits.max_cached_bytes or
+            self.cached_bytes > self.limits.max_cached_bytes - fragment.packet.len)
+        {
+            self.allocator.free(fragment.packet);
+            return err.Error.InvalidParameter;
         }
         var group = Group{ .key = key };
         group.fragments.append(self.allocator, fragment) catch {
             self.allocator.free(fragment.packet);
             return err.Error.OutOfMemory;
         };
+        self.cached_bytes += fragment.packet.len;
         self.groups.append(self.allocator, group) catch {
             group.fragments.deinit(self.allocator);
+            self.cached_bytes -= fragment.packet.len;
             self.allocator.free(fragment.packet);
             return err.Error.OutOfMemory;
         };
         const group_index = self.groups.items.len - 1;
         if (try self.tryAssemble(group_index)) |assembled| return .{ .packet = assembled };
         return .pending;
+    }
+
+    fn canAdmitFragment(
+        self: *const IpReassembler,
+        group_index: usize,
+        packet_len: usize,
+    ) bool {
+        if (self.groups.items[group_index].fragments.items.len >=
+            self.limits.max_fragments_per_group)
+        {
+            return false;
+        }
+        if (packet_len > self.limits.max_cached_bytes) return false;
+        return self.cached_bytes <= self.limits.max_cached_bytes - packet_len;
     }
 
     fn findGroupIndex(
@@ -562,7 +622,10 @@ pub const IpReassembler = struct {
 
     fn freeGroup(self: *IpReassembler, group_index: usize) void {
         const group = &self.groups.items[group_index];
-        for (group.fragments.items) |fragment| self.allocator.free(fragment.packet);
+        for (group.fragments.items) |fragment| {
+            self.cached_bytes -= fragment.packet.len;
+            self.allocator.free(fragment.packet);
+        }
         group.fragments.deinit(self.allocator);
         _ = self.groups.orderedRemove(group_index);
     }

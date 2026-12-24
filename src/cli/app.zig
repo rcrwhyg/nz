@@ -4,6 +4,7 @@ const std = @import("std");
 const build_options = @import("build_options");
 const api = @import("api.zig");
 const contract = @import("contract.zig");
+const lab_command = @import("lab.zig");
 const protocol = @import("protocol.zig");
 const runtime = @import("runtime.zig");
 const security = @import("security.zig");
@@ -73,6 +74,7 @@ fn runModern(
     }
     if (std.mem.eql(u8, command, "form")) return commandScalarView(ctx, rest, .form);
     if (std.mem.eql(u8, command, "run")) return commandRun(ctx, rest);
+    if (std.mem.eql(u8, command, "lab")) return lab_command.run(ctx, rest);
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try ctx.stdout.print("nz {s}\n", .{version.version});
         return 0;
@@ -80,7 +82,7 @@ fn runModern(
     if (std.mem.eql(u8, command, "help") or std.mem.eql(u8, command, "--help")) {
         try ctx.stdout.writeAll(
             "Usage: nz [--profile modern] <command>\n" ++
-                "Commands: catalog, schema, doc, complete, form, run, version\n",
+                "Commands: catalog, schema, doc, complete, form, run, lab, version\n",
         );
         return 0;
     }
@@ -1129,5 +1131,365 @@ test "m3_confirmation_required_before_execution" {
     try std.testing.expectEqualStrings(
         "denied",
         root.get("receipt").?.object.get("result").?.string,
+    );
+}
+
+test "m4_cli_lab_scenario_analyze_filter_and_replay" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const scenario_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "scenario.pcapng" },
+    );
+    defer allocator.free(scenario_path);
+    const scenario_again_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "scenario-again.pcapng" },
+    );
+    defer allocator.free(scenario_again_path);
+    const filtered_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "filtered.pcapng" },
+    );
+    defer allocator.free(filtered_path);
+    const rewritten_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "rewritten.pcapng" },
+    );
+    defer allocator.free(rewritten_path);
+    const missing_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "missing.pcapng" },
+    );
+    defer allocator.free(missing_path);
+
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+
+    const scenario_code = try run(
+        &t.ctx,
+        &.{ "lab", "scenario", "--output", scenario_path, "--seed", "42", "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), scenario_code);
+    var scenario_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stdoutText(),
+        .{},
+    );
+    defer scenario_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.lab_scenario_contract,
+        scenario_json.value.object.get("contract").?.string,
+    );
+    const scenario_data = scenario_json.value.object.get("data").?.object;
+    const frames = scenario_data.get("frames").?.integer;
+    try std.testing.expect(frames > 10);
+    try std.testing.expectEqualStrings(
+        "10.10.0.2",
+        scenario_data.get("client_ip").?.string,
+    );
+
+    const t_again = try harness.TestHarness.init();
+    defer t_again.deinit();
+    const again_code = try run(
+        &t_again.ctx,
+        &.{ "lab", "scenario", "--output", scenario_again_path, "--seed", "42" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), again_code);
+    const scenario_bytes = try std.Io.Dir.cwd().readFileAlloc(
+        t.ctx.io,
+        scenario_path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(scenario_bytes);
+    const scenario_again_bytes = try std.Io.Dir.cwd().readFileAlloc(
+        t.ctx.io,
+        scenario_again_path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(scenario_again_bytes);
+    try std.testing.expectEqualSlices(u8, scenario_bytes, scenario_again_bytes);
+
+    const t_analyze = try harness.TestHarness.init();
+    defer t_analyze.deinit();
+    const analyze_code = try run(
+        &t_analyze.ctx,
+        &.{ "lab", "analyze", "--input", scenario_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), analyze_code);
+    var analyze_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_analyze.ctx.allocator,
+        t_analyze.stdoutText(),
+        .{},
+    );
+    defer analyze_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.lab_analysis_contract,
+        analyze_json.value.object.get("contract").?.string,
+    );
+    const analyze_data = analyze_json.value.object.get("data").?.object;
+    try std.testing.expect(
+        analyze_data.get("ip_fragments").?.integer >= 4,
+    );
+    try std.testing.expectEqual(
+        @as(i64, 0),
+        analyze_data.get("missing_bytes").?.integer,
+    );
+    const flows = analyze_data.get("flows").?.array.items;
+    try std.testing.expectEqual(@as(usize, 1), flows.len);
+    const flow = flows[0].object;
+    try std.testing.expect(flow.get("handshake_complete").?.bool);
+    try std.testing.expect(flow.get("bidirectional").?.bool);
+    const http = flow.get("http").?.object;
+    try std.testing.expectEqualStrings("GET", http.get("method").?.string);
+    try std.testing.expectEqualStrings(
+        "/lab/items/42?view=full",
+        http.get("path").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 200), http.get("status_code").?.integer);
+
+    const t_filter = try harness.TestHarness.init();
+    defer t_filter.deinit();
+    const filter_code = try run(
+        &t_filter.ctx,
+        &.{
+            "lab",
+            "filter",
+            "--input",
+            scenario_path,
+            "--output",
+            filtered_path,
+            "--host",
+            "10.10.0.2",
+            "--port",
+            "8080",
+            "--method",
+            "GET",
+            "--status",
+            "200",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), filter_code);
+    var filter_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_filter.ctx.allocator,
+        t_filter.stdoutText(),
+        .{},
+    );
+    defer filter_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.lab_filter_contract,
+        filter_json.value.object.get("contract").?.string,
+    );
+    const filter_data = filter_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 1), filter_data.get("matched_flows").?.integer);
+    try std.testing.expectEqual(frames, filter_data.get("written_frames").?.integer);
+    const filtered_bytes = try std.Io.Dir.cwd().readFileAlloc(
+        t.ctx.io,
+        filtered_path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(filtered_bytes);
+    try std.testing.expectEqualSlices(u8, scenario_bytes, filtered_bytes);
+
+    const t_rewrite = try harness.TestHarness.init();
+    defer t_rewrite.deinit();
+    const rewrite_code = try run(
+        &t_rewrite.ctx,
+        &.{
+            "lab",
+            "filter",
+            "--input",
+            scenario_path,
+            "--output",
+            rewritten_path,
+            "--set-ttl",
+            "17",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), rewrite_code);
+    try std.testing.expect(std.mem.indexOf(u8, t_rewrite.stdoutText(), "matched_flows=1") != null);
+
+    const t_replay = try harness.TestHarness.init();
+    defer t_replay.deinit();
+    const replay_code = try run(
+        &t_replay.ctx,
+        &.{ "lab", "replay", "--input", scenario_path, "--ndjson" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), replay_code);
+    var line_count: i64 = 0;
+    var lines = std.mem.splitScalar(u8, t_replay.stdoutText(), '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        line_count += 1;
+        var event = try std.json.parseFromSlice(
+            std.json.Value,
+            t_replay.ctx.allocator,
+            line,
+            .{},
+        );
+        defer event.deinit();
+        try std.testing.expectEqualStrings(
+            contract.lab_replay_contract,
+            event.value.object.get("contract").?.string,
+        );
+        try std.testing.expectEqualStrings("packet", event.value.object.get("type").?.string);
+    }
+    try std.testing.expectEqual(frames, line_count);
+
+    const t_replay_json = try harness.TestHarness.init();
+    defer t_replay_json.deinit();
+    const replay_json_code = try run(
+        &t_replay_json.ctx,
+        &.{ "lab", "replay", "--input", scenario_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), replay_json_code);
+    var replay_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_replay_json.ctx.allocator,
+        t_replay_json.stdoutText(),
+        .{},
+    );
+    defer replay_json.deinit();
+    try std.testing.expectEqual(
+        @as(usize, @intCast(frames)),
+        replay_json.value.object.get("data").?.object.get("packets").?.array.items.len,
+    );
+}
+
+test "m4_cli_lab_help_and_structured_errors" {
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+
+    const help_code = try run(&t.ctx, &.{ "lab", "--help" }, &failure);
+    try std.testing.expectEqual(@as(i32, 0), help_code);
+    try std.testing.expect(std.mem.indexOf(u8, t.stdoutText(), "scenario, analyze, filter, replay") != null);
+
+    const t_scenario_help = try harness.TestHarness.init();
+    defer t_scenario_help.deinit();
+    const scenario_help_code = try run(
+        &t_scenario_help.ctx,
+        &.{ "lab", "scenario", "--help" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), scenario_help_code);
+    try std.testing.expect(std.mem.indexOf(u8, t_scenario_help.stdoutText(), "--seed") != null);
+
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const scenario_path = try std.fs.path.join(
+        std.testing.allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "scenario.pcapng" },
+    );
+    defer std.testing.allocator.free(scenario_path);
+    const missing_path = try std.fs.path.join(
+        std.testing.allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "missing.pcapng" },
+    );
+    defer std.testing.allocator.free(missing_path);
+
+    const t_make = try harness.TestHarness.init();
+    defer t_make.deinit();
+    const make_code = try run(
+        &t_make.ctx,
+        &.{ "lab", "scenario", "--output", scenario_path, "--seed", "5" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), make_code);
+
+    const t_conflict = try harness.TestHarness.init();
+    defer t_conflict.deinit();
+    const conflict_code = try run(
+        &t_conflict.ctx,
+        &.{ "lab", "replay", "--input", scenario_path, "--json", "--ndjson" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), conflict_code);
+    var conflict_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_conflict.ctx.allocator,
+        t_conflict.stderrText(),
+        .{},
+    );
+    defer conflict_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_arguments",
+        conflict_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_limit = try harness.TestHarness.init();
+    defer t_limit.deinit();
+    const limit_code = try run(
+        &t_limit.ctx,
+        &.{ "lab", "analyze", "--input", scenario_path, "--max-flows", "0", "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), limit_code);
+    var limit_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_limit.ctx.allocator,
+        t_limit.stderrText(),
+        .{},
+    );
+    defer limit_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_pcapng",
+        limit_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_bytes_limit = try harness.TestHarness.init();
+    defer t_bytes_limit.deinit();
+    const bytes_limit_code = try run(
+        &t_bytes_limit.ctx,
+        &.{ "lab", "analyze", "--input", scenario_path, "--max-bytes", "8", "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bytes_limit_code);
+    var bytes_limit_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bytes_limit.ctx.allocator,
+        t_bytes_limit.stderrText(),
+        .{},
+    );
+    defer bytes_limit_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_pcapng",
+        bytes_limit_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_missing = try harness.TestHarness.init();
+    defer t_missing.deinit();
+    const missing_code = try run(
+        &t_missing.ctx,
+        &.{ "lab", "analyze", "--input", missing_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), missing_code);
+    var missing_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_missing.ctx.allocator,
+        t_missing.stderrText(),
+        .{},
+    );
+    defer missing_json.deinit();
+    try std.testing.expectEqualStrings(
+        "io_error",
+        missing_json.value.object.get("error").?.object.get("code").?.string,
     );
 }

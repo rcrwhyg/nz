@@ -18,7 +18,7 @@ License: [GPL-3.0-only](LICENSE)
 
 Phase 1 is complete and preserved by the immutable `v0.1.0` tag, including all 224 numeric entries and the legacy tool 0 line protocol. The 19 deferred audit/bruteforce tools in that tag require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
 
-Modernization M0/M1/M2 and the M3 security core are committed. M3 adds a unified security gateway with `local`/`lab`/`privileged` capability profiles, scoped target authorization, restricted opt-in, mandatory confirmation for dangerous operations, dry-run plans, versioned audit receipts, privacy/retention rules and anti-bypass API boundaries. The M3 compat close-out is implemented and awaiting review: `nz compat` and `-Denable-compat-profile` are gone from the modern product. M4-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
+Modernization M0-M3 are committed and pushed. M3 adds a unified security gateway with `local`/`lab`/`privileged` capability profiles, scoped target authorization, restricted opt-in, mandatory confirmation for dangerous operations, dry-run plans, versioned audit receipts, privacy/retention rules and anti-bypass API boundaries; the compat close-out removed `nz compat` and `-Denable-compat-profile` from the modern product. M4 is implemented and awaiting review: `nz_net.sys.pcapng` and `nz_net.lab` provide deterministic PCAPNG generation, fault injection, IP/TCP stream reassembly, HTTP field queries, filtered export, TTL/TCP-window rewriting and timeline replay through `nz lab scenario|analyze|filter|replay`. M5 precedes gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
@@ -46,9 +46,13 @@ nz doc file-md5
 nz run --output json --timeout-ms 10000 --drop-policy block file-md5 -f README.md
 nz run --output json --capability-profile privileged --authorize device:eth0 --dry-run sniff --device eth0
 nz run --output ndjson file-md5 -f README.md
+nz lab scenario --output lab.pcapng --seed 42 --json
+nz lab analyze --input lab.pcapng --json
+nz lab filter --input lab.pcapng --output filtered.pcapng --host 10.10.0.2 --port 8080 --json
+nz lab replay --input lab.pcapng --ndjson
 ```
 
-The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`, `privacy`, `security`, `session`, `session_protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types and golden byte assertions.
+The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`, `privacy`, `security`, `session`, `session_protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types, golden byte assertions and the `sdk.deterministic` lab entry points.
 
 ## Authorized use
 

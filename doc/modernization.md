@@ -1,6 +1,6 @@
 # 对齐后的现代化改造指导
 
-- 状态：M0/M1/M2 与 M3 安全核心（`f0d09e9`）已推送；M3 compat 收口已实现并待 review；尚未进入 M4
+- 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已实现并待 review；尚未进入 M5
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -240,7 +240,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 **代表场景**
 在授权范围内发起一次 sniff/spoof 类的 dry-run，检查计划、权限和回执；越界目标被拒绝，实际执行记录可关联到同一会话，敏感字段在日志和导出中按策略脱敏。
 
-**M3 落地（安全核心已提交 `f0d09e9`；compat 收口待 review）**
+**M3 落地（安全核心 `f0d09e9` 与 compat 收口 `0f83270` 已提交并推送）**
 - `src/cli/security.zig` 是唯一策略判定点：默认 `local` profile；`lab` 允许
   授权范围内非特权网络操作；`privileged` 才允许特权/关键能力。目标授权使用
   `host:` / `network:` / `device:` / `scope:` token，并由 `nz-net` 做 IP 集合
@@ -274,6 +274,17 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 
 **代表场景**
 用固定种子生成带分片、乱序、重传、截断和丢包的 pcapng，完成重组和协议查询，再导出过滤后的 pcapng；重复运行结果一致，并与 tshark 的代表字段交叉验证。
+
+**M4 落地（已实现，待 review）**
+- `lib/nz_net/src/sys/pcapng.zig` 提供 SHB/IDB/EPB、options 与大小端解码，
+  固定小端写出和显式资源上限；`nz_net.lab` 提供固定种子场景、故障注入、
+  IP/TCP 双向流分析、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放。
+- `src/cli/lab.zig` 接入 `nz lab scenario|analyze|filter|replay`，参数走
+  `nz-arg`，输出 `nz.lab.{scenario,analysis,filter,replay}.v1` JSON/NDJSON。
+- 场景覆盖 IPv4 分片、乱序、重传、截断、丢包、延迟与重复；分析覆盖序号回绕、
+  重传、重叠、缺失字节与双向 HTTP 查询；限额包括帧数、单帧、流数量、流字节、
+  IP 重组缓存与捕获总字节。
+- 详细契约、互操作核对与验收测试见 [spec/modern/m4-deterministic-lab.md](../spec/modern/m4-deterministic-lab.md)。
 
 ### M5：现代协议包
 
