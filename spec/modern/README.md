@@ -10,6 +10,6 @@
 
 M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposition.md)。
 规范数据在 [dispositions.json](dispositions.json)，由
-`scripts/gen_modern_disposition.py` 生成 Markdown；运行
+`scripts/gen_modern_disposition.py` 生成 Markdown 与 `src/cli/tool_disposition.zig`；运行
 `python3 scripts/gen_modern_disposition.py --check` 校验 224 项覆盖、处置
 类别、现代去向和 restricted 集合。

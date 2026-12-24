@@ -63,7 +63,7 @@ def main() -> int:
                         f"package boundary: {path.relative_to(ROOT)} imports {target}"
                     )
 
-    for path in sorted(TOOLS.rglob("*.zig")):
+    for path in sorted((ROOT / "src" / "cli").rglob("*.zig")):
         for target in imports_of(path):
             if target.endswith("cli.zig"):
                 errors.append(

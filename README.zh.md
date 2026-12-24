@@ -18,7 +18,7 @@
 
 第一阶段已完成并由不可变 tag `v0.1.0` 封存。224 个 CLI 入口已全部接入并人工核验，其中工具 218 是只输出验证说明与映射的信息型入口。19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-主线当前进入现代化 M0 契约决策；`M0 → M1 → M2 → M3 → M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md` 与 `doc/architecture-audit.md`。
+现代化 M0 契约已落盘，M1 提供单一规范工具模型、版本化 catalog/schema、结构化 JSON/NDJSON 输出、进程内 API 与公共 `nz-net` 测试 SDK。`M2 → M3 → M4 → M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 
@@ -34,6 +34,21 @@ pre-commit run --all-files
 ```
 
 对照源 `netw-ib-ox-ag-5.39.0/` 仅本地只读，不进 git。
+
+## 现代 CLI
+
+默认 profile 为 `modern`；第一阶段兼容面必须显式进入，并可用 `-Denable-compat-profile=false` 从构建中裁掉：
+
+```bash
+nz catalog --json
+nz schema file-md5 --json
+nz doc file-md5
+nz run --output json file-md5 -f README.md
+nz run --output ndjson conv-num -n 10 --disp-decimal
+nz compat 27 -f README.md
+```
+
+根包导出共享的 `nz` 库模块（`api`、`tool_model`、`contract`、`protocol`），`nz_net.sdk` 暴露确定性假后端、报文/过滤器类型与 golden 字节断言。
 
 ## 授权使用
 

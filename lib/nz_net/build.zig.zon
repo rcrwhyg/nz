@@ -1,6 +1,6 @@
 .{
     .name = .nz_net,
-    .version = "0.1.0",
+    .version = "0.2.0",
     .fingerprint = 0xae9be4fe24fc00fc,
     .minimum_zig_version = "0.17.0",
     .paths = .{

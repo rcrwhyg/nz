@@ -16,12 +16,44 @@ const RecordReader = nz_net.sys.RecordReader;
 /// 工具 29 失败。
 pub const MixedToBinError = error{Parse} || error{OutOfMemory};
 
+/// 工具 29 的领域结果。
+pub const MixedToBinResult = struct {
+    /// 输入文本路径（借用 argv）。
+    source: []const u8,
+    /// 目标二进制路径（借用 argv）。
+    destination: []const u8,
+    /// 写出的记录数。
+    records: u64,
+    /// 写出的载荷总字节数。
+    bytes_written: u64,
+};
+
+/// 工具 29 的模型调用结果。
+pub const MixedToBinOutcome = union(enum) {
+    /// 转换成功。
+    result: MixedToBinResult,
+    /// 请求的是帮助文本。
+    help: []u8,
+};
+
 /// 默认入口。
 pub fn runMixedToBin(
     ctx: *RunCtx,
     tool_arguments: []const []const u8,
     failure: ?*Fail,
 ) MixedToBinError![]u8 {
+    return switch (try runMixedToBinStructured(ctx, tool_arguments, failure)) {
+        .result => ctx.allocator.alloc(u8, 0),
+        .help => |help| help,
+    };
+}
+
+/// 解析参数，转换文件并返回记录数/字节数摘要。
+pub fn runMixedToBinStructured(
+    ctx: *RunCtx,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) MixedToBinError!MixedToBinOutcome {
     const schema = tool_schemas.tool29Schema();
     const outcome = cli_mod.parseArgs(
         ctx.allocator,
@@ -36,7 +68,9 @@ pub fn runMixedToBin(
     };
 
     switch (outcome) {
-        .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
+        .help => |help| return .{
+            .help = try formatHelp(ctx.allocator, help.include_advanced),
+        },
         .parsed => |*values| {
             const source_path = values.getString('i').?;
             const destination_path = values.getString('o').?;
@@ -68,6 +102,8 @@ pub fn runMixedToBin(
             };
             defer destination_file.close(ctx.io);
 
+            var records: u64 = 0;
+            var bytes_written: u64 = 0;
             while (true) {
                 const maybe_packet = reader.next() catch |read_error| switch (read_error) {
                     error.OutOfMemory => return error.OutOfMemory,
@@ -85,8 +121,17 @@ pub fn runMixedToBin(
                     setWriteFailure(failure, destination_path);
                     return MixedToBinError.Parse;
                 };
+                records += 1;
+                bytes_written += packet.len;
             }
-            return ctx.allocator.alloc(u8, 0);
+            return .{
+                .result = .{
+                    .source = source_path,
+                    .destination = destination_path,
+                    .records = records,
+                    .bytes_written = bytes_written,
+                },
+            };
         },
     }
 }

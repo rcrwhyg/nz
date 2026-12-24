@@ -667,7 +667,7 @@ test "tool0_version_triple" {
     const session = try runTool0(&t.ctx, &.{"-v"}, &failure);
     const v = session.output.version.?;
     try std.testing.expectEqual(@as(u32, 0), v.major);
-    try std.testing.expectEqual(@as(u32, 1), v.minor);
+    try std.testing.expectEqual(@as(u32, 2), v.minor);
     try std.testing.expectEqual(@as(u32, 0), v.micro);
 }
 

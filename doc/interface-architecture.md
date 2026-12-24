@@ -1,6 +1,6 @@
 # 工具接口与多视图架构决策
 
-- 状态：方案 C 已确认并并入现代化主线；工具 0 形态在 M0 决定，多视图契约在 M1/M2/M6 落地
+- 状态：方案 C 已确认；M0 契约与 M1 单一工具模型已落地，M2/M3/M6 继续扩展会话、安全与 UI 视图
 - 日期：2026-12-21
 - 范围：人类 CLI、机器/AI、未来 native GUI/TUI 与工具 0 契约
 - 关联：[evolution.md](evolution.md) 的 E1/E7、[netwox/000.md](../spec/netwox/000.md)、[netwox/tool0.md](netwox/tool0.md)
@@ -53,21 +53,19 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
      formupdate、run/run-key、kill、error、conf、version。
    - 工具 0 的能力模型与呈现/传输格式解耦；现有行协议只是一种呈现适配器，
      核心业务逻辑不得依赖其具体分隔符和字段排版。
+   - M0 已确定：现代默认命令为 `catalog` / `schema` / `doc` / `complete` /
+     `form` / `run`；旧工具 0 与行协议只在显式 `compat` profile 保留到 M3。
+   - M1 已落地 `nz.catalog.v1` / `nz.tool.v1` / `nz.result.v1` /
+     `nz.event.v1` / `nz.error.v1` 契约与共享 `ToolDescriptor`。
 
 ## 待定事项
 
 以下事项暂不拍板，等对应闸门或任务按决策协议确定：
 
-- 工具 0 最终呈现/传输形态及是否需要调整或重构：保留当前行协议作为兼容
-  适配器、改为结构化 JSON/JSON-RPC/进程内 Zig API，或采用多适配器混合，
-  均在 M0 拍板。对齐后的现代化口径见 [modernization.md](modernization.md)；
-  命令文件、Tcl 遗留和刮屏不再默认当作长期主路径。
 - 未来 native GUI/TUI 的具体技术选型（M0-M5 后、闸 6/M6 前）及其对工具 0
   调用方式的影响。
-- 机器接口的具体入口名（例如顶层 `--schema` 或其他形态）、JSON/JSON Schema
-  profile、错误 envelope、NDJSON 事件格式。
-- 每个工具的输出 schema、交互/阻塞、特权、副作用与安全元数据，以及
-  dry-run 或授权能力的具体承载方式（对应后续 E1/E6）。
+- M2 的会话/流式事件与背压细节、M3 的授权目标范围与秘密生命周期，以及
+  M6 的 GUI/TUI 呈现形态。
 
 ## 落地约束与时序
 

@@ -19,7 +19,7 @@
 9. 通用 client/server/relay/perf/bridge：87–92、110、155–158、183–185 — draft 见 [netwox/transport/README.md](netwox/transport/README.md)
 10. 应用协议按族（一族一闸，族内仍一工具一提交）：DNS — draft 见 [netwox/dns/README.md](netwox/dns/README.md)；HTTP — draft 见 [netwox/http/README.md](netwox/http/README.md)；FTP/TFTP — draft 见 [netwox/ftp/README.md](netwox/ftp/README.md)；DHCP — draft 见 [netwox/dhcp/README.md](netwox/dhcp/README.md)；SMTP — draft 见 [netwox/smtp/README.md](netwox/smtp/README.md)；SNMP — draft 见 [netwox/snmp/README.md](netwox/snmp/README.md)；SMB — draft 见 [netwox/smb/README.md](netwox/smb/README.md)；TELNET — draft 见 [netwox/telnet/README.md](netwox/telnet/README.md)；SYSLOG — draft 见 [netwox/syslog/README.md](netwox/syslog/README.md)；IRC — draft 见 [netwox/irc/README.md](netwox/irc/README.md)；NNTP — draft 见 [netwox/nntp/README.md](netwox/nntp/README.md)；SNTP — draft 见 [netwox/sntp/README.md](netwox/sntp/README.md)；IDENT — draft 见 [netwox/ident/README.md](netwox/ident/README.md)；WHOIS — draft 见 [netwox/whois/README.md](netwox/whois/README.md)
 11. remadm：93–96、126 — draft 见 [netwox/remadm/README.md](netwox/remadm/README.md)
-12. 现代化 M0-M5（闸 5 后、闸 6 前）：契约/版本、会话、安全、确定性实验室与 `spec/modern/` 现代协议；详见 [modernization.md](../doc/modernization.md)
+12. 现代化 M0-M5（闸 5 后、闸 6 前）：M0 契约与 M1 统一模型已落盘（M1 待 review），M2-M5 待后续；详见 [modernization.md](../doc/modernization.md) 与 [modern/README.md](modern/README.md)
 13. GUI/TUI（闸 6/M6）：在现代化 M0-M5 后实施 Search / Form / Run / History / Clipboard / Local_info / Remote_info（native 包，选型待拍板）— draft 见 [netwag/README.md](netwag/README.md)
 14. M7：在 GUI 主线后完成打包、跨平台分发、生态互操作和可选外部接口
 注：73–86、98、101、130–132 的 19 个 deferred 原版工具属于第一阶段闸 5 收口范围，按既有单独批准与授权规则补齐并进入 verified；不得推迟到 M7 之后。

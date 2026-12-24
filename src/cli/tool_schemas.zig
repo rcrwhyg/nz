@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
+const contract = @import("contract.zig");
 
 const ArgSpec = nz_arg.ArgSpec;
 const ArgSchema = nz_arg.ArgSchema;
@@ -21,14 +22,7 @@ fn boolWithDefault(key: u8, long_name: []const u8, help: []const u8, enabled: bo
 }
 
 /// 某工具的静态说明（toolhelp 用）。
-pub const ToolTextMeta = struct {
-    /// 帮助正文。
-    help: []const u8,
-    /// 示例命令行。
-    example: []const u8,
-    /// Usage 行。
-    usage: []const u8,
-};
+pub const ToolTextMeta = contract.TextMeta;
 
 /// 工具 0 完整开关表（对照 `doc/netwox/tool0.md`）。
 ///

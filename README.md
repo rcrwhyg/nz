@@ -18,7 +18,7 @@ License: [GPL-3.0-only](LICENSE)
 
 Phase 1 is complete and preserved by the immutable `v0.1.0` tag. All 224 CLI entries are dispatched and manually verified, including the information-only entry for tool 218. The 19 deferred audit/bruteforce tools are feature-gated and require `-Denable-deferred-tools=true`; see `doc/alignment-matrix.md`.
 
-The mainline is now in modernization M0 contract decisions. M0-M5 precede gate 6/M6; see `doc/modernization.md` and `doc/architecture-audit.md`.
+Modernization M0 is recorded and M1 provides one canonical tool model, versioned catalog/schema contracts, structured JSON/NDJSON output, an in-process API and a public `nz-net` test SDK. M2-M5 precede gate 6/M6; see `doc/modernization.md`, `spec/modern/`, and `doc/architecture-audit.md`.
 
 Keep `README.md` (English, default) and `README.zh.md` in sync.
 
@@ -34,6 +34,21 @@ pre-commit run --all-files
 ```
 
 The local `netw-ib-ox-ag-5.39.0/` tree is read-only and gitignored.
+
+## Modern CLI
+
+The default profile is `modern`. The phase-1 compatibility surface is explicit and can be compiled out with `-Denable-compat-profile=false`:
+
+```bash
+nz catalog --json
+nz schema file-md5 --json
+nz doc file-md5
+nz run --output json file-md5 -f README.md
+nz run --output ndjson conv-num -n 10 --disp-decimal
+nz compat 27 -f README.md
+```
+
+The root package exports the shared `nz` library module (`api`, `tool_model`, `contract`, `protocol`), while `nz_net.sdk` exposes deterministic fake backends, packet/filter types and golden byte assertions.
 
 ## Authorized use
 

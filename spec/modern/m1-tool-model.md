@@ -2,8 +2,8 @@
 
 ## 状态
 
-- 状态：partial（模型基线已实现；M0 去向准入与合并映射待接线）
-- 前置：M0 已完成；实现不得改变 `compat` profile 的 5.39.0 行为
+- 状态：implemented（待用户 review；未进入 M2）
+- 前置：M0 已完成；实现不得改变 `compat` profile 保留项的 5.39.0 行为
 
 ## 范围
 
@@ -69,7 +69,7 @@
 - [x] `m1_all_tools_have_security_metadata`
 - [x] `m1_model_views_are_derived`
 - [x] `m1_modern_compat_profiles`
-- [ ] `m1_disposition_visibility_and_merge`
+- [x] `m1_disposition_visibility_and_merge`
 - [x] `m1_json_ndjson_contracts`
 - [x] `m1_file_md5_cli_json_and_library`
 - [x] `m1_mixed_to_bin_cli_json_and_library`

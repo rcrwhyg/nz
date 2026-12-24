@@ -35,6 +35,13 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: modern-disposition
+        name: modern disposition ledger
+        entry: python3 scripts/gen_modern_disposition.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: zig-fmt
         name: zig fmt
         entry: zig fmt --check src lib build.zig build.zig.zon

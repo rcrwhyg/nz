@@ -1039,10 +1039,33 @@
      CI 同时补上此前缺失的对齐审计步骤。两次完整 `pre-commit run --all-files`
      全绿，结构/对齐审计、根包默认/deferred 测试、`nz_net` 与 `nz_arg`
      测试均通过。该结构体检提交封存为不可变 tag `v0.1.0`。
+242. **现代化 M0 契约与 M1 工具模型**：按用户确认 `1A + 2A + 3A` 落盘
+     `spec/modern/m0-contracts.md`、`spec/modern/dispositions.json` 与 224 项
+     `doc/modern-disposition.md`（`keep=15`、`rewrite=17`、`merge=102`、
+     `restricted=19`、`compat_only=55`、`remove=16`）：
+     `modern` 为默认 profile，`compat` 仅显式进入、承接未标为 `remove` 的
+     208 项并在 M3 后退出；机器接口
+     采用 CLI `catalog`/`schema`/`doc`/`complete`/`form`/`run` 加进程内
+     Zig API；统一 `nz.catalog.v1`/`nz.tool.v1`/`nz.result.v1`/
+     `nz.event.v1`/`nz.error.v1` 契约与逐工具安全元数据。M1 新增
+     `contract.zig`、224 项 `tool_security.zig`、生成式 `tool_disposition.zig`、
+     `tool_model.zig`、
+     `api.zig`、`protocol.zig`、`app.zig`；根包导出 `nz` 模块，`nz_net`
+     导出 `sdk`（假后端、packet/filter 类型、golden 断言）。现代 CLI 支持
+     catalog/schema/doc/complete/form/run，`run` 支持 human/json/ndjson；
+     `modern` 目录按去向表聚合来源并执行同一准入过滤：`merge` 不单列旧入口，
+     `compat_only`/`remove` 在 `modern` 不可解析，`remove` 同时退出 `compat`，
+     `restricted` 即使显式构建启用也须等待 M3 授权；`sniff` 聚合 7–11 五项来源。
+     `file-md5` 与 `mixed-to-bin` 提供类型化结果并同时经 CLI 与库 API 测试。
+     `-Denable-compat-profile=false` 可从构建裁掉旧兼容入口；版本升至
+     `0.2.0`（根包与 `nz_net`）。12 条 M1 验收测试全部落地，待用户 review
+     后提交，尚未进入 M2。
 
 ## 当前闸与状态
 
-- 第一阶段已完成并封存于不可变 tag `v0.1.0`；当前进入现代化 **M0 契约决策**，不进入闸 6/M6。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0 契约已落盘，当前为现代化
+  **M1 规范工具模型、版本化契约与核心测试 SDK**（实现已完成，待 review；
+  未进入 M2，不进入闸 6/M6）。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1053,12 +1076,20 @@
 - 第一阶段功能对齐提交 `7a42d52` 的 Ubuntu CI 与本地全质量门通过；macOS
   托管 runner 连续因容量排队被 GitHub 取消。按用户确认，结构体检提交以
   Ubuntu 通过作为阶段放行条件并封存为 `v0.1.0`；macOS 排队事实保留在记录中。
+- M1 代表场景已闭环：机器消费者可读取 `nz catalog --json` 与单工具
+  `nz schema ... --json`，再执行 `nz run --output json|ndjson`；相同
+  `file-md5` / `mixed-to-bin` 用例可经根包 `nz` 模块调用且不启动 CLI。
+- `compat` profile 的构建门为 `-Denable-compat-profile=true`（默认 true），
+  M3 迁移窗口结束后删除；`remove` 的 16 项不进入 compat。现代代码不得再回导
+  CLI 包根或重新引入第二套 schema。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
 - 后续工具必须先读对应 spec 与对齐报告，再实现/接库层，更新验收和审计产物。
 - GUI 闸未开，native 选型待拍板。
-- **2026-12-23，对齐后现代化口径**：当前对齐用于筛查并补齐功能；对齐结束后进入现代化改造。旧设计/取舍/兼容载体应摒弃的不再永久冻结。调研与建议日程见 `doc/modernization.md`。闸 5 仍禁止提前改旧工具语义。
+- **现代化口径**：第一阶段已封存于 `v0.1.0` 并作为差分基线；主线只维护
+  `modern` 契约，旧数字入口/工具 0 行协议仅作为 `compat` 适配器保留至 M3。
+  旧设计/取舍/兼容载体按 `doc/modernization.md` 的 M0-M5 退出条件处理。
 
 ## 已固化的工作流
 
@@ -1078,7 +1109,8 @@
 - **纯 Zig，零第三方运行时依赖**：引入任何包/C 库必须走决策协议。libc/内核 ABI 是 OS 边界，不算第三方运行时依赖；造轮子的对象是 netwib 能力层。
 - **syscall-first**：Linux 尽量不链 libc，直接走 `std.os.linux`；所有 libc 触点登记 `doc/syscall-surface.md`。macOS 保留 libc 是 ABI 现实，不是债务。
 - **工具 0 契约**：`--formupdate` / `--run` / `--run-key` 读命令文件成功即删除；GUI 不要求 Tcl，但信息面必须可测。
-- **CLI 双模式**：数字工具号 + 建议名；不把对照源搜索同义词变成跨工具 CLI 硬别名。
+- **CLI 双模式（第一阶段/兼容面）**：数字工具号 + 建议名保留在 `v0.1.0`
+  与 `compat` profile；现代默认使用 `nz run <name>`，不再默认暴露数字命令。
 - **测试优先**：spec 每条验收都要自动化测试；Zig 行覆盖率是参考指标，不作为硬门。
 - **性能/压力/覆盖率配套**：性能基线、能力对账、pcap 回放语料是正式工作项；第二期还差 pcap replay harness、协议 fuzz 和 netwox 同机对照。
 - **GUI 禁止 webview/Tauri/Wry/Tcl-Tk 移植**；选型在闸 6 前重新拍板。

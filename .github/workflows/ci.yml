@@ -35,6 +35,9 @@ jobs:
       - name: Test (root CLI, deferred tools explicitly enabled)
         run: zig build test -Denable-deferred-tools=true
 
+      - name: Test (root CLI, compat profile compiled out)
+        run: zig build test -Denable-compat-profile=false
+
       - name: Test (nz_net privileged real paths)
         if: runner.os == 'Linux' || runner.os == 'macOS'
         run: |
@@ -56,6 +59,9 @@ jobs:
 
       - name: Audit alignment
         run: python3 scripts/audit_alignment.py --check
+
+      - name: Audit modern disposition
+        run: python3 scripts/gen_modern_disposition.py --check
 
       - name: Typos
         uses: crate-ci/typos@v1.53.0

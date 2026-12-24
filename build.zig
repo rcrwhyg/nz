@@ -8,8 +8,14 @@ pub fn build(b: *std.Build) void {
         "enable-deferred-tools",
         "Expose explicitly authorized netaudit/bruteforce tools (default: false)",
     ) orelse false;
+    const enable_compat_profile = b.option(
+        bool,
+        "enable-compat-profile",
+        "Compile the explicit phase-1 compatibility profile (default: true; exits after M3)",
+    ) orelse true;
     const build_options = b.addOptions();
     build_options.addOption(bool, "enable_deferred_tools", enable_deferred_tools);
+    build_options.addOption(bool, "enable_compat_profile", enable_compat_profile);
 
     const nz_net_mod = b.dependency("nz_net", .{
         .target = target,
@@ -36,7 +42,7 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(exe);
 
-    const lib_mod = b.createModule(.{
+    const lib_mod = b.addModule("nz", .{
         .root_source_file = b.path("src/cli.zig"),
         .target = target,
         .optimize = optimize,

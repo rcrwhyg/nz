@@ -6,7 +6,7 @@ const std = @import("std");
 const build_options = @import("build_options");
 const registry_entries = @import("registry_entries.zig");
 const tooltree_data = @import("tooltree_data.zig");
-const cli_mod = @import("../cli.zig");
+const cli_mod = @import("runtime.zig");
 
 pub const TOOL_ENTRIES = registry_entries.TOOL_ENTRIES;
 pub const DEFERRED_TOOL_IDS = registry_entries.DEFERRED_TOOL_IDS;

@@ -4,7 +4,7 @@
 //! 测试执行器；本入口只报告 Zig 验证方式、24 组原版自测及当前覆盖状态。
 
 const std = @import("std");
-const cli_mod = @import("../cli.zig");
+const cli_mod = @import("runtime.zig");
 const tool_schemas = @import("tool_schemas.zig");
 const memfmt = @import("memfmt.zig");
 

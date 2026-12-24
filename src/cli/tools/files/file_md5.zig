@@ -15,12 +15,42 @@ const RunCtx = cli_mod.RunCtx;
 /// 工具 27 失败。
 pub const FileMd5Error = error{Parse} || error{OutOfMemory};
 
+/// 工具 27 的领域结果。
+pub const FileMd5Result = struct {
+    /// 输入文件路径（借用 argv）。
+    source: []const u8,
+    /// 固定算法名。
+    algorithm: []const u8,
+    /// 小写十六进制 MD5 摘要（调用方 arena 持有）。
+    digest_hex: []u8,
+};
+
+/// 工具 27 的模型调用结果。
+pub const FileMd5Outcome = union(enum) {
+    /// 计算成功。
+    result: FileMd5Result,
+    /// 请求的是帮助文本。
+    help: []u8,
+};
+
 /// 默认入口。
 pub fn runFileMd5(
     ctx: *RunCtx,
     tool_arguments: []const []const u8,
     failure: ?*Fail,
 ) FileMd5Error![]u8 {
+    return switch (try runFileMd5Structured(ctx, tool_arguments, failure)) {
+        .result => |result| result.digest_hex,
+        .help => |help| help,
+    };
+}
+
+/// 解析参数并返回领域结果或帮助文本。
+pub fn runFileMd5Structured(
+    ctx: *RunCtx,
+    tool_arguments: []const []const u8,
+    failure: ?*Fail,
+) FileMd5Error!FileMd5Outcome {
     const schema = tool_schemas.tool27Schema();
     const outcome = cli_mod.parseArgs(
         ctx.allocator,
@@ -35,7 +65,9 @@ pub fn runFileMd5(
     };
 
     switch (outcome) {
-        .help => |help| return formatHelp(ctx.allocator, help.include_advanced),
+        .help => |help| return .{
+            .help = try formatHelp(ctx.allocator, help.include_advanced),
+        },
         .parsed => |*values| {
             const path = values.getString('f').?;
             const digest = nz_net.dat.hashFile(ctx.io, .md5, path) catch |hash_error|
@@ -54,7 +86,13 @@ pub fn runFileMd5(
                         return FileMd5Error.Parse;
                     },
                 };
-            return nz_net.dat.hexDigest(ctx.allocator, &digest);
+            return .{
+                .result = .{
+                    .source = path,
+                    .algorithm = "md5",
+                    .digest_hex = try nz_net.dat.hexDigest(ctx.allocator, &digest),
+                },
+            };
         },
     }
 }

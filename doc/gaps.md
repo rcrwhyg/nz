@@ -5,14 +5,23 @@
 ## 待拍板
 
 - GUI/TUI 技术选型（M0-M5 后、闸 6/M6 前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案在现代化核心契约稳定后按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
-- 工具 0 最终呈现/传输形态及是否删除或降为兼容适配器：在现代化 M0 决定；规范模型、会话和机器接口由 M1/M2 承接能力面，详见 [interface-architecture.md](interface-architecture.md)。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
-- **现代化 M0 契约决策（当前）**：5.39.0 CLI / 工具 0 行协议删除或兼容适配范围、默认产品面和命名空间、API/schema 版本与弃用规则、旧明文工具默认可见性、后置审计位置、平台与依赖门槛。M0 必须给出逐项删除/保留清单和退出验收，见 [modernization.md](modernization.md)。第一阶段已封存于 `v0.1.0`；M0 决策确认前不改旧工具语义。
 
 ## 已关闭
 
+- **现代化 M0 契约（方案 `1A + 2A + 3A`）**：默认 `modern` profile；`compat`
+  显式选择、承接未标为 `remove` 的 208 项并在 M3 后移除；机器接口为
+  `catalog`/`schema`/`doc`/`complete`/
+  `form`/`run` 加共享 Zig 库 API；统一 `nz.*.v1` 契约、结构化错误和逐工具
+  安全元数据。224 项去向见 [modern-disposition.md](modern-disposition.md)，
+  决策见 [m0-contracts.md](../spec/modern/m0-contracts.md)。
+- **M1 规范工具模型与核心 SDK（待 review）**：统一 224 项 descriptor、
+  `nz.catalog.v1`/`nz.tool.v1`/`nz.result.v1`/`nz.event.v1`/`nz.error.v1`
+  契约、现代 CLI、进程内 API、M0 去向准入/合并映射、类型化只读/副作用代表
+  工具结果及 `nz_net.sdk` 假后端；验收沉淀于
+  [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **两阶段路线与现代化顺序（2026-12-23 拍板）**：闸 5 完整收口即第一阶段完成并打 tag 永久保留；随后主线按 `M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7` 进入现代化。下一阶段主旨是现代化工具，过时兼容和载体果断删除，现代接口、安全模型和协议果断新增；契约/版本、测试基础设施、安全元数据和性能基线在 M0-M4 按 [modernization.md](modernization.md) 的退出条件落地。
-- **工具接口架构（方案 C，2026-12-21 拍板）**：人类、机器/AI、GUI 同为一等消费者；由单一工具模型（registry + `ArgSchema` + 文本/执行元数据）派生多视图；机器/AI 使用机器可读 schema 与显式 opt-in 的 JSON/NDJSON 及结构化错误；工具 0 能力面保留但最终形态待定。详见 [interface-architecture.md](interface-architecture.md)。
+- **工具接口架构（方案 C，2026-12-21 拍板；M0/M1 落地）**：人类、机器/AI、GUI 同为一等消费者；由单一 `ToolDescriptor` 派生 catalog/schema/doc/complete/form/help 与执行视图；机器/AI 使用版本化 JSON/NDJSON 和结构化错误；工具 0 能力由现代内置命令承接，旧行协议仅留 `compat` 到 M3。详见 [interface-architecture.md](interface-architecture.md) 与 [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内
 - netwox 每工具 HTML：`tools/N.html`
@@ -23,7 +32,7 @@
 - 复刻口径：走“能力全集覆盖、非 1:1 克隆”路线
 - 许可证：按 GPL-3 路线推进（当前阶段不走 MIT/Apache）
 - ~~native GUI crate：egui~~（**作废**：Rust 独占生态；闸 6 前重新选型，见待拍板）
-- CLI 调用方式：**双模式**（`nz 49` 数字兼容 + `nz ping-icmp` 命名，维护静态映射表）
+- CLI 调用方式：第一阶段双模式保留在 `v0.1.0` 与显式 `compat` profile；现代默认使用 `nz run <name>`（M0 `1A`）
 - 目标平台：Tier 1 = macOS aarch64 + Linux x86_64；Tier 2 = Windows + FreeBSD（不阻塞提交）
 - 包结构切分：**现在就拆**（Zig 路径依赖包：`lib/nz_net` + `lib/nz_arg` + 根包 CLI；GUI 包闸 6 建）
 - 工具参数解析：**自研 `nz-arg` 包**（MVP 含长名前缀 / argfile / MORE；`--kbd`/RADIO/Generate 后置）

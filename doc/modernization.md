@@ -1,6 +1,6 @@
 # 对齐后的现代化改造指导
 
-- 状态：已并入主线；第一阶段已封存于 `v0.1.0`，当前进入 M0 契约决策
+- 状态：M0 已按 `1A + 2A + 3A` 落盘；M1 统一工具模型与版本化契约已实现并待 review；尚未进入 M2
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)

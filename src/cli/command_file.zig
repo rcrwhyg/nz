@@ -2,7 +2,7 @@
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
-const cli_mod = @import("../cli.zig");
+const cli_mod = @import("runtime.zig");
 const memfmt = @import("memfmt.zig");
 
 const Fail = cli_mod.Fail;

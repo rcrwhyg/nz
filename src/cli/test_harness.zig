@@ -3,7 +3,7 @@
 //! 仅测试引用；不进生产二进制。
 
 const std = @import("std");
-const cli_mod = @import("../cli.zig");
+const cli_mod = @import("runtime.zig");
 
 pub const TestHarness = struct {
     threaded: std.Io.Threaded,

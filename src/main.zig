@@ -26,25 +26,10 @@ pub fn main(init: std.process.Init) !void {
         ctx.stderr.flush() catch {};
     }
 
-    const request = cli.registry.dispatch(argv, &failure) catch {
-        try ctx.stderr.writeAll("nz: ");
-        try failure.write(ctx.stderr);
-        try ctx.stderr.writeByte('\n');
+    const exit_code = try cli.app.run(&ctx, argv[1..], &failure);
+    if (exit_code != 0) {
+        ctx.stdout.flush() catch {};
         ctx.stderr.flush() catch {};
-        std.process.exit(1);
-    };
-    switch (request) {
-        .catalog => {
-            const text = try cli.registry.formatCatalog(allocator);
-            try ctx.stdout.print("{s}\n", .{text});
-        },
-        .run => |run| {
-            const code = try cli.registry.invokeTool(&ctx, run.entry, run.tool_arguments, &failure);
-            if (code != 0) {
-                ctx.stdout.flush() catch {};
-                ctx.stderr.flush() catch {};
-                std.process.exit(@truncate(@as(u32, @intCast(code))));
-            }
-        },
+        std.process.exit(@truncate(@as(u32, @intCast(exit_code))));
     }
 }

@@ -25,9 +25,9 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 5. 按族实现工具 — **已完成并封存于 `v0.1.0`**（224 项 CLI 入口全部接通；19 个后置审计/爆破工具由 `-Denable-deferred-tools=true` 控制，默认隐藏；工具 218 是只输出验证说明与映射的信息型入口。人工行为审计记录在 `doc/alignment-verified.json`，当前 `verified=224`；Ubuntu CI 与本地全质量门通过后封存）
 6. native GUI（在现代化 M0-M5 完成后进入；对应 M6）
 
-第一阶段已打不可变 tag `v0.1.0` 永久保留。当前进入 `doc/modernization.md` 的
-`M0 → M1 → M2 → M3 → M4 → M5` 主线，再进入闸 6/M6；M7 在 GUI 主线之后负责打包、
-生态和外部接口。M0 的非琐碎契约决定按决策协议确认后落盘。
+第一阶段已打不可变 tag `v0.1.0` 永久保留。M0 契约已按 `1A + 2A + 3A` 落盘，
+当前为 **M1：规范工具模型、版本化契约与核心测试 SDK**（实现完成后待用户
+review，再进入 M2）。主线仍按 `M1 → M2 → M3 → M4 → M5 → 闸 6/M6 → M7` 推进。
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
 
@@ -67,8 +67,16 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 
 - **包结构**（Zig 路径依赖包）：`lib/nz_net`（库）+ `lib/nz_arg`（参数解析）+ 根包 `src/`（CLI `nz`）；GUI 包闸 6 再建
 - **CLI 工具布局**：`src/cli/tools/tools.zig` 负责聚合/分发；实现按 `spec/netwox/` 族放入 `src/cli/tools/<family>/`，跨族支撑放 `common/`。工具只导入 `src/cli/runtime.zig`，禁止回导 `src/cli.zig`；结构门为 `python3 scripts/audit_structure.py --check`
+- **modern 契约**：默认 profile 为 `modern`；`compat` 只能显式选择，且
+  `-Denable-compat-profile=false` 必须能裁掉。现代命令、库 API 和机器视图统一
+  经 `src/cli/tool_model.zig` / `tool_security.zig` 读取 224 项规范描述；新增工具
+  缺 schema 或安全元数据会失败。机器契约名为 `nz.*.v1`，破坏性变更必须升版本
+  并保留弃用窗口。M0 去向由 `spec/modern/dispositions.json` 生成
+  `src/cli/tool_disposition.zig`，`catalog`/`schema`/`doc`/`complete`/`form`/
+  `run` 共用准入：`merge` 不单列旧入口，`compat_only`/`remove` 不进入 modern，
+  `remove` 同时不进入 compat，`restricted` 在 M3 前不可执行
 - **工具链**：Zig 0.17.x，`minimum_zig_version` 锁下限；升级仅在闸与闸之间，走决策协议
-- **CI**：GitHub Actions（`ci.yml` fmt/build/test/typos，macOS + Linux 矩阵）；无第三方依赖，不再需要 Dependabot
+- **CI**：GitHub Actions（`ci.yml` fmt/build/test/typos、compat 裁掉构建、结构与对齐审计，macOS + Linux 矩阵）；无第三方依赖，不再需要 Dependabot
 - **Release**：git-cliff changelog + GitHub Release（tag `v*` 触发）；版本升级手动改 `build.zig.zon`（release-plz 已随 Rust 弃用）
 - **本地钩子**：pre-commit 是唯一本地质量门（fmt → build → test → typos；每次 commit 全跑）
 - **供应链**：零第三方运行时依赖；引入任何依赖须决策协议批准
@@ -82,6 +90,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
 - `doc/architecture-audit.md` 第一阶段基线的代码、目录、包边界与质量门体检
 - `doc/modernization.md` 对齐后现代化的已确认路线、契约、M0-M7 退出条件与代表场景
+- `spec/modern/` M0 契约决策与 M1 规范工具模型/机器接口 spec
 - `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）
