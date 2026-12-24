@@ -2,7 +2,7 @@
 
 ## 状态
 
-- 状态：implemented（待用户 review；未进入 M2）
+- 状态：implemented（已提交并推送；随后进入 M2）
 - 前置：M0 已完成；实现不得改变 `compat` profile 保留项的 5.39.0 行为
 
 ## 范围

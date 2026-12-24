@@ -1,6 +1,6 @@
 # 对齐后的现代化改造指导
 
-- 状态：M0 已按 `1A + 2A + 3A` 落盘；M1 统一工具模型与版本化契约已实现并待 review；尚未进入 M2
+- 状态：M0/M1 已提交并推送；M2 会话运行时与资源模型已实现并待 review；尚未进入 M3
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -210,6 +210,17 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 **代表场景**
 程序启动一个长时抓包/解析会话，持续读取事件流，中途暂停与取消；同一流程能由 CLI、库和未来 UI 驱动，不产生临时命令文件，不泄漏秘密，也不遗留子进程。
 
+**M2 落地（待 review）**
+- `src/cli/session.zig` 提供协作式状态机、事件环、有界 stdin、逻辑时钟、
+  指标、取消/超时、资源上限与秘密脱敏；`session_protocol.zig` 把 M1 API
+  适配到会话并渲染 `nz.event.v1` / `nz.history.v1`。
+- `nz run` 默认经会话执行，支持 `--timeout-ms`、`--drop-policy`、
+  `--queue-events`、`--queue-bytes` 和 `--max-output-bytes`；`compat`
+  仍是唯一保留工具 0 命令文件路径的 profile。
+- 10 条同名验收测试覆盖生命周期、暂停/恢复/取消、stdin 背压、超时、
+  丢弃策略、资源上限、秘密隔离、CLI 无文件接入、事件/历史契约与抓包
+  帧流代表场景。
+
 ### M3：安全执行、隐私与外部接口边界
 
 **范围**
@@ -306,9 +317,9 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 | 文档 | 关系 |
 |------|------|
 | [evolution.md](evolution.md) | 宏观演进原则；具体执行顺序以本文 M0-M7 为准 |
-| [interface-architecture.md](interface-architecture.md) | 方案 C 继续有效；工具 0、machine view 和 GUI 在 M0/M1/M6 落地 |
+| [interface-architecture.md](interface-architecture.md) | 方案 C 继续有效；工具 0、machine view、会话和 GUI 在 M0/M1/M2/M6 落地 |
 | [gaps.md](gaps.md) | M0 残留决策仍登记为待拍板；对齐后路线已关闭 |
 | `AGENTS.md`、`spec/_index.md` | 已并入主线：闸 5 收口 → M0-M5 → 闸 6/M6 → M7 |
-| `spec/` | 闸 5 仍只执行既有对齐 spec；现代化 spec 从 M0/M1 开始另开 |
+| `spec/` | 闸 5 仍只执行既有对齐 spec；现代化 spec 从 M0/M1/M2 开始另开 |
 
 闸 5 完成前不执行本文的实现项；闸 5 完成后按 M0 开始现代化，不再把第一阶段 tag 当作长期维护分支。

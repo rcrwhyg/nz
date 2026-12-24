@@ -25,9 +25,10 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 5. 按族实现工具 — **已完成并封存于 `v0.1.0`**（224 项 CLI 入口全部接通；19 个后置审计/爆破工具由 `-Denable-deferred-tools=true` 控制，默认隐藏；工具 218 是只输出验证说明与映射的信息型入口。人工行为审计记录在 `doc/alignment-verified.json`，当前 `verified=224`；Ubuntu CI 与本地全质量门通过后封存）
 6. native GUI（在现代化 M0-M5 完成后进入；对应 M6）
 
-第一阶段已打不可变 tag `v0.1.0` 永久保留。M0 契约已按 `1A + 2A + 3A` 落盘，
-当前为 **M1：规范工具模型、版本化契约与核心测试 SDK**（实现完成后待用户
-review，再进入 M2）。主线仍按 `M1 → M2 → M3 → M4 → M5 → 闸 6/M6 → M7` 推进。
+第一阶段已打不可变 tag `v0.1.0` 永久保留。M0 契约与 M1 规范工具模型/版本化
+契约已提交并推送。当前为 **M2：运行时、会话与资源模型**（实现完成，待用户
+review；尚未提交或进入 M3）。主线仍按
+`M2 → M3 → M4 → M5 → 闸 6/M6 → M7` 推进。
 
 未经确认不进入下一闸。对齐完成前禁止用「现代化」改旧工具语义。
 
@@ -90,7 +91,7 @@ review，再进入 M2）。主线仍按 `M1 → M2 → M3 → M4 → M5 → 闸 
 - `doc/agent-history.md` Cursor/Claude Code → Codex 的 agent 记忆迁移与当前状态
 - `doc/architecture-audit.md` 第一阶段基线的代码、目录、包边界与质量门体检
 - `doc/modernization.md` 对齐后现代化的已确认路线、契约、M0-M7 退出条件与代表场景
-- `spec/modern/` M0 契约决策与 M1 规范工具模型/机器接口 spec
+- `spec/modern/` M0 契约、M1 规范工具模型/机器接口与 M2 会话运行时 spec
 - `doc/evolution.md` 复刻完成后的演进方向、扩展层级与边界
 - `spec/` 任务说明（库 / `nz-arg` / 工具 / GUI）
 - `skills/README.md` 技能索引；正文在 `.cursor/skills/`（含 `nz-arg-parser`）

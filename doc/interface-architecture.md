@@ -1,6 +1,6 @@
 # 工具接口与多视图架构决策
 
-- 状态：方案 C 已确认；M0 契约与 M1 单一工具模型已落地，M2/M3/M6 继续扩展会话、安全与 UI 视图
+- 状态：方案 C 已确认；M0/M1 已提交，M2 会话运行时已实现待 review，M3/M6 继续扩展安全与 UI 视图
 - 日期：2026-12-21
 - 范围：人类 CLI、机器/AI、未来 native GUI/TUI 与工具 0 契约
 - 关联：[evolution.md](evolution.md) 的 E1/E7、[netwox/000.md](../spec/netwox/000.md)、[netwox/tool0.md](netwox/tool0.md)
@@ -57,6 +57,8 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
      `form` / `run`；旧工具 0 与行协议只在显式 `compat` profile 保留到 M3。
    - M1 已落地 `nz.catalog.v1` / `nz.tool.v1` / `nz.result.v1` /
      `nz.event.v1` / `nz.error.v1` 契约与共享 `ToolDescriptor`。
+   - M2 已落地协作式会话运行时、有界事件/输入队列、显式背压与丢弃策略、
+     确定性超时、取消、脱敏历史和 `nz.history.v1`；CLI 与库共用同一对象。
 
 ## 待定事项
 
@@ -64,8 +66,7 @@ Zig，未来 GUI 是闸 6 前待选型的 native 方案；因此不能把 Tcl �
 
 - 未来 native GUI/TUI 的具体技术选型（M0-M5 后、闸 6/M6 前）及其对工具 0
   调用方式的影响。
-- M2 的会话/流式事件与背压细节、M3 的授权目标范围与秘密生命周期，以及
-  M6 的 GUI/TUI 呈现形态。
+- M3 的授权目标范围与秘密生命周期，以及 M6 的 GUI/TUI 呈现形态。
 
 ## 落地约束与时序
 

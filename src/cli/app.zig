@@ -7,6 +7,8 @@ const contract = @import("contract.zig");
 const protocol = @import("protocol.zig");
 const registry = @import("registry.zig");
 const runtime = @import("runtime.zig");
+const session = @import("session.zig");
+const session_protocol = @import("session_protocol.zig");
 const tool_model = @import("tool_model.zig");
 const version = @import("version.zig");
 
@@ -199,6 +201,7 @@ fn commandRun(
     arguments: []const []const u8,
 ) error{ OutOfMemory, WriteFailed }!i32 {
     var format: contract.OutputFormat = .human;
+    var start_options: session.StartOptions = .{};
     var index: usize = 0;
     while (index < arguments.len) {
         const argument = arguments[index];
@@ -206,29 +209,103 @@ fn commandRun(
             index += 1;
             break;
         }
-        if (std.mem.eql(u8, argument, "--output")) {
-            if (index + 1 >= arguments.len) {
+        switch (matchRunOption(arguments, index, "--output")) {
+            .not_present => {},
+            .missing_value => {
                 try ctx.stderr.writeAll("nz: --output requires human|json|ndjson\n");
                 return 2;
-            }
-            format = contract.OutputFormat.parse(arguments[index + 1]) orelse {
-                try ctx.stderr.print(
-                    "nz: invalid output format: {s}\n",
-                    .{arguments[index + 1]},
-                );
-                return 2;
-            };
-            index += 2;
-            continue;
+            },
+            .value => |option| {
+                format = contract.OutputFormat.parse(option.text) orelse {
+                    try ctx.stderr.print(
+                        "nz: invalid output format: {s}\n",
+                        .{option.text},
+                    );
+                    return 2;
+                };
+                index += option.consumed;
+                continue;
+            },
         }
-        if (std.mem.startsWith(u8, argument, "--output=")) {
-            const value = argument["--output=".len..];
-            format = contract.OutputFormat.parse(value) orelse {
-                try ctx.stderr.print("nz: invalid output format: {s}\n", .{value});
+        switch (matchRunOption(arguments, index, "--timeout-ms")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --timeout-ms requires a value\n");
                 return 2;
-            };
-            index += 1;
-            continue;
+            },
+            .value => |option| {
+                start_options.timeout_ms =
+                    try parseUnsignedOption(u64, ctx, "--timeout-ms", option.text, false) orelse
+                    return 2;
+                index += option.consumed;
+                continue;
+            },
+        }
+        switch (matchRunOption(arguments, index, "--drop-policy")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --drop-policy requires a value\n");
+                return 2;
+            },
+            .value => |option| {
+                start_options.drop_policy = session.DropPolicy.parse(option.text) orelse {
+                    try ctx.stderr.print(
+                        "nz: invalid drop policy: {s}\n",
+                        .{option.text},
+                    );
+                    return 2;
+                };
+                index += option.consumed;
+                continue;
+            },
+        }
+        switch (matchRunOption(arguments, index, "--queue-events")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --queue-events requires a value\n");
+                return 2;
+            },
+            .value => |option| {
+                start_options.max_queue_events =
+                    try parseUnsignedOption(usize, ctx, "--queue-events", option.text, true) orelse
+                    return 2;
+                index += option.consumed;
+                continue;
+            },
+        }
+        switch (matchRunOption(arguments, index, "--queue-bytes")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --queue-bytes requires a value\n");
+                return 2;
+            },
+            .value => |option| {
+                start_options.max_queue_bytes =
+                    try parseUnsignedOption(usize, ctx, "--queue-bytes", option.text, true) orelse
+                    return 2;
+                index += option.consumed;
+                continue;
+            },
+        }
+        switch (matchRunOption(arguments, index, "--max-output-bytes")) {
+            .not_present => {},
+            .missing_value => {
+                try ctx.stderr.writeAll("nz: --max-output-bytes requires a value\n");
+                return 2;
+            },
+            .value => |option| {
+                start_options.max_output_bytes =
+                    try parseUnsignedOption(
+                        usize,
+                        ctx,
+                        "--max-output-bytes",
+                        option.text,
+                        true,
+                    ) orelse
+                    return 2;
+                index += option.consumed;
+                continue;
+            },
         }
         if (std.mem.eql(u8, argument, "--json")) {
             format = .json;
@@ -253,22 +330,175 @@ fn commandRun(
     }
     const selector = arguments[index];
     const tool_arguments = arguments[index + 1 ..];
-    const outcome = try api.call(ctx.allocator, ctx.io, selector, tool_arguments);
-    const rendered = try protocol.renderOutcome(ctx.allocator, outcome, format);
-    return switch (outcome) {
-        .success => {
-            try writeOutput(ctx.stdout, rendered);
-            return 0;
+
+    var manager = session.Manager.init(ctx.allocator, .{}) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidLimits => {
+            try ctx.stderr.writeAll("nz: invalid session limits\n");
+            return 2;
         },
-        .failure => {
-            if (format == .human) {
-                try ctx.stderr.print("nz: {s}\n", .{rendered});
-            } else {
-                try writeOutput(ctx.stderr, rendered);
-            }
-            return 1;
+        else => {
+            try ctx.stderr.print(
+                "nz: session runtime initialization failed: {s}\n",
+                .{@errorName(err)},
+            );
+            return 2;
         },
     };
+    defer manager.deinit();
+    const session_id = session_protocol.startTool(
+        &manager,
+        ctx.io,
+        selector,
+        tool_arguments,
+        format,
+        start_options,
+    ) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            if (format == .human) {
+                try ctx.stderr.print("nz: session start failed: {s}\n", .{@errorName(err)});
+            } else {
+                const code = if (err == error.InvalidLimits)
+                    "invalid_limits"
+                else
+                    "session_start_failed";
+                const rendered = try protocol.renderStandaloneError(
+                    ctx.allocator,
+                    null,
+                    selector,
+                    code,
+                    @errorName(err),
+                    format,
+                );
+                try writeOutput(ctx.stderr, rendered);
+            }
+            return 2;
+        },
+    };
+
+    while (true) {
+        const state = manager.step(session_id) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                try reportSessionRuntimeError(ctx, format, "session_step_failed", err);
+                return 1;
+            },
+        };
+        try drainSessionEvents(ctx, &manager, session_id, format);
+        if (state.isTerminal()) break;
+        if (state == .waiting_input or state == .paused) {
+            manager.cancel(
+                session_id,
+                "session requires interactive input",
+            ) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    try reportSessionRuntimeError(ctx, format, "session_cancel_failed", err);
+                    return 1;
+                },
+            };
+            try drainSessionEvents(ctx, &manager, session_id, format);
+            try ctx.stderr.writeAll("nz: session requires interactive input\n");
+            return 1;
+        }
+    }
+    return manager.exitCode(session_id) orelse 1;
+}
+
+fn reportSessionRuntimeError(
+    ctx: *RunCtx,
+    format: contract.OutputFormat,
+    code: []const u8,
+    err: anyerror,
+) error{ OutOfMemory, WriteFailed }!void {
+    if (format == .human) {
+        try ctx.stderr.print("nz: {s}: {s}\n", .{ code, @errorName(err) });
+        return;
+    }
+    const rendered = try protocol.renderStandaloneError(
+        ctx.allocator,
+        null,
+        null,
+        code,
+        @errorName(err),
+        format,
+    );
+    try writeOutput(ctx.stderr, rendered);
+}
+
+const RunOption = union(enum) {
+    not_present,
+    missing_value,
+    value: struct {
+        text: []const u8,
+        consumed: usize,
+    },
+};
+
+fn matchRunOption(
+    arguments: []const []const u8,
+    index: usize,
+    name: []const u8,
+) RunOption {
+    const argument = arguments[index];
+    if (std.mem.eql(u8, argument, name)) {
+        if (index + 1 >= arguments.len) return .missing_value;
+        return .{ .value = .{
+            .text = arguments[index + 1],
+            .consumed = 2,
+        } };
+    }
+    if (argument.len > name.len and
+        std.mem.startsWith(u8, argument, name) and
+        argument[name.len] == '=')
+    {
+        return .{ .value = .{
+            .text = argument[name.len + 1 ..],
+            .consumed = 1,
+        } };
+    }
+    return .not_present;
+}
+
+fn parseUnsignedOption(
+    comptime T: type,
+    ctx: *RunCtx,
+    name: []const u8,
+    text: []const u8,
+    require_positive: bool,
+) error{ OutOfMemory, WriteFailed }!?T {
+    const value = std.fmt.parseInt(T, text, 10) catch {
+        try ctx.stderr.print("nz: invalid integer for {s}: {s}\n", .{ name, text });
+        return null;
+    };
+    if (require_positive and value == 0) {
+        try ctx.stderr.print("nz: {s} must be greater than zero\n", .{name});
+        return null;
+    }
+    return value;
+}
+
+fn drainSessionEvents(
+    ctx: *RunCtx,
+    manager: *session.Manager,
+    session_id: session.SessionId,
+    format: contract.OutputFormat,
+) error{OutOfMemory}!void {
+    while (manager.nextEvent(session_id)) |event_value| {
+        var event = event_value;
+        defer manager.releaseEvent(&event);
+        switch (event.kind) {
+            .output => try writeOutput(ctx.stdout, event.text),
+            .stderr => {
+                if (format == .human) {
+                    ctx.stderr.writeAll("nz: ") catch return error.OutOfMemory;
+                }
+                try writeOutput(ctx.stderr, event.text);
+            },
+            else => {},
+        }
+    }
 }
 
 fn runCompat(
@@ -655,4 +885,78 @@ test "m1_mixed_to_bin_cli_json_and_library" {
         contract.error_contract,
         error_json.value.object.get("contract").?.string,
     );
+}
+
+test "m2_cli_run_uses_session_without_files" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const input_path = try writeTempFile(
+        std.testing.allocator,
+        &temp,
+        "hello.txt",
+        "hello",
+    );
+    defer std.testing.allocator.free(input_path);
+
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    var failure: Fail = .none;
+    const code = try run(
+        &t.ctx,
+        &.{
+            "run",
+            "--output=json",
+            "--timeout-ms",
+            "10000",
+            "--drop-policy=block",
+            "--queue-events",
+            "1",
+            "--queue-bytes=4096",
+            "--max-output-bytes",
+            "1048576",
+            "file-md5",
+            "-f",
+            input_path,
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), code);
+    try std.testing.expect(std.meta.activeTag(failure) == .none);
+    try std.testing.expectEqual(@as(usize, 0), t.stderrText().len);
+
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stdoutText(),
+        .{},
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings(
+        contract.result_contract,
+        parsed.value.object.get("contract").?.string,
+    );
+    const data = parsed.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings(
+        "5d41402abc4b2a76b9719d911017c592",
+        data.get("digest").?.string,
+    );
+
+    const temp_path = try std.fs.path.join(
+        std.testing.allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path },
+    );
+    defer std.testing.allocator.free(temp_path);
+    var dir = try std.Io.Dir.cwd().openDir(
+        std.testing.io,
+        temp_path,
+        .{ .iterate = true },
+    );
+    defer dir.close(std.testing.io);
+    var iterator = dir.iterate();
+    var file_count: usize = 0;
+    while (try iterator.next(std.testing.io)) |entry| {
+        try std.testing.expectEqualStrings("hello.txt", entry.name);
+        file_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 1), file_count);
 }

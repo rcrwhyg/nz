@@ -26,6 +26,9 @@ pub const event_contract = "nz.event.v1";
 /// 结构化错误契约名。
 pub const error_contract = "nz.error.v1";
 
+/// 会话历史 JSON 契约名。
+pub const history_contract = "nz.history.v1";
+
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
     /// 默认现代命令和机器接口。

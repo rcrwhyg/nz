@@ -1058,14 +1058,30 @@
      `restricted` 即使显式构建启用也须等待 M3 授权；`sniff` 聚合 7–11 五项来源。
      `file-md5` 与 `mixed-to-bin` 提供类型化结果并同时经 CLI 与库 API 测试。
      `-Denable-compat-profile=false` 可从构建裁掉旧兼容入口；版本升至
-     `0.2.0`（根包与 `nz_net`）。12 条 M1 验收测试全部落地，待用户 review
-     后提交，尚未进入 M2。
+     `0.2.0`（根包与 `nz_net`）。12 条 M1 验收测试全部落地，用户 review
+     后已提交并推送（M0 文档 `1fab908`、M1 功能 `002b662`），随后进入 M2。
+243. **现代化 M2 会话运行时与资源模型**：按用户“提交并推送，进入 M2”的
+     指令，在 M1 已推送基线上新增 `src/cli/session.zig` 与
+     `src/cli/session_protocol.zig`。运行时把 running/paused/waiting_input/
+     waiting_output/completed/failed/cancelled/timed_out 状态、协作式 Job/
+     Driver、事件环、有界 stdin、逻辑时钟、并发/历史上限、输出与输入字节
+     上限、`block`/`drop-oldest`/`drop-newest` 背压策略和指标定义为进程内
+     正式对象；取消/超时不依赖真实 sleep 或 OS 子进程，终态与资源释放由
+     manager 统一拥有。秘密规则按 M1 schema/安全元数据生成，启动摘要、
+     历史、stderr 与错误事件脱敏；无 descriptor 的未知/聚合命令不把原始
+     参数写入历史。新增 `nz.history.v1` 与 `nz.event.v1` 会话事件渲染，
+     其中 `type = "session_event"`。`nz run` 经会话协议执行并支持
+     `--timeout-ms`、`--drop-policy`、`--queue-events`、`--queue-bytes`、
+     `--max-output-bytes`；结果事件先 `yielded`、消费端排空后再入终态，
+     保证队列容量为 1 时仍能输出结果。`compat` 分支继续保留工具 0 命令文件
+     路径，modern 分支不再读写命令文件或二次拉起 `kill`。10 条 M2 验收
+     测试及对应 spec 已落地，当前等待用户 review，尚未提交。
 
 ## 当前闸与状态
 
-- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0 契约已落盘，当前为现代化
-  **M1 规范工具模型、版本化契约与核心测试 SDK**（实现已完成，待 review；
-  未进入 M2，不进入闸 6/M6）。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1 已提交并推送，当前为
+  现代化 **M2 运行时、会话与资源模型**（实现已完成，待用户 review；未提交，
+  未进入 M3，不进入闸 6/M6）。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1079,6 +1095,10 @@
 - M1 代表场景已闭环：机器消费者可读取 `nz catalog --json` 与单工具
   `nz schema ... --json`，再执行 `nz run --output json|ndjson`；相同
   `file-md5` / `mixed-to-bin` 用例可经根包 `nz` 模块调用且不启动 CLI。
+- M2 代表场景已闭环：预置 UDP 帧流经 `nz_net.pkt` 解码并以协作式抓包/解析
+  job 产出事件，消费端中途暂停、恢复、取消；manager 释放队列与 job，不产生
+  临时命令文件或子进程。`nz run` 与库测试共用同一会话协议，无 descriptor 的
+  参数不进入历史，秘密字段在摘要、历史与错误中均替换为 `<redacted>`。
 - `compat` profile 的构建门为 `-Denable-compat-profile=true`（默认 true），
   M3 迁移窗口结束后删除；`remove` 的 16 项不进入 compat。现代代码不得再回导
   CLI 包根或重新引入第二套 schema。
@@ -1088,8 +1108,9 @@
 - 后续工具必须先读对应 spec 与对齐报告，再实现/接库层，更新验收和审计产物。
 - GUI 闸未开，native 选型待拍板。
 - **现代化口径**：第一阶段已封存于 `v0.1.0` 并作为差分基线；主线只维护
-  `modern` 契约，旧数字入口/工具 0 行协议仅作为 `compat` 适配器保留至 M3。
-  旧设计/取舍/兼容载体按 `doc/modernization.md` 的 M0-M5 退出条件处理。
+  `modern` 契约与进程内会话运行时，旧数字入口/工具 0 行协议仅作为 `compat`
+  适配器保留至 M3。旧设计/取舍/兼容载体按 `doc/modernization.md` 的
+  M0-M5 退出条件处理。
 
 ## 已固化的工作流
 

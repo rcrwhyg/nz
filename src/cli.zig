@@ -13,6 +13,8 @@ pub const version = @import("cli/version.zig");
 pub const command_file = @import("cli/command_file.zig");
 pub const failure = @import("cli/failure.zig");
 pub const runtime = @import("cli/runtime.zig");
+pub const session = @import("cli/session.zig");
+pub const session_protocol = @import("cli/session_protocol.zig");
 pub const api = @import("cli/api.zig");
 pub const protocol = @import("cli/protocol.zig");
 pub const app = @import("cli/app.zig");
@@ -31,6 +33,8 @@ test {
     _ = @import("cli/tool_schemas.zig");
     _ = @import("cli/failure.zig");
     _ = @import("cli/runtime.zig");
+    _ = @import("cli/session.zig");
+    _ = @import("cli/session_protocol.zig");
     _ = @import("cli/api.zig");
     _ = @import("cli/protocol.zig");
     _ = @import("cli/app.zig");

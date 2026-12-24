@@ -7,6 +7,15 @@
 - GUI/TUI 技术选型（M0-M5 后、闸 6/M6 前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案在现代化核心契约稳定后按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
 
+## 待 review
+
+- **M2 会话运行时与资源模型（实现完成）**：新增协作式 `Manager`/`Job`/
+  `Driver`、事件环、有界 stdin、逻辑时钟、取消/超时、资源指标与秘密脱敏；
+  `nz run` 经会话运行时执行，支持超时、丢弃策略、队列与输出上限，
+  `compat` 保留工具 0 命令文件路径。`nz.event.v1` / `nz.history.v1`
+  契约与 10 条验收测试已落地，详见
+  [m2-session-runtime.md](../spec/modern/m2-session-runtime.md)。
+
 ## 已关闭
 
 - **现代化 M0 契约（方案 `1A + 2A + 3A`）**：默认 `modern` profile；`compat`
@@ -15,13 +24,13 @@
   `form`/`run` 加共享 Zig 库 API；统一 `nz.*.v1` 契约、结构化错误和逐工具
   安全元数据。224 项去向见 [modern-disposition.md](modern-disposition.md)，
   决策见 [m0-contracts.md](../spec/modern/m0-contracts.md)。
-- **M1 规范工具模型与核心 SDK（待 review）**：统一 224 项 descriptor、
+- **M1 规范工具模型与核心 SDK（已提交并推送）**：统一 224 项 descriptor、
   `nz.catalog.v1`/`nz.tool.v1`/`nz.result.v1`/`nz.event.v1`/`nz.error.v1`
   契约、现代 CLI、进程内 API、M0 去向准入/合并映射、类型化只读/副作用代表
   工具结果及 `nz_net.sdk` 假后端；验收沉淀于
   [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **两阶段路线与现代化顺序（2026-12-23 拍板）**：闸 5 完整收口即第一阶段完成并打 tag 永久保留；随后主线按 `M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7` 进入现代化。下一阶段主旨是现代化工具，过时兼容和载体果断删除，现代接口、安全模型和协议果断新增；契约/版本、测试基础设施、安全元数据和性能基线在 M0-M4 按 [modernization.md](modernization.md) 的退出条件落地。
-- **工具接口架构（方案 C，2026-12-21 拍板；M0/M1 落地）**：人类、机器/AI、GUI 同为一等消费者；由单一 `ToolDescriptor` 派生 catalog/schema/doc/complete/form/help 与执行视图；机器/AI 使用版本化 JSON/NDJSON 和结构化错误；工具 0 能力由现代内置命令承接，旧行协议仅留 `compat` 到 M3。详见 [interface-architecture.md](interface-architecture.md) 与 [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
+- **工具接口架构（方案 C，2026-12-21 拍板；M0/M1/M2 落地）**：人类、机器/AI、GUI 同为一等消费者；由单一 `ToolDescriptor` 派生 catalog/schema/doc/complete/form/help 与执行视图；机器/AI 使用版本化 JSON/NDJSON 和结构化错误；工具 0 能力由现代内置命令承接，旧行协议仅留 `compat` 到 M3。详见 [interface-architecture.md](interface-architecture.md) 与 [m1-tool-model.md](../spec/modern/m1-tool-model.md)。
 - **实现语言**：**纯 Zig**（2026-12-07 拍板）。仓库初期以 Rust 起步（无书面弃 Zig 记录）；语言迁移把闸 4 成果按既有 spec 移植回 Zig，doc/spec/skills 全量复用。随迁作废的决策见下方对应条目的更新。
 - netwib 源码与 HTML 手册：已在对照树内
 - netwox 每工具 HTML：`tools/N.html`
