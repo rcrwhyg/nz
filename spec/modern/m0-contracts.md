@@ -134,10 +134,21 @@
 ## D0-5 平台、权限与依赖门槛
 
 - Tier 1：Linux x86_64、macOS arm64；Tier 2：Windows x86_64、FreeBSD x86_64。
-- Linux 原始能力优先裸 syscall/内核 ABI；macOS 的 libc 触点维持已登记边界。
+- 核心、协议、工具逻辑和默认构建坚持 pure Zig；允许有明确理由的内嵌汇编。
+- 便携核心、协议包、会话、安全和工具逻辑不得直接调用 libc 或平台 API；
+  平台能力必须收敛到隔离的平台适配层。
+- OS 自带平台运行库/ABI 只在平台适配层受控使用：Linux 优先裸 syscall；
+  macOS 使用系统 `libSystem`/OS framework；Windows 使用系统 DLL；FreeBSD
+  使用裸 syscall 或系统 libc。平台运行库必须列入白名单并纳入最终产物链接
+  审计，禁止出现第三方动态库或运行时加载器。
 - M1-M4 保持零第三方运行时依赖；测试使用标准库假后端与注入式 I/O。
-- M5 每个现代协议先写依赖决策：纯 Zig、平台设施、批准第三方库或暂缓。
-  TLS、QUIC、DNSSEC 等不得在未批准依赖前偷渡外部库。
+- M5 每个现代协议先写依赖决策：纯 Zig、平台设施或暂缓。第三方外部依赖
+  只有在能够完全静态嵌入产物、且不引入未经批准的动态依赖时才可进入审批；
+  第三方动态依赖直接排除，不进入候选。TLS、QUIC、DNSSEC 等不得在未批准
+  依赖前偷渡外部库。
+- macOS 当前通过 `link_libc` 使用系统 `libSystem` 属于受控平台运行库；
+  Linux 继续优先裸 syscall。最终产物审计必须确认没有第三方 `.so`/
+  `.dylib`/`.dll` 或运行时加载器。
 
 ## 退出条件
 

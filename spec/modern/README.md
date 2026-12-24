@@ -20,3 +20,6 @@ M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposi
 现代化产品定位、三个价值支柱、与 pcap/tcpdump/Wireshark/tshark/Scapy 的
 生态边界以及新协议原生分析准入门槛见
 [doc/positioning.md](../../doc/positioning.md)。
+
+依赖与 Zig 生态选型调研见 [library-selection.md](library-selection.md)。
+TUI/GUI 技术栈定案见 [ui-stack.md](ui-stack.md)。

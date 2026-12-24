@@ -4,8 +4,17 @@
 
 ## 待拍板
 
-- GUI/TUI 技术选型（M0-M5 后、闸 6/M6 前）：egui 决策已随 Rust→Zig 迁移作废；候选 native 方案在现代化核心契约稳定后按决策协议重议（禁止 webview/Tauri/Wry/Tcl-Tk）。
 - 仓库/CLI 名 `nz`：产品与 CLI 仍叫 `nz`；若发布包管理器再另取发布名。
+
+## 平台链接登记与审计
+
+- **macOS 系统运行库**：`build.zig` 与 `lib/nz_net/build.zig` 在 macOS 设置
+  `link_libc = true`，当前 `zig-out/bin/nz` 只动态链接系统
+  `/usr/lib/libSystem.B.dylib`。按“纯 Zig、平台边界与外部依赖”规则，这属于
+  受控的 OS 平台运行库；不得引入任何第三方动态库，仍需将平台依赖登记与
+  构建产物链接审计固化到质量门。
+- **Linux 裸 syscall 路径**：继续优先保持无 libc 的裸 syscall/内核 ABI；
+  若平台适配层确需系统 libc，必须单独登记与审计。
 
 ## 待 review
 
@@ -23,6 +32,9 @@
 
 ## 已关闭
 
+- **TUI/GUI 技术选型**：TUI 选定 `libvaxis` v0.6.0（仅 Zig 模块）；native GUI
+  选定固定提交的 `dvui` + `wio` + OpenGL；macOS 产物链接审计通过，禁止
+  webview 与第三方动态库。详见 [ui-stack.md](../spec/modern/ui-stack.md)。
 - **现代化 M0 契约（方案 `1A + 2A + 3A`）**：默认 `modern` profile；`compat`
   曾显式承接未标为 `remove` 的 208 项，已在 M3 收口移除；机器接口为
   `catalog`/`schema`/`doc`/`complete`/
@@ -50,7 +62,8 @@
 - git 节奏：提交前 review；确认后一笔；同笔可 amend。CI 失败则修进同一笔，已 push 时用 `--force-with-lease`。功能集完成或已有后续功能则新提交
 - 复刻口径：走“能力全集覆盖、非 1:1 克隆”路线
 - 许可证：按 GPL-3 路线推进（当前阶段不走 MIT/Apache）
-- ~~native GUI crate：egui~~（**作废**：Rust 独占生态；闸 6 前重新选型，见待拍板）
+- ~~native GUI crate：egui~~（**作废**：Rust 独占生态；已由 TUI/GUI 选型
+  `libvaxis` + `dvui/wio/OpenGL` 取代，见 [ui-stack.md](../spec/modern/ui-stack.md)）
 - CLI 调用方式：第一阶段数字接口与工具 0 仅保存在 `v0.1.0`；M3 收口移除 `compat`，现代 CLI 只使用 `nz run <name>` 等现代命令（M0 `1A`）
 - 目标平台：Tier 1 = macOS aarch64 + Linux x86_64；Tier 2 = Windows + FreeBSD（不阻塞提交）
 - 包结构切分：**现在就拆**（Zig 路径依赖包：`lib/nz_net` + `lib/nz_arg` + 根包 CLI；GUI 包闸 6 建）

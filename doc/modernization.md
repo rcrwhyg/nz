@@ -146,7 +146,11 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 5. **共享内核。** 新能力长在 `nz-net`、`nz-arg`、规范工具模型和会话模型上，禁止复制私有解析器或协议栈。
 6. **契约先行。** 公共 API、schema、JSON/NDJSON、错误、安全元数据和版本规则先定义再扩张实现。
 7. **安全、确定性和性能是接口的一部分。** 不只写在文档或测试脚本里。
-8. **依赖必须显式决策。** 零第三方运行时依赖仍是默认态；TLS/QUIC/DNSSEC 等先做构建、密码学和供应链决策。
+8. **依赖必须显式决策。** 核心、协议、工具逻辑和默认构建坚持 pure Zig；
+   允许内嵌汇编。OS 平台运行库只在隔离的平台适配层白名单内受控使用；禁止
+   第三方动态库、用户安装的运行时依赖和运行时加载器。第三方依赖只有完全
+   静态嵌入且经批准时才可考虑；TLS/QUIC/DNSSEC 等仍须先做构建、密码学和
+   供应链决策。
 9. **一次一项、硬验收、可回退。** 每个里程碑先写 spec 和 exit criteria，再实现。
 10. **生态有边界。** 与 pcap/tcpdump/Wireshark/tshark/Scapy 的关系、原生协议
     分析准入门槛与工作流衔接以 [positioning.md](positioning.md) 为准。
@@ -305,6 +309,11 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 ### M6：TUI 与 native GUI（闸 6）
 
 **范围**
+- TUI 技术栈已定案：`libvaxis` v0.6.0，仅使用 Zig 模块；具体固定提交、
+  `uucode` 依赖和运行时边界见 [ui-stack.md](../spec/modern/ui-stack.md)。
+- native GUI 技术栈已定案：`dvui` 固定提交 + `wio` + OpenGL，禁用
+  FreeType/Tree-sitter/AccessKit/tinyfiledialogs/SDL 后端；仅允许系统平台
+  运行库和静态嵌入依赖，禁止第三方动态库与 webview。
 - 消费稳定 schema、会话和机器事件，不维护独立业务逻辑。
 - 覆盖 Search、Form、Run、History、Clipboard、Local_info、Remote_info 和实时抓包/回放。
 - native 方案，禁止 webview/Tauri/Wry/Tcl-Tk。
@@ -340,6 +349,8 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 不以替代 Wireshark/Scapy 为唯一成功标准；它们是互操作对象。
 - 不自研抓包驱动、完整 libpcap 替代品或完整 BPF 编译器；不复制 Wireshark
   完整 dissector 目录。
+- 不让便携核心直接调用 libc/平台 API；平台运行库只在隔离适配层白名单内
+  使用并接受最终产物链接审计；第三方动态依赖不进入候选。
 - 不为怀旧保留 Tcl/Tk、webview、C ABI 形状或 netwib 最小公倍数限制。
 - 不在 schema、会话和安全模型稳定前先做插件系统或复杂 GUI。
 - 不对已有协议能力换皮重写；先做能力去重。

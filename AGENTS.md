@@ -40,6 +40,23 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 - 兼容口径：工具参数语义、协议行为、工具 0 契约必须可映射并可验证
 - 许可证口径：按 GPL-3 路线推进；除非后续有法律层面的新决议
 
+## 纯 Zig、平台边界与外部依赖
+
+- 核心、协议、工具逻辑和默认构建坚持 pure Zig；允许有明确理由的内嵌汇编。
+- 便携核心、协议包、会话、安全和工具逻辑不得直接调用 libc 或平台 API；
+  平台能力必须收敛到隔离的平台适配层。
+- 操作系统自带的平台运行库/ABI 只在平台适配层内受控使用：
+  Linux 优先裸 syscall；macOS 使用系统 `libSystem`/OS framework；Windows
+  使用系统 DLL；FreeBSD 使用裸 syscall 或系统 libc。若平台适配层必须使用
+  libc，只能使用目标系统提供的那一份，不能打包或替换。
+- 禁止第三方动态库、共享库、用户安装的运行时依赖和运行时加载器。第三方
+  外部依赖只有在能够完全静态嵌入产物、且不引入未经批准的动态依赖时才可
+  进入依赖决策；否则直接排除，不进入候选。纯 Zig 实现始终优先。
+- 该约束适用于产品代码、库和发行产物；开发期脚本与 CI 工具不作为产品
+  运行时依赖。
+- 平台运行库必须列入平台白名单，并对最终产物执行链接审计：允许目标 OS
+  自带运行库，禁止出现第三方 `.so`/`.dylib`/`.dll` 或运行时加载器。
+
 ## 必须做
 
 - 非琐碎决策：问题 + 2～3 方案 + 优缺点 + 推荐；等确认再落盘
@@ -54,6 +71,9 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 ## 禁止
 
 - **当前闸**：按族实现用户工具（一次一工具）。禁止 GUI、后置审计；运行时依赖须先商量再引入
+- 便携核心直接调用 libc/平台 API，或平台依赖散落到非平台适配层
+- 第三方动态库、共享库、用户安装的运行时依赖和运行时加载器
+- 未经批准或不能完全静态嵌入的第三方依赖
 - `git add netw-ib-ox-ag-5.39.0/`
 - 修改对照源；把 C 大段贴进 `doc/`
 - GUI 使用 Tauri / Wry / webview
@@ -87,7 +107,7 @@ Zig 复兴 Laurent Constantin 的 **netwib + netwox + netwag 5.39.0** 能力全�
 - **CI**：GitHub Actions（`ci.yml` fmt/build/test/typos、deferred 构建、结构与对齐审计，macOS + Linux 矩阵）；无第三方依赖，不再需要 Dependabot
 - **Release**：git-cliff changelog + GitHub Release（tag `v*` 触发）；版本升级手动改 `build.zig.zon`（release-plz 已随 Rust 弃用）
 - **本地钩子**：pre-commit 是唯一本地质量门（fmt → build → test → typos；每次 commit 全跑）
-- **供应链**：零第三方运行时依赖；引入任何依赖须决策协议批准
+- **供应链**：执行“纯 Zig、平台边界与外部依赖”硬约束；第三方动态依赖禁止，第三方静态依赖须决策协议批准，OS 平台运行库只在隔离适配层白名单内登记
 - **覆盖率**：参考指标（本地 kcov 可选），不进 CI 硬门；缺口记录进 spec
 - **格式**：zig fmt（默认配置）
 - **Commit 规范**：Conventional Commits（`feat/fix/docs/refactor/test/ci`）
