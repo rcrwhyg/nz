@@ -28,18 +28,21 @@
 
 - `LinkSpoof.open(io, device)`：Linux 走 AF_PACKET 裸 syscall（零 libc，
   `socket(AF_PACKET, SOCK_RAW)/ioctl(SIOCGIFINDEX)/sendto`，见
-  `doc/syscall-surface.md`）；macOS 打开可写 `/dev/bpfN`、绑定 Ethernet 并
-  设置 `BIOCSHDRCMPLT` 后 `write()` 伪造帧；其他平台返回 `NotAvailable`。
+  `doc/syscall-surface.md`）；macOS 打开可写 `/dev/bpfN`、绑定设备并设置
+  `BIOCSHDRCMPLT` 后 `write()` 伪造帧；只接受 `DLT_EN10MB`，非 Ethernet
+  DLT 的接口返回 `NotAvailable`（后端已实现，该接口不提供 Ethernet 链路，
+  不误报 `NotImplemented`）；其他平台返回 `NotAvailable`。
 - `LinkSpoof.dlt()` / `FakeSpoof.dlt()`：报告通道 DLT；链路通道当前为 `ether`。
 - `send(frame)`：帧须含完整以太网头（≥ 14 字节）；目标 MAC 与 ethertype
   取自帧本身（`sockaddr_ll` 的 `sll_halen/address/protocol`）。
 - `sendLinkFrame(channel, frame)` 在发送前强制通道 `dlt() == .ether`；
   非 Ethernet（如假 raw 通道）返回 `InvalidParameter` 且不写出；`IpSpoof`
   的 link 路径及假后端验收复用该护栏。
-- `spoof_real_privileged_probe` 优先选 Ethernet 设备打开真实链路，并打开
-  raw IPv4 后端；Linux 同时打开 raw IPv6 后端；不做真实发包。本地无权限时跳过；GitHub Actions
-  Linux/macOS runner 以 sudo 运行且 `-Drequire-privileged-tests=true` 禁止
-  skip，权限/设备失败即失败。
+- `spoof_real_privileged_probe` 逐个探测候选 Ethernet 设备打开真实链路，并
+  打开 raw IPv4 后端；Linux 同时打开 raw IPv6 后端；不做真实发包。三项探针
+  不能互相掩盖失败。本地无权限时跳过；GitHub Actions Linux/macOS runner 以
+  sudo 运行且 `-Drequire-privileged-tests=true` 禁止 skip，权限/设备失败即
+  失败。
 - `FakeSpoof.init(allocator)`：记录发出的帧，供测试断言。
 - 真路径需 CAP_NET_RAW/root；CI 特权步骤真实打开并关闭后端，不发送数据。
 
@@ -85,9 +88,11 @@
 - [x] `spoof_link_fragments_at_minimum_mtu`：IPv4 超 576、IPv6 超 1280 自动
   分片并逐片封 Ethernet；假链路帧限长、EtherType、重组还原与小包单帧
 - [x] `spoof_link_rejects_non_ether`：假 raw DLT 通道失败且不记录发送；ether 通道正常发送
-- [x] `spoof_real_privileged_probe`：优先 Ethernet 的真实链路/raw IPv4 后端
-  打开并关闭；Linux 同时验证 raw IPv6 后端；不发帧；CI 用
+- [x] `spoof_real_privileged_probe`：逐个探测 Ethernet 的真实链路并打开/关闭
+  raw IPv4 后端；Linux 同时验证 raw IPv6 后端；三项均须成功、不发帧；CI 用
   `-Drequire-privileged-tests=true` 禁止跳过
+- macOS `LinkSpoof.open` 对非 Ethernet DLT 接口返回 `NotAvailable`，由 VIRT
+  特权探针逐个探测可用 Ethernet 接口；不把接口类型不匹配伪装成未实现。
 - [x] `spoof_raw_ipv6_platform_matrix`：Linux 支持 raw IPv6，macOS raw IPv6
   明确返回 `NotAvailable`
 

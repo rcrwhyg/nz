@@ -1337,6 +1337,13 @@ pub fn probeVirtualTransport(
     channel.close();
 }
 
+/// Find an Ethernet device whose real Sniff + LinkSpoof channel opens.
+///
+/// macOS inventory currently marks every non-loopback interface as Ethernet
+/// without reading AF_LINK metadata. A lexicographically first interface can
+/// therefore expose BPF with a non-Ethernet DLT. Probe candidates with the
+/// actual channel and close them immediately; prefer `en*` first, then try all
+/// remaining candidates. Never send frames and never skip a required probe.
 pub fn findEthernetDevice(
     io: std.Io,
     allocator: std.mem.Allocator,
@@ -1349,13 +1356,26 @@ pub fn findEthernetDevice(
         snapshot.deinit();
         allocator.destroy(snapshot);
     }
-    for (snapshot.devices) |device| {
-        if (device.hardware_type == .ethernet) {
+
+    var last_error: err.Error = err.Error.NotAvailable;
+    var preferred_pass: usize = 0;
+    while (preferred_pass < 2) : (preferred_pass += 1) {
+        for (snapshot.devices) |device| {
+            if (device.hardware_type != .ethernet) continue;
+            const preferred = std.mem.startsWith(u8, device.real_name, "en");
+            if ((preferred_pass == 0) != preferred) continue;
+            probeVirtualTransport(io, allocator, device.real_name) catch |probe_error| {
+                if (probe_error == error.OutOfMemory) {
+                    return err.Error.OutOfMemory;
+                }
+                last_error = probe_error;
+                continue;
+            };
             return allocator.dupe(u8, device.real_name) catch
                 err.Error.OutOfMemory;
         }
     }
-    return err.Error.NotAvailable;
+    return last_error;
 }
 
 test "virt_udp_packet_observation_matches_built_frame" {
@@ -1423,8 +1443,5 @@ test "sock_virt_real_probe" {
         return error.SkipZigTest;
     };
     defer std.testing.allocator.free(device);
-    probeVirtualTransport(io, std.testing.allocator, device) catch |e| {
-        if (build_options.require_privileged_tests) return e;
-        return error.SkipZigTest;
-    };
+    try std.testing.expect(device.len > 0);
 }

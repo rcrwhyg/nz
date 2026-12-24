@@ -38,7 +38,15 @@ DLT 枚举与 `device.h` 同模块，但**各卡 sniff/spoof 能否用及 DLT** 
 
 库代码目标 ≥ 95%。Linux 走 netlink 裸 syscall，macOS 走 `getifaddrs`；
 `device_list_real_ignored_in_ci` 在两类 CI 平台均不依赖 root 实跑。其它平台
-跳过。MAC/MTU 在真路径上可能为占位（MTU 默认值、MAC 暂空）。
+跳过。MTU 在 macOS 真路径暂用占位值；MAC 与真实硬件类型待补
+`AF_LINK`/`sockaddr_dl` 解析。
+
+### 已排期的实现项
+
+- **macOS `AF_LINK` 解析**：当前只读 `IFF_LOOPBACK`，把所有非 loopback 接口
+  暂标为 `ether`、MAC 留空；需解析 `getifaddrs` 的 `AF_LINK`/`sockaddr_dl`
+  回填 `IFT_*` 类型与 MAC。排期：M5 协议包开始前。M4 的 VIRT 特权探针以
+  实际 BPF DLT 通道探测选择接口，不依赖该粗略分类。
 
 ## 依赖
 

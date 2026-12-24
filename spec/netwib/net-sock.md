@@ -69,8 +69,10 @@
 - TCP 多客户服务端在 `TcpServer.accept` 层面可并发接受连接，每连接返回独立的
   `TcpClient`；工具 91 `tcp-mulser` 通过 `std.Io.Group` 为每个连接并行运行
   echo 状态机，并用互斥锁串行化屏幕输出。`sock_virt_real_probe` 在 Linux/macOS
-  真机上打开/关闭 Sniff+LinkSpoof 通道，CI 特权步骤以
-  `-Drequire-privileged-tests=true` 禁止跳过，不发帧。
+  真机上按候选设备探测并打开/关闭 Sniff+LinkSpoof 通道（优先 `en*`，逐个
+  验证真实通道并立即关闭，不发送帧）；不依赖 macOS 粗略设备分类的首项。
+  CI 特权步骤以 `-Drequire-privileged-tests=true` 禁止跳过，任一候选都打不开
+  时失败而非跳过。
 - 本机一次性回环冒烟分别验证真实 UDP 客户端与服务端收发/端口匹配；CI
   仍只依赖假通道，不对公网、不依赖 root。
 - `serverLocalIp` 统一 Udp/Tcp 服务端未指定 `local_ip` 时的地址族选择；

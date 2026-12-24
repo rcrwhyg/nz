@@ -83,7 +83,10 @@ pub const LinkSpoof = struct {
         const opened = try bpf.openWriteDevice(device);
         if (opened.dlt != bpf.dlt_en10mb) {
             bpf.closeHandle(opened.fd);
-            return err.Error.NotImplemented;
+            // The BPF write backend exists; this interface simply does not
+            // expose an Ethernet link. Keep the unsupported-interface error
+            // distinct from a missing platform implementation.
+            return err.Error.NotAvailable;
         }
         return .{ .fd = opened.fd, .ifindex = 0 };
     }
@@ -746,7 +749,9 @@ test "spoof_real_privileged_probe" {
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     const io = threaded.io();
-    var available = false;
+    var link_available = false;
+    var raw_ipv4_available = false;
+    var raw_ipv6_available = true;
     var last_error: ?err.Error = null;
 
     const snapshot = system_inventory.SystemLocalConfiguration.query(
@@ -761,36 +766,31 @@ test "spoof_real_privileged_probe" {
         std.testing.allocator.destroy(snapshot);
     }
 
-    var device_name: ?[]const u8 = null;
-    var loopback_name: ?[]const u8 = null;
-    for (snapshot.devices) |device| {
-        if (device.hardware_type == .ethernet) {
-            device_name = device.real_name;
-            break;
-        }
-        if (device.hardware_type == .loopback and loopback_name == null) {
-            loopback_name = device.real_name;
-        }
-    }
-    if (device_name == null) device_name = loopback_name;
-    if (device_name) |device| {
-        if (LinkSpoof.open(io, device)) |link_value| {
-            var link = link_value;
-            link.close();
-            available = true;
-        } else |open_error| switch (open_error) {
-            error.NotAvailable,
-            error.NotImplemented,
-            error.System,
-            => last_error = open_error,
-            else => return open_error,
+    var preferred_pass: usize = 0;
+    while (preferred_pass < 2 and !link_available) : (preferred_pass += 1) {
+        for (snapshot.devices) |device| {
+            if (device.hardware_type != .ethernet) continue;
+            const preferred = std.mem.startsWith(u8, device.real_name, "en");
+            if ((preferred_pass == 0) != preferred) continue;
+            if (LinkSpoof.open(io, device.real_name)) |link_value| {
+                var link = link_value;
+                link.close();
+                link_available = true;
+                break;
+            } else |open_error| switch (open_error) {
+                error.NotAvailable,
+                error.NotImplemented,
+                error.System,
+                => last_error = open_error,
+                else => return open_error,
+            }
         }
     }
 
     if (RawIpSpoof.open(io)) |raw_value| {
         var raw = raw_value;
         raw.close();
-        available = true;
+        raw_ipv4_available = true;
     } else |open_error| switch (open_error) {
         error.NotAvailable,
         error.NotImplemented,
@@ -799,10 +799,11 @@ test "spoof_real_privileged_probe" {
         else => return open_error,
     }
     if (comptime builtin.target.os.tag == .linux) {
+        raw_ipv6_available = false;
         if (RawIpSpoof.openForFamily(io, .ipv6)) |raw_value| {
             var raw = raw_value;
             raw.close();
-            available = true;
+            raw_ipv6_available = true;
         } else |open_error| switch (open_error) {
             error.NotAvailable,
             error.NotImplemented,
@@ -817,12 +818,11 @@ test "spoof_real_privileged_probe" {
         }
     }
 
-    if (!available) {
-        if (build_options.require_privileged_tests) {
-            return last_error orelse err.Error.NotAvailable;
-        }
-        return error.SkipZigTest;
+    if (link_available and raw_ipv4_available and raw_ipv6_available) return;
+    if (build_options.require_privileged_tests) {
+        return last_error orelse err.Error.NotAvailable;
     }
+    return error.SkipZigTest;
 }
 
 test "spoof_raw_ipv6_platform_matrix" {
