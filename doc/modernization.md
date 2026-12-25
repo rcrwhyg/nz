@@ -2,9 +2,10 @@
 
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
   （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
-  线格式编解码、SDK 与 `nz proto dhcp6` 已实现；第二个单元 RTP/RFC 8285
-  已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体协议自研，改由
-  `rivulet` 实现、完善并拆库，见 [m5-roadmap.md](../spec/modern/m5-roadmap.md)
+  线格式编解码、SDK 与 `nz proto dhcp6` 已实现，角色化语义校验已实现；
+  RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
+  协议自研，改由 `rivulet` 实现、完善并拆库，见
+  [m5-roadmap.md](../spec/modern/m5-roadmap.md)
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -336,7 +337,18 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   重传、RKAP 认证与实际收发留作后续单元。
 - 详细契约、验收和非范围见 [spec/modern/m5-dhcpv6.md](../spec/modern/m5-dhcpv6.md)。
 
-**M5 单元 2（已冻结：RTP 与 RFC 8285 头扩展）**
+**M5 单元 2 落地（DHCPv6 角色化语义校验）**
+- `nz_net.pkt.dhcp6_validation` 按 RFC 9915 §16/§21/§19.1.2 校验接收角色、
+  必需/禁止选项、选项作用域、单例/IAID/Enterprise 重复、ORO 禁止代码、
+  DUID/transaction-id 匹配、IA 语义、废弃项、Relay hop-count 与内层消息。
+- `nz proto dhcp6 validate` 支持 `client|server|relay`、期望 DUID/事务号、
+  Reply Client-ID 上下文和 Reconfigure 单播上下文，输出 `nz.dhcp6.v1`
+  `action="validate"` JSON 与结构化问题列表。
+- 校验器区分消息级 error 与选项级 warning，保留未知选项前向兼容，不验证
+  Authentication/RKAP 密码学；详细契约见
+  [spec/modern/m5-dhcpv6-validation.md](../spec/modern/m5-dhcpv6-validation.md)。
+
+**M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，
   并按 RFC 8285 解析/构造 one-byte 与 two-byte 通用头扩展。
 - `src/cli/proto_rtp.zig` 接入 `nz proto rtp parse|build`，输出 `nz.rtp.v1`

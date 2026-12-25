@@ -7,7 +7,8 @@
   `rivulet` 实现、完善并拆分为共享 Zig 库，`nz` 只做依赖决策、薄适配和
   互操作验证。
 - 既有实现：M5 单元 1 DHCPv6 线格式/CLI（`cbfa12c`）保留；M5 单元 2
-  RTP/RFC 8285 线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
+  DHCPv6 角色化语义校验已实现；RTP/RFC 8285 线格式/CLI（`828a5da`）在
+  决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
   [reference-projects.md](reference-projects.md)、
@@ -31,8 +32,9 @@
 ### 无外部依赖阻塞
 
 1. **DHCPv6 后续单元**
-   - 角色化消息校验与 RFC 9915 §16 准入；
-   - option 作用域、单例/重复、ORO 禁止代码、DUID/IAID 唯一性；
+   - 角色化消息校验与 RFC 9915 §16 准入已完成，见
+     [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md)；
+   - 下一步是 sans-I/O 状态机、重传与 M4 回放闭环；
    - 客户端/服务端/中继 sans-I/O 状态机与可注入时间/随机源；
    - 重传、速率限制、计时器调度和收到报文后的状态动作；
    - 与 M4 PCAPNG/过滤/回放的协议查询接入。

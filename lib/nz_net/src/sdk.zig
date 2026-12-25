@@ -93,6 +93,12 @@ pub const protocol = struct {
     pub const Dhcp6Message = pkt.dhcp6.DecodedPacket;
     /// DHCPv6 DUID。
     pub const Dhcp6Duid = pkt.dhcp6.Duid;
+    /// DHCPv6 角色化语义校验。
+    pub const dhcp6_validation = pkt.dhcp6_validation;
+    /// DHCPv6 校验接收角色。
+    pub const Dhcp6ValidationRole = pkt.dhcp6_validation.Role;
+    /// DHCPv6 校验结果。
+    pub const Dhcp6ValidationResult = pkt.dhcp6_validation.ValidationResult;
     /// RTP 数据包与 RFC 8285 头扩展（RFC 3550）。
     pub const rtp = pkt.rtp;
     /// 解码后的 RTP 数据包。
@@ -225,6 +231,34 @@ test "m5_nz_net_sdk_dhcp6" {
     );
     try std.testing.expectEqual(@as(u16, 3), duid.duidType());
     try std.testing.expectEqual(@as(u16, 1), duid.ll.hardware_type);
+}
+
+test "m5_nz_net_sdk_dhcp6_validation" {
+    const allocator = std.testing.allocator;
+    const client_duid = [_]u8{
+        0, 3, 0, 1, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x01,
+    };
+    const oro = [_]u8{ 0, 23, 0, 24 };
+    const options = [_]protocol.dhcp6.Option{
+        .{ .code = protocol.dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = protocol.dhcp6.option_code.oro, .data = &oro },
+    };
+    const wire = try protocol.dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x010203,
+        .options = &options,
+    } });
+    defer allocator.free(wire);
+
+    var result: protocol.Dhcp6ValidationResult = try protocol.dhcp6_validation.validateBytes(
+        allocator,
+        wire,
+        .server,
+        .{},
+    );
+    defer result.deinit();
+    try std.testing.expect(result.valid());
+    try std.testing.expectEqual(@as(usize, 0), result.error_count);
 }
 
 test "m5_nz_net_sdk_rtp" {

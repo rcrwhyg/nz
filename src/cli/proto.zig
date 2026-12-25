@@ -10,7 +10,7 @@ const RunCtx = runtime.RunCtx;
 const usage =
     "Usage: nz proto <protocol> <command> [options]\n" ++
     "Protocols: dhcp6, rtp\n" ++
-    "Commands: parse, build, help\n";
+    "Commands: parse, build, validate (dhcp6), help\n";
 
 /// 执行 `nz proto` 子命令。
 pub fn run(

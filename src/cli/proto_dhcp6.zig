@@ -1,4 +1,4 @@
-//! `nz proto dhcp6`：RFC 9915 DHCPv6 线格式解析与构造命令。
+//! `nz proto dhcp6`：RFC 9915 DHCPv6 线格式解析、构造与角色化语义校验。
 
 const std = @import("std");
 const nz_arg = @import("nz_arg");
@@ -10,15 +10,18 @@ const runtime = @import("runtime.zig");
 const Fail = runtime.Fail;
 const RunCtx = runtime.RunCtx;
 const dhcp6 = nz_net.pkt.dhcp6;
+const validation = nz_net.pkt.dhcp6_validation;
 const Ipv6Address = nz_net.net.ip.Ipv6Address;
 
 const usage =
     "Usage: nz proto dhcp6 <command> [options]\n" ++
-    "Commands: parse, build, help\n";
+    "Commands: parse, build, validate, help\n";
 const parse_usage =
     "Usage: nz proto dhcp6 parse --input FILE [--json]\n";
 const build_usage =
     "Usage: nz proto dhcp6 build --output FILE --type TYPE [options] [-- CODE=HEX ...]\n";
+const validate_usage =
+    "Usage: nz proto dhcp6 validate --input FILE --role client|server|relay [options]\n";
 
 const parse_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.requiredString('i', "input", "input raw DHCPv6 message file"),
@@ -34,6 +37,17 @@ const build_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.optionalString('p', "peer-address", "relay peer-address IPv6", null),
     nz_arg.ArgSpec.optionalBool('j', "json", "emit nz.dhcp6.v1 JSON"),
     nz_arg.ArgSpec.more("options", "DHCPv6 options as CODE=HEX, optionally after --"),
+};
+
+const validate_specs = [_]nz_arg.ArgSpec{
+    nz_arg.ArgSpec.requiredString('i', "input", "input raw DHCPv6 message file"),
+    nz_arg.ArgSpec.requiredString('r', "role", "receiver role: client|server|relay"),
+    nz_arg.ArgSpec.optionalString('C', "client-duid", "expected client DUID in hex", null),
+    nz_arg.ArgSpec.optionalString('S', "server-duid", "expected server DUID in hex", null),
+    nz_arg.ArgSpec.optionalString('x', "transaction-id", "expected 24-bit transaction id in hex", null),
+    nz_arg.ArgSpec.optionalString('c', "client-id-expected", "Reply Client-ID expectation: true|false", null),
+    nz_arg.ArgSpec.optionalString('u', "received-unicast", "Reconfigure transport context: true|false", null),
+    nz_arg.ArgSpec.optionalBool('j', "json", "emit nz.dhcp6.v1 JSON"),
 };
 
 fn schemaFrom(specs: []const nz_arg.ArgSpec) nz_arg.ArgSchema {
@@ -60,6 +74,7 @@ pub fn run(
     }
     if (std.mem.eql(u8, subcommand, "parse")) return commandParse(ctx, rest);
     if (std.mem.eql(u8, subcommand, "build")) return commandBuild(ctx, rest);
+    if (std.mem.eql(u8, subcommand, "validate")) return commandValidate(ctx, rest);
     try ctx.stderr.print("nz proto dhcp6: unknown command: {s}\n", .{subcommand});
     return 2;
 }
@@ -317,6 +332,213 @@ fn commandBuild(
     }
 }
 
+fn commandValidate(
+    ctx: *RunCtx,
+    arguments: []const []const u8,
+) error{ OutOfMemory, WriteFailed }!i32 {
+    const schema = schemaFrom(&validate_specs);
+    var failure: Fail = .none;
+    const outcome = runtime.parseArgs(
+        ctx.allocator,
+        ctx.io,
+        &schema,
+        arguments,
+        .cli,
+        &failure,
+    ) catch |parse_error| switch (parse_error) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return reportParseFailure(ctx, wantsJson(arguments), &failure),
+    };
+    switch (outcome) {
+        .help => {
+            const text = try renderHelp(ctx.allocator, validate_usage, &schema);
+            try writeText(ctx.stdout, text);
+            return 0;
+        },
+        .parsed => |*values| {
+            const json = values.getBool('j') orelse false;
+            const input = values.getString('i').?;
+            const role = validation.Role.parse(values.getString('r').?) orelse {
+                return reportError(
+                    ctx,
+                    json,
+                    "invalid_arguments",
+                    "role must be client, server, or relay",
+                    2,
+                );
+            };
+
+            var expected_client_duid: ?[]u8 = null;
+            defer if (expected_client_duid) |bytes| ctx.allocator.free(bytes);
+            if (values.isset('C')) {
+                expected_client_duid = decodeHex(
+                    ctx.allocator,
+                    values.getString('C').?,
+                ) catch |duid_error| {
+                    if (duid_error == error.OutOfMemory) return error.OutOfMemory;
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "client DUID must be whole-byte hex",
+                        2,
+                    );
+                };
+                _ = dhcp6.decodeDuid(expected_client_duid.?) catch {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "client DUID is not a valid DHCPv6 DUID",
+                        2,
+                    );
+                };
+            }
+
+            var expected_server_duid: ?[]u8 = null;
+            defer if (expected_server_duid) |bytes| ctx.allocator.free(bytes);
+            if (values.isset('S')) {
+                expected_server_duid = decodeHex(
+                    ctx.allocator,
+                    values.getString('S').?,
+                ) catch |duid_error| {
+                    if (duid_error == error.OutOfMemory) return error.OutOfMemory;
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "server DUID must be whole-byte hex",
+                        2,
+                    );
+                };
+                _ = dhcp6.decodeDuid(expected_server_duid.?) catch {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "server DUID is not a valid DHCPv6 DUID",
+                        2,
+                    );
+                };
+            }
+
+            var expected_transaction_id: ?u32 = null;
+            if (values.isset('x')) {
+                expected_transaction_id = parseTransactionId(
+                    values.getString('x').?,
+                ) orelse {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "transaction id must be a 24-bit hex value",
+                        2,
+                    );
+                };
+            }
+
+            var client_id_expected: ?bool = null;
+            if (values.isset('c')) {
+                client_id_expected = parseOptionalBoolText(
+                    values.getString('c').?,
+                ) orelse {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "client-id-expected must be true or false",
+                        2,
+                    );
+                };
+            }
+
+            var received_unicast: ?bool = null;
+            if (values.isset('u')) {
+                received_unicast = parseOptionalBoolText(
+                    values.getString('u').?,
+                ) orelse {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "received-unicast must be true or false",
+                        2,
+                    );
+                };
+            }
+
+            const data = std.Io.Dir.cwd().readFileAlloc(
+                ctx.io,
+                input,
+                ctx.allocator,
+                .limited(dhcp6.max_message_wire_len),
+            ) catch |read_error| {
+                if (read_error == error.OutOfMemory) return error.OutOfMemory;
+                if (read_error == error.StreamTooLong) {
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_dhcp6",
+                        "input exceeds DHCPv6 maximum message size",
+                        1,
+                    );
+                }
+                return reportError(ctx, json, "io_error", "cannot read input file", 1);
+            };
+            defer ctx.allocator.free(data);
+            var packet = dhcp6.decode(ctx.allocator, data, .{}) catch |decode_error| {
+                return reportDhcp6Error(ctx, json, "invalid_dhcp6", decode_error);
+            };
+            defer packet.deinit();
+
+            var result = validation.validate(
+                ctx.allocator,
+                &packet,
+                role,
+                .{
+                    .expected_client_duid = expected_client_duid,
+                    .expected_server_duid = expected_server_duid,
+                    .expected_transaction_id = expected_transaction_id,
+                    .client_id_expected = client_id_expected,
+                    .received_unicast = received_unicast,
+                },
+            ) catch |validate_error| {
+                return reportDhcp6Error(
+                    ctx,
+                    json,
+                    "invalid_dhcp6",
+                    validate_error,
+                );
+            };
+            defer result.deinit();
+
+            if (json) {
+                const text = try validationJson(
+                    ctx,
+                    input,
+                    &packet,
+                    &result,
+                );
+                try writeTextLine(ctx.stdout, text);
+            } else {
+                const text = validation.formatResult(
+                    ctx.allocator,
+                    &result,
+                ) catch |format_error| {
+                    return reportDhcp6Error(
+                        ctx,
+                        json,
+                        "invalid_dhcp6",
+                        format_error,
+                    );
+                };
+                try writeText(ctx.stdout, text);
+            }
+            return if (result.valid()) 0 else 1;
+        },
+    }
+}
+
 fn parseOptionToken(
     allocator: std.mem.Allocator,
     token: []const u8,
@@ -380,6 +602,24 @@ fn parseTransactionId(text: []const u8) ?u32 {
     return value;
 }
 
+fn parseOptionalBoolText(text: []const u8) ?bool {
+    if (std.mem.eql(u8, text, "1") or
+        std.mem.eql(u8, text, "true") or
+        std.mem.eql(u8, text, "yes") or
+        std.mem.eql(u8, text, "on"))
+    {
+        return true;
+    }
+    if (std.mem.eql(u8, text, "0") or
+        std.mem.eql(u8, text, "false") or
+        std.mem.eql(u8, text, "no") or
+        std.mem.eql(u8, text, "off"))
+    {
+        return false;
+    }
+    return null;
+}
+
 fn parseJson(
     ctx: *RunCtx,
     input: []const u8,
@@ -431,6 +671,211 @@ fn buildJson(
     try json.endObject();
     try json.endObject();
     return out.toOwnedSlice();
+}
+
+fn validationJson(
+    ctx: *RunCtx,
+    input: []const u8,
+    packet: *const dhcp6.DecodedPacket,
+    result: *const validation.ValidationResult,
+) error{ OutOfMemory, WriteFailed }![]u8 {
+    var out: std.Io.Writer.Allocating = .init(ctx.allocator);
+    defer out.deinit();
+    var json: std.json.Stringify = .{ .writer = &out.writer };
+    try json.beginObject();
+    try json.objectField("schema_version");
+    try json.write(contract.schema_version);
+    try json.objectField("contract");
+    try json.write(contract.dhcp6_contract);
+    try json.objectField("data");
+    try json.beginObject();
+    try json.objectField("action");
+    try json.write("validate");
+    try json.objectField("input");
+    try json.write(input);
+    try json.objectField("role");
+    try json.write(result.role.text());
+    try json.objectField("valid");
+    try json.write(result.valid());
+    try json.objectField("error_count");
+    try json.write(result.error_count);
+    try json.objectField("warning_count");
+    try json.write(result.warning_count);
+    try json.objectField("truncated");
+    try json.write(result.truncated);
+    try json.objectField("message_type");
+    try json.beginObject();
+    try json.objectField("code");
+    try json.write(packet.message_type.asU8());
+    try json.objectField("name");
+    if (packet.message_type.knownName()) |name| {
+        try json.write(name);
+    } else {
+        try json.write("other");
+    }
+    try json.endObject();
+    try json.objectField("issues");
+    try json.beginArray();
+    for (result.issues) |issue| {
+        try writeIssueJson(&json, issue);
+    }
+    try json.endArray();
+    try json.endObject();
+    try json.endObject();
+    return out.toOwnedSlice();
+}
+
+fn writeIssueJson(
+    json: *std.json.Stringify,
+    issue: validation.Issue,
+) error{ OutOfMemory, WriteFailed }!void {
+    try json.beginObject();
+    try json.objectField("severity");
+    try json.write(issue.severity.text());
+    try json.objectField("code");
+    try json.write(validation.issueCode(issue.detail));
+    try json.objectField("depth");
+    try json.write(issue.depth);
+    try json.objectField("message");
+    try json.write(validation.issueMessage(issue.detail));
+    switch (issue.detail) {
+        .message_not_allowed => |value| {
+            try json.objectField("message_type");
+            try json.write(value.message_type);
+        },
+        .unknown_message_type => |value| {
+            try json.objectField("message_type");
+            try json.write(value.message_type);
+        },
+        .missing_option => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+        },
+        .forbidden_option => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .duplicate_singleton => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("first_index");
+            try json.write(value.first_index);
+            try json.objectField("duplicate_index");
+            try json.write(value.duplicate_index);
+        },
+        .invalid_option_scope => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+            try json.objectField("parent_code");
+            if (value.parent_code) |code| {
+                try json.write(code);
+            } else {
+                try json.write(null);
+            }
+        },
+        .duplicate_iaid => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("iaid");
+            try json.write(value.iaid);
+            try json.objectField("first_index");
+            try json.write(value.first_index);
+            try json.objectField("duplicate_index");
+            try json.write(value.duplicate_index);
+        },
+        .duplicate_enterprise => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("enterprise_number");
+            try json.write(value.enterprise_number);
+            try json.objectField("first_index");
+            try json.write(value.first_index);
+            try json.objectField("duplicate_index");
+            try json.write(value.duplicate_index);
+        },
+        .oro_forbidden_code => |value| {
+            try json.objectField("requested_code");
+            try json.write(value.requested_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .invalid_ia_timers => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("iaid");
+            try json.write(value.iaid);
+            try json.objectField("t1");
+            try json.write(value.t1);
+            try json.objectField("t2");
+            try json.write(value.t2);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .invalid_lifetime_order => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("preferred");
+            try json.write(value.preferred);
+            try json.objectField("valid");
+            try json.write(value.valid);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .obsolete_option => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .obsolete_status_code => |value| {
+            try json.objectField("status_code");
+            try json.write(value.status_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .missing_authentication => |value| {
+            try json.objectField("message_type");
+            try json.write(value.message_type);
+        },
+        .reconfigure_not_unicast => |value| {
+            try json.objectField("message_type");
+            try json.write(value.message_type);
+        },
+        .relay_hop_count_limit => |value| {
+            try json.objectField("hop_count");
+            try json.write(value.hop_count);
+            try json.objectField("limit");
+            try json.write(value.limit);
+        },
+        .duid_mismatch => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .transaction_id_mismatch => |value| {
+            try json.objectField("expected");
+            try json.write(value.expected);
+            try json.objectField("actual");
+            try json.write(value.actual);
+        },
+        .invalid_relay_message => |value| {
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+        .relay_nesting_limit => {},
+        .invalid_option_value => |value| {
+            try json.objectField("option_code");
+            try json.write(value.option_code);
+            try json.objectField("option_index");
+            try json.write(value.option_index);
+        },
+    }
+    try json.endObject();
 }
 
 fn writeMessageFields(

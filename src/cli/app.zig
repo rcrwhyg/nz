@@ -1783,7 +1783,7 @@ test "m5_cli_proto_dhcp6_help_and_structured_errors" {
         try run(&t_subhelp.ctx, &.{ "proto", "dhcp6", "help" }, &failure),
     );
     try std.testing.expect(
-        std.mem.indexOf(u8, t_subhelp.stdoutText(), "Commands: parse, build, help") != null,
+        std.mem.indexOf(u8, t_subhelp.stdoutText(), "Commands: parse, build, validate, help") != null,
     );
 
     const t_top_help = try harness.TestHarness.init();
@@ -1896,6 +1896,393 @@ test "m5_cli_proto_dhcp6_help_and_structured_errors" {
     const missing_code = try run(
         &t_missing.ctx,
         &.{ "proto", "dhcp6", "parse", "--input", missing_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), missing_code);
+    var missing_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_missing.ctx.allocator,
+        t_missing.stderrText(),
+        .{},
+    );
+    defer missing_json.deinit();
+    try std.testing.expectEqualStrings(
+        "io_error",
+        missing_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+test "m5_cli_proto_dhcp6_validate_json_and_exit_codes" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const valid_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "valid-solicit.raw" },
+    );
+    defer allocator.free(valid_path);
+    const invalid_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "invalid-solicit.raw" },
+    );
+    defer allocator.free(invalid_path);
+    const advertise_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "advertise.raw" },
+    );
+    defer allocator.free(advertise_path);
+    const malformed_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "malformed-dhcp6.raw" },
+    );
+    defer allocator.free(malformed_path);
+    const missing_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "missing-dhcp6.raw" },
+    );
+    defer allocator.free(missing_path);
+
+    var failure: Fail = .none;
+    const t_build_valid = try harness.TestHarness.init();
+    defer t_build_valid.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(
+            &t_build_valid.ctx,
+            &.{
+                "proto",
+                "dhcp6",
+                "build",
+                "--output",
+                valid_path,
+                "--type",
+                "solicit",
+                "--transaction-id",
+                "123456",
+                "--",
+                "1=0003000102005e100001",
+                "6=00170018",
+            },
+            &failure,
+        ),
+    );
+
+    const t_valid = try harness.TestHarness.init();
+    defer t_valid.deinit();
+    const valid_code = try run(
+        &t_valid.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            valid_path,
+            "--role",
+            "server",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), valid_code);
+    var valid_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_valid.ctx.allocator,
+        t_valid.stdoutText(),
+        .{},
+    );
+    defer valid_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.dhcp6_contract,
+        valid_json.value.object.get("contract").?.string,
+    );
+    const valid_data = valid_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("validate", valid_data.get("action").?.string);
+    try std.testing.expectEqualStrings("server", valid_data.get("role").?.string);
+    try std.testing.expectEqual(true, valid_data.get("valid").?.bool);
+    try std.testing.expectEqual(@as(i64, 0), valid_data.get("error_count").?.integer);
+    try std.testing.expectEqual(@as(i64, 0), valid_data.get("warning_count").?.integer);
+    try std.testing.expectEqual(false, valid_data.get("truncated").?.bool);
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        valid_data.get("issues").?.array.items.len,
+    );
+
+    const t_wrong_role = try harness.TestHarness.init();
+    defer t_wrong_role.deinit();
+    const wrong_role_code = try run(
+        &t_wrong_role.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            valid_path,
+            "--role",
+            "client",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), wrong_role_code);
+    var wrong_role_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_wrong_role.ctx.allocator,
+        t_wrong_role.stdoutText(),
+        .{},
+    );
+    defer wrong_role_json.deinit();
+    const wrong_role_data = wrong_role_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(false, wrong_role_data.get("valid").?.bool);
+    const wrong_role_issues = wrong_role_data.get("issues").?.array.items;
+    try std.testing.expectEqual(@as(usize, 1), wrong_role_issues.len);
+    try std.testing.expectEqualStrings(
+        "message_not_allowed",
+        wrong_role_issues[0].object.get("code").?.string,
+    );
+
+    const t_build_invalid = try harness.TestHarness.init();
+    defer t_build_invalid.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(
+            &t_build_invalid.ctx,
+            &.{
+                "proto",
+                "dhcp6",
+                "build",
+                "--output",
+                invalid_path,
+                "--type",
+                "solicit",
+                "--",
+                "1=0003000102005e100001",
+            },
+            &failure,
+        ),
+    );
+
+    const t_invalid = try harness.TestHarness.init();
+    defer t_invalid.deinit();
+    const invalid_code = try run(
+        &t_invalid.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            invalid_path,
+            "--role",
+            "server",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), invalid_code);
+    var invalid_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_invalid.ctx.allocator,
+        t_invalid.stdoutText(),
+        .{},
+    );
+    defer invalid_json.deinit();
+    const invalid_data = invalid_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(false, invalid_data.get("valid").?.bool);
+    try std.testing.expectEqual(@as(i64, 1), invalid_data.get("error_count").?.integer);
+    const invalid_issues = invalid_data.get("issues").?.array.items;
+    try std.testing.expectEqual(@as(usize, 1), invalid_issues.len);
+    try std.testing.expectEqualStrings(
+        "missing_option",
+        invalid_issues[0].object.get("code").?.string,
+    );
+    try std.testing.expectEqual(
+        @as(i64, 6),
+        invalid_issues[0].object.get("option_code").?.integer,
+    );
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            invalid_path,
+            "--role",
+            "server",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "valid=false") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "missing_option option=6") != null,
+    );
+
+    const t_build_advertise = try harness.TestHarness.init();
+    defer t_build_advertise.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(
+            &t_build_advertise.ctx,
+            &.{
+                "proto",
+                "dhcp6",
+                "build",
+                "--output",
+                advertise_path,
+                "--type",
+                "advertise",
+                "--transaction-id",
+                "123456",
+                "--",
+                "1=0003000102005e100001",
+                "2=000200007ed90cc0010203",
+            },
+            &failure,
+        ),
+    );
+
+    const t_advertise_ok = try harness.TestHarness.init();
+    defer t_advertise_ok.deinit();
+    const advertise_ok_code = try run(
+        &t_advertise_ok.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            advertise_path,
+            "--role",
+            "client",
+            "--client-duid",
+            "0003000102005e100001",
+            "--transaction-id",
+            "123456",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), advertise_ok_code);
+
+    const t_advertise_bad = try harness.TestHarness.init();
+    defer t_advertise_bad.deinit();
+    const advertise_bad_code = try run(
+        &t_advertise_bad.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            advertise_path,
+            "--role",
+            "client",
+            "--client-duid",
+            "0003000102005e100002",
+            "--transaction-id",
+            "123457",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), advertise_bad_code);
+    var advertise_bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_advertise_bad.ctx.allocator,
+        t_advertise_bad.stdoutText(),
+        .{},
+    );
+    defer advertise_bad_json.deinit();
+    const advertise_bad_issues = advertise_bad_json.value.object.get("data").?.object.get("issues").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), advertise_bad_issues.len);
+    try std.testing.expectEqualStrings(
+        "duid_mismatch",
+        advertise_bad_issues[0].object.get("code").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "transaction_id_mismatch",
+        advertise_bad_issues[1].object.get("code").?.string,
+    );
+
+    const t_bad_role = try harness.TestHarness.init();
+    defer t_bad_role.deinit();
+    const bad_role_code = try run(
+        &t_bad_role.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            valid_path,
+            "--role",
+            "router",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), bad_role_code);
+    var bad_role_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad_role.ctx.allocator,
+        t_bad_role.stderrText(),
+        .{},
+    );
+    defer bad_role_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_arguments",
+        bad_role_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    try std.Io.Dir.cwd().writeFile(t_bad_role.ctx.io, .{
+        .sub_path = malformed_path,
+        .data = &[_]u8{ 1, 0, 0 },
+    });
+    const t_malformed = try harness.TestHarness.init();
+    defer t_malformed.deinit();
+    const malformed_code = try run(
+        &t_malformed.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            malformed_path,
+            "--role",
+            "server",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), malformed_code);
+    var malformed_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_malformed.ctx.allocator,
+        t_malformed.stderrText(),
+        .{},
+    );
+    defer malformed_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_dhcp6",
+        malformed_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_missing = try harness.TestHarness.init();
+    defer t_missing.deinit();
+    const missing_code = try run(
+        &t_missing.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "validate",
+            "--input",
+            missing_path,
+            "--role",
+            "server",
+            "--json",
+        },
         &failure,
     );
     try std.testing.expectEqual(@as(i32, 1), missing_code);

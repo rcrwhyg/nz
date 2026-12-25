@@ -1166,6 +1166,12 @@
   许可证/链接、安全和依赖决策通过后做薄适配。M5 后续按
   `spec/modern/m5-roadmap.md` 推进非 RTC 协议；给 `rivulet` 的能力、拆库、
   API、测试与交付清单在 `spec/modern/rivulet-requirements.md`。
+- M5 DHCPv6 角色化语义校验已实现：新增
+  `nz_net.pkt.dhcp6_validation` 与 `nz proto dhcp6 validate`，覆盖 RFC 9915
+  §16 角色准入、§21 选项作用域/重复/ORO/IA 语义、DUID/transaction-id 匹配、
+  Relay hop-count 与 Relay Message 内层递归校验；问题区分 error/warning，
+  不验证 Authentication/RKAP 密码学。详见
+  `spec/modern/m5-dhcpv6-validation.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
