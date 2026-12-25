@@ -1,6 +1,8 @@
 # 对齐后的现代化改造指导
 
-- 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已实现并待 review；尚未进入 M5
+- 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
+  （`bd3af51`，macOS 特权探针修复 `d76b021`）；Ubuntu CI 通过，macOS CI
+  重跑排队中；尚未进入 M5
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -279,7 +281,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 **代表场景**
 用固定种子生成带分片、乱序、重传、截断和丢包的 pcapng，完成重组和协议查询，再导出过滤后的 pcapng；重复运行结果一致，并与 tshark 的代表字段交叉验证。
 
-**M4 落地（已实现，待 review）**
+**M4 落地（已提交并推送 `bd3af51`；macOS 路径修复 `d76b021`）**
 - `lib/nz_net/src/sys/pcapng.zig` 提供 SHB/IDB/EPB、options 与大小端解码，
   固定小端写出和显式资源上限；`nz_net.lab` 提供固定种子场景、故障注入、
   IP/TCP 双向流分析、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放。
@@ -288,11 +290,19 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 场景覆盖 IPv4 分片、乱序、重传、截断、丢包、延迟与重复；分析覆盖序号回绕、
   重传、重叠、缺失字节与双向 HTTP 查询；限额包括帧数、单帧、流数量、流字节、
   IP 重组缓存与捕获总字节。
+- macOS VIRT/spoof 特权探针改为逐个探测真实 Eth 链路，非 EN10MB 接口返回
+  `NotAvailable`；UDP/TCP 链路探针不再用 raw 后端成功掩盖 LinkSpoof 失败。
 - 详细契约、互操作核对与验收测试见 [spec/modern/m4-deterministic-lab.md](../spec/modern/m4-deterministic-lab.md)。
 
 ### M5：现代协议包
 
 **范围**
+- RTC/媒体网络协议包持续优先查看两个动态强参考：`rtc-zig` 是跟进最新规范、
+  RFC 检索、字节向量和负面用例的演练场；`rivulet` 是持续演进并拆分可复用
+  Zig 库的媒体服务器，用于 sans-I/O、所有权、背压和状态机参考。遇到缺口先
+  汇报并商量在对应项目实施；当前不直接作为依赖，成熟库经依赖决策后才可引入。
+  协作方式、最近快照与排除边界见
+  [reference-projects.md](../spec/modern/reference-projects.md)。
 - 复用现有 IPv6 扩展头、ND、NTP、DNS、DHCP 等基础，不重复造已有能力。
 - 只新增真实缺口，例如 DHCPv6、DoT/DoH、DNSSEC、QUIC、HTTP/2、HTTP/3、TLS 握手元数据等，按价值逐项准入。
 - 每个协议先决定纯 Zig、平台设施、批准第三方库或暂缓，并记录密码学与供应链风险。

@@ -5,6 +5,7 @@
 - 硬约束：核心与工具逻辑 pure Zig，允许内嵌汇编；OS 平台运行库只在隔离适配层白名单内使用；禁止第三方动态库、用户安装的运行时依赖和运行时加载器；第三方依赖只有完全静态嵌入且经批准时才可考虑
 - 关联：[m0-contracts.md](m0-contracts.md)、[m3-security-boundary.md](m3-security-boundary.md)、[positioning.md](../../doc/positioning.md)
 - UI 定案：[ui-stack.md](ui-stack.md)
+- 动态强参考：[reference-projects.md](reference-projects.md)（`rtc-zig` 为持续跟标的演练场；`rivulet` 为持续演进并将拆分可复用库的媒体服务器；当前均非依赖）
 
 ## 结论摘要
 
@@ -177,6 +178,12 @@ SDL3、Qt、GTK、Raylib、Sokol 与 webview 路线均不选。完整固定提�
 ## 4. 媒体网络协议
 
 这是生态最薄的部分：
+
+已建立动态强参考 `rtc-zig` 和 `rivulet`；遇到相关协议问题优先查看两者最新
+进展，用于 RFC/字节布局、状态机、负面用例和差分验证。`rtc-zig` 是持续跟进
+规范的演练场；`rivulet` 会继续演进并拆分可复用库，成熟库经依赖决策后可成为
+候选依赖。当前两者均不是 `nz` 依赖，具体协作方式和边界见
+[reference-projects.md](reference-projects.md)。
 
 - `zigouat/media-protocols` v0.3.0：MIT、最低 Zig 0.17.1，包含 RTP/RTCP、
   SRTP、SDP、RTSP、STUN、ICE 模块；但仅 12 星标，README 明确说明实现未完成、

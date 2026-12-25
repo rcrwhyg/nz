@@ -9,7 +9,7 @@
 | [m1-tool-model.md](m1-tool-model.md) | 单一规范工具模型、版本化契约与核心测试 SDK | implemented |
 | [m2-session-runtime.md](m2-session-runtime.md) | 协作式会话、流事件、背压、资源上限与秘密隔离 | implemented |
 | [m3-security-boundary.md](m3-security-boundary.md) | 能力 profile、目标授权、确认、dry-run、回执、隐私与 compat 收口 | implemented |
-| [m4-deterministic-lab.md](m4-deterministic-lab.md) | 固定种子场景、PCAPNG 读写、IP/TCP 流分析、过滤导出、改写与回放 | implemented，待 review |
+| [m4-deterministic-lab.md](m4-deterministic-lab.md) | 固定种子场景、PCAPNG 读写、IP/TCP 流分析、过滤导出、改写与回放 | implemented（`bd3af51`；macOS 路径修复 `d76b021`） |
 
 M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposition.md)。
 规范数据在 [dispositions.json](dispositions.json)，由
@@ -23,3 +23,5 @@ M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposi
 
 依赖与 Zig 生态选型调研见 [library-selection.md](library-selection.md)。
 TUI/GUI 技术栈定案见 [ui-stack.md](ui-stack.md)。
+动态强参考项目与持续协作边界见
+[reference-projects.md](reference-projects.md)。
