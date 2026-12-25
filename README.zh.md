@@ -18,7 +18,7 @@
 
 第一阶段已完成并由不可变 tag `v0.1.0` 封存，其中包括全部 224 个数字入口与旧工具 0 行协议。该 tag 中 19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-现代化 M0-M3 已提交并推送。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；compat 收口已从现代产品移除 `nz compat` 与 `-Denable-compat-profile`。M4 已实现并待 review：`nz_net.sys.pcapng` 与 `nz_net.lab` 提供确定性 PCAPNG 生成、故障注入、IP/TCP 流重组、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放，并通过 `nz lab scenario|analyze|filter|replay` 暴露。`M5` 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
+现代化 M0-M4 已提交并推送，M5 正在推进。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；compat 收口已从现代产品移除 `nz compat` 与 `-Denable-compat-profile`。M4 新增 `nz_net.sys.pcapng` 与 `nz_net.lab`，提供确定性 PCAPNG 生成、故障注入、IP/TCP 流重组、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放，并通过 `nz lab scenario|analyze|filter|replay` 暴露；macOS 特权探针修复见 `d76b021`。M5 首个单元已在 `cbfa12c` 落地 RFC 9915 DHCPv6 线格式编解码、SDK 入口与 `nz proto dhcp6 parse|build`。M5 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 

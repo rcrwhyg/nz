@@ -2,7 +2,9 @@
 
 ## 状态
 
-- 状态：implemented，待用户 review（尚未提交，未进入 M5）
+- 状态：implemented，已提交并推送（`bd3af51`；macOS 特权探针修复
+  `d76b021`）。Ubuntu CI 通过；macOS CI 在 runner 队列取消后已重跑。M4 已
+  收口并进入 M5，首个 DHCPv6 单元见 [m5-dhcpv6.md](m5-dhcpv6.md)。
 - 前置：M0-M3（含 compat 收口 `0f83270`）已提交并推送；第一阶段能力封存于
   不可变 tag `v0.1.0`
 - 零第三方运行时依赖；不引入 libpcap/Wireshark/Scapy 运行时依赖

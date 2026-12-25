@@ -1139,13 +1139,21 @@
 - M3 compat 收口已移除生产 `compat` profile 与构建开关；`v0.1.0` tag 保存
   第一阶段数字接口、工具 0 行协议和兼容实现，当前源码/测试仅作对齐归档。
   现代代码不得再回导 CLI 包根或重新引入第二套 schema。
-- M4 已实现并待 review（未提交/推送）：`nz_net.sys.pcapng` 与
+- M4 已实现并提交推送（`bd3af51`；macOS 特权探针修复 `d76b021`）：
+  `nz_net.sys.pcapng` 与
   `nz_net.lab` 覆盖 SHB/IDB/EPB、大小端、接口/注释元数据、经典 PCAP 输入、
   固定种子场景、丢包/延迟/重复/乱序/截断、IP/TCP 双向流与 HTTP 查询、
   过滤导出、TTL/TCP window 改写、时间轴回放和可配置资源上限；
   `nz lab scenario|analyze|filter|replay` 已接入 modern CLI。
   `seed=42` 默认场景有固定 2104 字节/SHA-256 golden 断言；本机 tshark 已与
-  PCAPNG/经典 PCAP 双向核对，全量质量门通过。
+  PCAPNG/经典 PCAP 双向核对，全量质量门通过；Ubuntu CI 通过，macOS 特权
+  探针作业因 runner 队列取消后已重跑。
+- M5 首个协议单元已实现并提交（`cbfa12c`）：`nz_net.pkt.dhcp6` 按 RFC 9915 /
+  STD 102 提供 sans-I/O DHCPv6 线格式编解码、DUID/IA/ORO/Status 类型化入口、
+  废弃选项识别和资源限额；`sdk.protocol.dhcp6` 与
+  `nz proto dhcp6 parse|build` 共用实现并输出 `nz.dhcp6.v1`。当前范围止于
+  线格式与构造/解析，状态机、重传、RKAP 验证和实际收发留作后续单元；详见
+  `spec/modern/m5-dhcpv6.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
