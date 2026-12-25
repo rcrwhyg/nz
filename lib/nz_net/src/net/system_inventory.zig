@@ -52,6 +52,10 @@ extern "c" fn freeifaddrs(ifa: ?*Ifaddrs) void;
 
 const AF_INET: u32 = 2;
 const AF_INET6: u32 = if (builtin.target.os.tag == .linux) 10 else 30;
+const AF_LINK: u32 = 18;
+const IFT_ETHER: u8 = 0x6;
+const IFT_PPP: u8 = 0x17;
+const IFT_LOOP: u8 = 0x18;
 const IFF_LOOPBACK: c_uint = 0x8;
 
 fn isBsdLayout() bool {
@@ -166,14 +170,14 @@ pub const SystemLocalConfiguration = struct {
 
             for (names.items) |name| {
                 const is_loopback = anyInterfaceLoopback(ifap.?, name);
-                const hardware_type: HardwareType = if (is_loopback) .loopback else .ethernet;
+                const link_info = macInterfaceInfo(ifap, name, is_loopback);
                 devices_list.append(allocator, .{
                     .number = @intCast(devices_list.items.len + 1),
-                    .easy_name = easyNameFor(allocator, name, hardware_type) catch return err.Error.System,
+                    .easy_name = easyNameFor(allocator, name, link_info.hardware_type) catch return err.Error.System,
                     .real_name = name,
-                    .hardware_type = hardware_type,
+                    .hardware_type = link_info.hardware_type,
                     .mtu = if (is_loopback) 65536 else 1500,
-                    .ethernet_address = null,
+                    .ethernet_address = link_info.ethernet_address,
                 }) catch return err.Error.System;
             }
 
@@ -278,6 +282,56 @@ fn sockaddrToIpAddress(sa: ?*const anyopaque) ?IpAddress {
         return .{ .v6 = ip.Ipv6Address.fromBytes(ipv6AddressBytes(address)) };
     }
     return null;
+}
+
+const MacLinkInfo = struct {
+    hardware_type: HardwareType,
+    ethernet_address: ?EthernetAddress = null,
+};
+
+/// 解析 Darwin `sockaddr_dl`：`sdl_data` 先放接口名（nlen），再放链路地址。
+fn parseMacLinkAddress(bytes: [*]const u8) MacLinkInfo {
+    const total_length: usize = bytes[0];
+    if (total_length < 8) return .{ .hardware_type = .unknown };
+    const link_type = bytes[4];
+    const name_length: usize = bytes[5];
+    const address_length: usize = bytes[6];
+    const hardware_type: HardwareType = switch (link_type) {
+        IFT_ETHER => .ethernet,
+        IFT_PPP => .ppp,
+        IFT_LOOP => .loopback,
+        else => .unknown,
+    };
+    var info = MacLinkInfo{ .hardware_type = hardware_type };
+    if (link_type != IFT_ETHER or address_length < 6) return info;
+    const address_offset = 8 + name_length;
+    if (address_offset > total_length or
+        address_length > total_length - address_offset)
+    {
+        return info;
+    }
+    info.ethernet_address = EthernetAddress.fromBytes(
+        bytes[address_offset..][0..6].*,
+    );
+    return info;
+}
+
+fn macInterfaceInfo(
+    ifap: ?*Ifaddrs,
+    name: []const u8,
+    is_loopback: bool,
+) MacLinkInfo {
+    if (is_loopback) return .{ .hardware_type = .loopback };
+    var iterator = ifap;
+    while (iterator) |entry| : (iterator = entry.ifa_next) {
+        const entry_name = entry.ifa_name orelse continue;
+        if (!std.mem.eql(u8, std.mem.span(entry_name), name)) continue;
+        const address = entry.ifa_addr orelse continue;
+        if (sockaddrFamily(address) != AF_LINK) continue;
+        const bytes: [*]const u8 = @ptrCast(address);
+        return parseMacLinkAddress(bytes);
+    }
+    return .{ .hardware_type = .unknown };
 }
 
 /// 对照原 `easy_name_for`：环回 `Lo0`；以太网取尾部数字为 `Eth<n>`，无数字 `Eth-<name>`。
@@ -466,6 +520,60 @@ test "device_list_real_ignored_in_ci" {
         }
     }
     try std.testing.expect(has_loopback_named);
+    if (comptime builtin.target.os.tag == .macos) {
+        var has_ethernet_mac = false;
+        for (devices) |dev| {
+            if (dev.hardware_type == .ethernet and dev.ethernet_address != null) {
+                has_ethernet_mac = true;
+            }
+        }
+        try std.testing.expect(has_ethernet_mac);
+    }
+}
+
+test "mac_af_link_parser_maps_type_and_mac" {
+    var ethernet_address_dl: [64]u8 = @splat(0);
+    ethernet_address_dl[0] = 8 + 3 + 6;
+    ethernet_address_dl[4] = IFT_ETHER;
+    ethernet_address_dl[5] = 3;
+    ethernet_address_dl[6] = 6;
+    @memcpy(ethernet_address_dl[8..11], "en0");
+    @memcpy(
+        ethernet_address_dl[11..17],
+        &[_]u8{ 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 },
+    );
+    const ethernet_info = parseMacLinkAddress(&ethernet_address_dl);
+    try std.testing.expectEqual(HardwareType.ethernet, ethernet_info.hardware_type);
+    try std.testing.expectEqualSlices(
+        u8,
+        &[_]u8{ 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 },
+        &ethernet_info.ethernet_address.?.octets,
+    );
+
+    var ppp: [8]u8 = @splat(0);
+    ppp[0] = 8;
+    ppp[4] = IFT_PPP;
+    try std.testing.expectEqual(
+        HardwareType.ppp,
+        parseMacLinkAddress(&ppp).hardware_type,
+    );
+
+    var loop: [8]u8 = @splat(0);
+    loop[0] = 8;
+    loop[4] = IFT_LOOP;
+    try std.testing.expectEqual(
+        HardwareType.loopback,
+        parseMacLinkAddress(&loop).hardware_type,
+    );
+
+    var malformed: [12]u8 = @splat(0);
+    malformed[0] = 12;
+    malformed[4] = IFT_ETHER;
+    malformed[5] = 3;
+    malformed[6] = 6;
+    const malformed_info = parseMacLinkAddress(&malformed);
+    try std.testing.expectEqual(HardwareType.ethernet, malformed_info.hardware_type);
+    try std.testing.expect(malformed_info.ethernet_address == null);
 }
 
 test "easy_name_and_network_helpers" {
