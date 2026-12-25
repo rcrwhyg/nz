@@ -1,0 +1,108 @@
+# M5 现代协议包路线与当前排期
+
+## 状态
+
+- 生效日期：2026-12-10
+- 范围决策：`nz` 暂停全部 RTC/流媒体相关网络协议的独立开发；能力由
+  `rivulet` 实现、完善并拆分为共享 Zig 库，`nz` 只做依赖决策、薄适配和
+  互操作验证。
+- 既有实现：M5 单元 1 DHCPv6 线格式/CLI（`cbfa12c`）保留；M5 单元 2
+  RTP/RFC 8285 线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
+- 关联：
+  [rivulet-requirements.md](rivulet-requirements.md)、
+  [reference-projects.md](reference-projects.md)、
+  [m5-dhcpv6.md](m5-dhcpv6.md)、[m5-rtp.md](m5-rtp.md)、
+  [modernization.md](../../doc/modernization.md)
+
+## 原则
+
+1. `nz` 不再新增或扩展 RTP、RTCP、SDP、STUN、TURN、ICE、SRTP、DTLS、
+   RTSP、RTMP、SRT、媒体 RTP 载荷封装等协议实现。
+2. `rivulet` 是这些共享库的上游所有者；协议库保持独立定位，不承载 `nz`
+   工具模型、JSON schema、安全策略、Agent 记忆或产品概念。
+3. 未完成独立发布、许可证/链接审计、`nz` 依赖决策和安全评估前，不把
+   `rivulet` 库加入 `build.zig.zon`。
+4. `nz` 继续负责自己的 schema、会话、安全、隐私、错误 envelope、PCAPNG、
+   SDK 适配和互操作测试；共享库提供协议能力，不提供产品工作流。
+5. 依赖共享库时只做薄适配，不在 `nz-net` 复制第二套协议逻辑。
+
+## 当前可推进队列
+
+### 无外部依赖阻塞
+
+1. **DHCPv6 后续单元**
+   - 角色化消息校验与 RFC 9915 §16 准入；
+   - option 作用域、单例/重复、ORO 禁止代码、DUID/IAID 唯一性；
+   - 客户端/服务端/中继 sans-I/O 状态机与可注入时间/随机源；
+   - 重传、速率限制、计时器调度和收到报文后的状态动作；
+   - 与 M4 PCAPNG/过滤/回放的协议查询接入。
+   - RKAP/认证验证单独等待密码学与依赖决策。
+
+2. **IGMP/MLD 与组播诊断**
+   - 报文解析/构造、成员关系与查询/报告语义；
+   - 与确定性回放、故障注入和跨边界路径诊断结合；
+   - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。
+
+3. **通用协议接入闭环**
+   - 每个准入协议至少提供：SDK、`nz proto`、PCAP/PCAPNG 分析或回放入口；
+   - 字段过滤、结构化错误、资源限额、安全元数据和一致性测试；
+   - 与现有 M4 lab/session/security 边界共用实现。
+
+### 需要先做决策门
+
+1. **TLS/密码学 provider 决策**
+   - 先比较 `std.crypto.tls` 与纯 Zig 候选的客户端/服务端能力、注入式
+     RNG/时间、许可证、测试责任和供应链；
+   - 未批准前不把 TLS/DNSSEC/DTLS 第三方库加入默认构建。
+
+2. **DNSSEC**
+   - 先完成密码学 provider/算法范围与验证责任决策；
+   - 后续覆盖 DNSKEY/DS/RRSIG/NSEC/NSEC3 线格式、签名验证、负面用例和
+     确定性测试。
+
+3. **DNS over TLS / DNS over HTTPS**
+   - DoT 依赖 TLS provider 与 TLS 1.2/1.3 范围决策；
+   - DoH 还依赖 HTTP/TLS 组合与 HTTPS 证书策略决策；
+   - 先做报文/传输框架规范，不绕过密码学门禁。
+
+4. **TLS 握手元数据**
+   - TLS provider 与可观察字段范围确定后，再实现 ClientHello/ServerHello、
+     扩展、版本/ALPN/SNI/证书链元数据解析；
+   - 不默认解密流量，不把密钥日志收集作为隐式功能。
+
+5. **QUIC / HTTP/2 / HTTP/3**
+   - 先做依赖与自研边界 spike，核对纯 Zig、静态嵌入、平台隔离和许可证；
+   - 决策通过后按协议拆分；未批准时保留为待办，不提前写半成品实现。
+
+## 已暂停并移交 rivulet
+
+| 能力 | 状态 | `nz` 后续动作 |
+|---|---|---|
+| RTP/RTCP、RFC 8285、RTCP 反馈、RTX | 已提交的 RTP 线格式冻结 | 等 `rivulet` 发布共享库后评估替换/复用 |
+| SDP、Offer/Answer、ICE/DTLS 属性 | 暂停 | 只做依赖决策和适配 |
+| STUN、ICE、TURN | 暂停 | 复用 `rivulet` 协议核与状态机 |
+| SRTP/SRTCP、DTLS-SRTP、DTLS 1.2/1.3 | 暂停；等待密码学决策 | 通过依赖/安全审查后接入 |
+| H.264/Opus/VP8/VP9/AV1 的 RTP 载荷封装 | 暂停 | 只消费不透明载荷封装库，不做编解码 |
+| RTSP 消息/会话/交错封装 | 暂停 | 复用独立库，不复制服务端产品层 |
+| RTMP、SRT 等流媒体协议核 | 暂停 | 按 `rivulet` 拆库进度与 `nz` 准入再决定 |
+
+## rivulet 库接入流程
+
+1. `rivulet` 提供独立包名、SemVer 发布、固定包哈希、许可证/来源说明和
+   独立测试命令。
+2. `nz` 记录依赖决策：纯 Zig/静态链接、无平台外溢、无第三方动态依赖、
+   API/所有权/限额/安全审查和许可证兼容。
+3. 在 `nz-net` 建立薄适配层，并在 `nz proto`/PCAP 分析/SDK 暴露统一契约。
+4. 运行双方 golden/负面/fuzz/互操作样本；外部工具交叉验证只作为补充。
+5. 通过后才替换或扩展现有产品面；失败时回到上游修复，不在 `nz` 建立分叉。
+
+## M5 退出条件
+
+- 每个活动协议有 RFC 基线、依赖决策、资源上限、错误模型、自动化 conformance
+  和 fuzz 覆盖。
+- 每个活动协议至少通过 SDK 与 CLI 完成解析、构造、过滤、回放或分析闭环。
+- `nz` 源码树不新增 RTC/流媒体协议实现；冻结的 RTP 单元不继续扩展。
+- 任何来自 `rivulet` 的库都有独立版本、固定哈希、许可证/链接审计和
+  `nz` 依赖记录。
+- 进入 M6 前完成活动 M5 清单的验收；被暂缓或依赖门阻塞的项目必须明确保留
+  状态，不能伪装为已完成。

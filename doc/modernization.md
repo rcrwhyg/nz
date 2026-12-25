@@ -3,7 +3,8 @@
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
   （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
   线格式编解码、SDK 与 `nz proto dhcp6` 已实现；第二个单元 RTP/RFC 8285
-  已实现
+  已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体协议自研，改由
+  `rivulet` 实现、完善并拆库，见 [m5-roadmap.md](../spec/modern/m5-roadmap.md)
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -298,14 +299,18 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 ### M5：现代协议包
 
 **范围**
-- RTC/媒体网络协议包持续优先查看两个动态强参考：`rtc-zig` 是跟进最新规范、
-  RFC 检索、字节向量和负面用例的演练场；`rivulet` 是持续演进并拆分可复用
-  Zig 库的媒体服务器，用于 sans-I/O、所有权、背压和状态机参考。遇到缺口先
-  汇报并商量在对应项目实施；当前不直接作为依赖，成熟库经依赖决策后才可引入。
-  协作方式、最近快照与排除边界见
+- RTC/流媒体协议实现不在 `nz` 内重复建设：RTP/RTCP、SDP、STUN/TURN/ICE、
+  SRTP/DTLS、RTSP、RTMP、SRT 及媒体 RTP 载荷封装由 `rivulet` 实现并拆分为
+  共享 Zig 库；`nz` 只在独立发布、许可证/链接审计、依赖决策和安全审查通过后
+  做薄适配与互操作验证。已有 RTP 单元冻结，不再扩展。
+- 共享库需求、拆库边界和交付批次见
+  [rivulet-requirements.md](../spec/modern/rivulet-requirements.md)；当前活动排期见
+  [m5-roadmap.md](../spec/modern/m5-roadmap.md)；关系边界见
   [reference-projects.md](../spec/modern/reference-projects.md)。
 - 复用现有 IPv6 扩展头、ND、NTP、DNS、DHCP 等基础，不重复造已有能力。
-- 只新增真实缺口，例如 DHCPv6、DoT/DoH、DNSSEC、QUIC、HTTP/2、HTTP/3、TLS 握手元数据等，按价值逐项准入。
+- `nz` 只推进非 RTC/流媒体的真实协议缺口，例如 DHCPv6 后续、IGMP/MLD、
+  DoT/DoH、DNSSEC、QUIC、HTTP/2、HTTP/3、TLS 握手元数据等，按价值与依赖门
+  逐项准入。
 - 每个协议先决定纯 Zig、平台设施、批准第三方库或暂缓，并记录密码学与供应链风险。
 
 **退出条件**
@@ -331,7 +336,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   重传、RKAP 认证与实际收发留作后续单元。
 - 详细契约、验收和非范围见 [spec/modern/m5-dhcpv6.md](../spec/modern/m5-dhcpv6.md)。
 
-**M5 单元 2 落地（RTP 与 RFC 8285 头扩展）**
+**M5 单元 2（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，
   并按 RFC 8285 解析/构造 one-byte 与 two-byte 通用头扩展。
 - `src/cli/proto_rtp.zig` 接入 `nz proto rtp parse|build`，输出 `nz.rtp.v1`
@@ -342,6 +347,8 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   `0xbede` one-byte 扩展、padding 和 payload 做字段交叉验证。
 - 本单元不含 RTCP、RTP/RTCP 复用、具体 payload、SRTP/DTLS 或媒体状态机；
   详细契约见 [spec/modern/m5-rtp.md](../spec/modern/m5-rtp.md)。
+- 2026-12-10 范围决策后冻结：`nz` 不再扩展该模块或新写其他 RTC/流媒体
+  协议；后续等待 `rivulet` 共享库完成依赖决策后替换或复用。
 
 ### M6：TUI 与 native GUI（闸 6）
 

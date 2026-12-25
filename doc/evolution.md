@@ -92,6 +92,12 @@
 - TLS 握手元数据和可选的密钥日志关联。
 - 其它经能力价值和依赖决策准入的现代协议。
 
+RTC/流媒体协议族（RTP/RTCP、SDP、STUN/TURN/ICE、SRTP/DTLS、RTSP、RTMP、
+SRT 及媒体载荷封装）不在 `nz` 内重复实现；由 `rivulet` 实现并拆分为共享库，
+`nz` 只做依赖决策、薄适配和互操作验证。详见
+[m5-roadmap.md](../spec/modern/m5-roadmap.md) 与
+[rivulet-requirements.md](../spec/modern/rivulet-requirements.md)。
+
 **依赖**：`spec/modern/`、既有报文模型、record/抓包层、M0 确定的密码学/依赖策略。
 
 **边界**：对齐完成前不修改旧工具语义；现代协议按 M5 准入清单和 M0 依赖决策推进，不因“现代”绕过安全、性能和互操作验收。

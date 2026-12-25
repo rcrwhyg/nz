@@ -177,14 +177,20 @@ M4 保持当前推进节奏，只完成确定性实验室、PCAPNG、record、�
 M4 为后续协议包提供通用扩展点：协议查询注册、流描述、捕获点元数据、
 字段改写、时间轴事件、会话事件和统一输出。具体协议语义不反向污染核心。
 
-M5 再按协议包分批落地：
+M5 不重复建设 RTC/流媒体协议实现。RTP/RTCP、SDP、RTSP、STUN/TURN/ICE、
+SRTP/DTLS、SIP 及媒体载荷封装由 `rivulet` 实现、完善并拆分为共享 Zig
+库，`nz` 只在独立发布、许可证、链接、安全和依赖决策通过后做薄适配与互操作。
+范围决策与上游需求见
+[m5-roadmap.md](../spec/modern/m5-roadmap.md) 和
+[rivulet-requirements.md](../spec/modern/rivulet-requirements.md)。
 
-1. RTP、RTCP、SDP、RTSP 的解析、构造、查询、回放和流健康统计；
+M5 内仍由 `nz` 推进的工作：
+
+1. DHCPv6 角色化校验、状态机、重传、回放/分析闭环；
 2. IGMP/MLD、组播与跨边界路径诊断；
-3. STUN、TURN、ICE 及地址与端口映射诊断；
-4. SIP、轻量载荷封装识别和必要的信令关联；
-5. 加密媒体协议按 M5 密码学与依赖决策决定；
-6. 通过导出与外部内容工具交接，不在核心实现编解码。
+3. DoT/DoH、DNSSEC、QUIC、HTTP/2、HTTP/3、TLS 握手元数据，按依赖门准入；
+4. 对现有及后续协议的 PCAP/PCAPNG 查询、过滤、回放和 SDK/CLI 统一接入；
+5. 编解码、媒体服务器、播放器、录制/分发和容器服务仍不属于 `nz` 核心。
 
 M6 负责把上述工作流编排进界面，M7 负责离线分发、权限安装、报告和可选
 外部集成。

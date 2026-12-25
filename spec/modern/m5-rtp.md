@@ -2,11 +2,13 @@
 
 ## 状态
 
-- 状态：implemented（M5 第二个协议单元；本地全量质量门通过，待提交）
+- 状态：frozen（2026-12-10 范围调整前实现并提交 `828a5da`；不再扩展）
 - 前置：M0-M4 与 M5 单元 1 已完成；第一阶段能力封存于不可变 tag `v0.1.0`
 - 依赖决策：纯 Zig、零第三方依赖；sans-I/O，不打开套接字、不读取时钟
 - 范围：RFC 3550 RTP 数据包、CSRC、单个头扩展、padding、RFC 8285
   one-byte/two-byte 通用扩展、SDK 与 `nz proto rtp parse|build`
+- 后续边界：`nz` 暂停 RTC/流媒体协议开发；本实现保留为已提交冻结基线，
+  后续 RTP/RTCP/SDP 等能力由 `rivulet` 拆库，经依赖决策后再决定替换或复用。
 
 ## 标准基线与参考边界
 

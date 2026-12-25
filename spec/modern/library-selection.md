@@ -5,7 +5,8 @@
 - 硬约束：核心与工具逻辑 pure Zig，允许内嵌汇编；OS 平台运行库只在隔离适配层白名单内使用；禁止第三方动态库、用户安装的运行时依赖和运行时加载器；第三方依赖只有完全静态嵌入且经批准时才可考虑
 - 关联：[m0-contracts.md](m0-contracts.md)、[m3-security-boundary.md](m3-security-boundary.md)、[positioning.md](../../doc/positioning.md)
 - UI 定案：[ui-stack.md](ui-stack.md)
-- 动态强参考：[reference-projects.md](reference-projects.md)（`rtc-zig` 为持续跟标的演练场；`rivulet` 为持续演进并将拆分可复用库的媒体服务器；当前均非依赖）
+- 上游与参考边界：[reference-projects.md](reference-projects.md)（`rivulet` 为
+  RTC/流媒体共享协议库上游；`rtc-zig` 为 RFC/向量/负面用例参考；当前均非依赖）
 
 ## 结论摘要
 
@@ -18,7 +19,8 @@
   `dvui` 固定提交 + `wio` + OpenGL，并通过本机 Zig 0.17.1 构建与 macOS
   链接审计。
 - TLS 有活跃 pure-Zig 候选；平台依赖不得散落到第三方协议库，成熟度、版本管理和生产安全声明差异很大。
-- QUIC/HTTP/3、DTLS、SRTP/RTP/RTCP/SDP/RTSP、SIP 等协议库仍非常年轻或不完整。
+- QUIC/HTTP/3 等外部协议库仍年轻或不完整；RTC/流媒体协议实现已改由
+  `rivulet` 内部形成并拆库，`nz` 暂停重复实现。
 - 核心继续只依赖 Zig 标准库；协议和界面依赖放在可选适配层，按里程碑逐项批准。
 
 星标数只表示检索时的采用度信号，不作为正确性或安全性的证明。
@@ -177,24 +179,25 @@ SDL3、Qt、GTK、Raylib、Sokol 与 webview 路线均不选。完整固定提�
 
 ## 4. 媒体网络协议
 
-这是生态最薄的部分：
-
-已建立动态强参考 `rtc-zig` 和 `rivulet`；遇到相关协议问题优先查看两者最新
-进展，用于 RFC/字节布局、状态机、负面用例和差分验证。`rtc-zig` 是持续跟进
-规范的演练场；`rivulet` 会继续演进并拆分可复用库，成熟库经依赖决策后可成为
-候选依赖。当前两者均不是 `nz` 依赖，具体协作方式和边界见
-[reference-projects.md](reference-projects.md)。
+2026-12-10 范围决策后，`nz` 暂停 RTC/流媒体相关网络协议开发，不再在本仓
+自建 RTP/RTCP、SDP、RTSP、STUN/TURN/ICE、SRTP/DTLS、RTMP、SRT 或媒体
+载荷封装。`rivulet` 是这些共享库的上游实现与拆库方；`nz` 只在独立发布、
+许可证/链接审计、安全和依赖决策通过后消费其发布版本。具体需求与交付顺序见
+[rivulet-requirements.md](rivulet-requirements.md) 和
+[m5-roadmap.md](m5-roadmap.md)。
 
 - `zigouat/media-protocols` v0.3.0：MIT、最低 Zig 0.17.1，包含 RTP/RTCP、
   SRTP、SDP、RTSP、STUN、ICE 模块；但仅 12 星标，README 明确说明实现未完成、
   接口频繁破坏，且尚未完成平台/第三方依赖审计。可作为协议参考和 spike 对象，
   不能整体直接依赖。
 - `gx14ac/icez` 等 ICE 项目体量很小，不具备生产依赖条件。
-- 未检索到成熟的 Zig DTLS、SIP、完整 WebRTC 或媒体协议栈。
+- `rivulet` 已提交代码覆盖 SDP、RTP/RTCP、RFC 8285、RTP 反馈/RTX、
+  STUN/ICE-lite/TURN、DTLS 1.2/SRTP、RTSP/RTMP、SRT 和 H264 RTP 载荷封装；
+  但当前是 monorepo 产品库族，必须先完成独立包、依赖切片、发布和公开 API
+  整理后再由 `nz` 按包审核。
 
-结论：媒体协议包以 `nz-net` 共享模型为核心自行实现，优先做 RTP/RTCP、
-SDP、RTSP、STUN/TURN/ICE；对 `media-protocols` 逐模块审查、对比和按需固定
-commit，不整体引入。DTLS/SRTP 的密码学路径必须遵守 M5 依赖决策。
+结论：不在 `nz-net` 建设第二套媒体协议栈；等待 `rivulet` 拆出独立库并完成
+依赖决策。DTLS/SRTP 等密码学路径仍需通过 `nz` 的独立安全与依赖审查。
 
 ## 5. 其他支撑库
 
@@ -215,8 +218,9 @@ commit，不整体引入。DTLS/SRTP 的密码学路径必须遵守 M5 依赖决
    候选；记录互操作、失败行为、内存/性能和许可证结论。`zig-utils/zig-tls`
    因平台依赖进入协议库不采用，C 动态后端不进入比较。
 3. **M5 协议包按需选型**：HTTP 优先标准库；WebSocket 需纯 Zig 且平台依赖经适配层；
-   QUIC 先做满足硬约束的 spike；媒体协议优先在 `nz-net` 自建并审查
-   `zigouat/media-protocols`。
+   QUIC 先做满足硬约束的 spike；RTC/流媒体协议不再在 `nz-net` 自建，直接
+   跟踪 `rivulet` 拆库并按 [rivulet-requirements.md](rivulet-requirements.md)
+   验收。
 4. **M6 实现已定案 UI 栈**：TUI 接 `libvaxis` v0.6.0 的 Zig 模块；GUI 接
    `dvui` 固定提交 + `wio` + OpenGL。进入 M6 前完成依赖清单、SDL2 无关
    依赖清理、Tier 1 构建与链接审计。

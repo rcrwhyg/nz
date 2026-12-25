@@ -34,3 +34,5 @@ sur = "sur"
 ue = "ue"
 # Zig std.posix errno member spelling.
 ACCES = "ACCES"
+# RFC 6184 RTP aggregation packet (STAP-A).
+STAP = "STAP"

@@ -1160,6 +1160,12 @@
   `sdk.protocol.rtp`；本机 TShark 已核对固定头和 `0xbede` 扩展字段。当前不含
   RTCP、RTP/RTCP 复用、payload 编解码、SRTP/DTLS 或媒体状态机；详见
   `spec/modern/m5-rtp.md`。
+- 2026-12-10 M5 范围纠偏：用户明确要求暂停 `nz` 内所有 RTC/流媒体相关
+  网络协议开发，避免与更完善的 `rivulet` 重复造轮子。RTP 单元冻结且不再
+  扩展；`rivulet` 负责实现、完善并拆分为独立共享 Zig 库，`nz` 仅在发布、
+  许可证/链接、安全和依赖决策通过后做薄适配。M5 后续按
+  `spec/modern/m5-roadmap.md` 推进非 RTC 协议；给 `rivulet` 的能力、拆库、
+  API、测试与交付清单在 `spec/modern/rivulet-requirements.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
