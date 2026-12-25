@@ -3,12 +3,13 @@
 const std = @import("std");
 const runtime = @import("runtime.zig");
 const dhcp6_command = @import("proto_dhcp6.zig");
+const rtp_command = @import("proto_rtp.zig");
 
 const RunCtx = runtime.RunCtx;
 
 const usage =
     "Usage: nz proto <protocol> <command> [options]\n" ++
-    "Protocols: dhcp6\n" ++
+    "Protocols: dhcp6, rtp\n" ++
     "Commands: parse, build, help\n";
 
 /// 执行 `nz proto` 子命令。
@@ -30,6 +31,7 @@ pub fn run(
         return 0;
     }
     if (std.mem.eql(u8, protocol, "dhcp6")) return dhcp6_command.run(ctx, rest);
+    if (std.mem.eql(u8, protocol, "rtp")) return rtp_command.run(ctx, rest);
     try ctx.stderr.print("nz proto: unknown protocol: {s}\n", .{protocol});
     return 2;
 }

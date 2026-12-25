@@ -93,6 +93,12 @@ pub const protocol = struct {
     pub const Dhcp6Message = pkt.dhcp6.DecodedPacket;
     /// DHCPv6 DUID。
     pub const Dhcp6Duid = pkt.dhcp6.Duid;
+    /// RTP 数据包与 RFC 8285 头扩展（RFC 3550）。
+    pub const rtp = pkt.rtp;
+    /// 解码后的 RTP 数据包。
+    pub const RtpPacket = pkt.rtp.DecodedPacket;
+    /// RFC 8285 头扩展元素。
+    pub const RtpExtensionElement = pkt.rtp.ExtensionElement;
 };
 
 /// M4 确定性实验室与 PCAPNG SDK 入口。
@@ -219,4 +225,47 @@ test "m5_nz_net_sdk_dhcp6" {
     );
     try std.testing.expectEqual(@as(u16, 3), duid.duidType());
     try std.testing.expectEqual(@as(u16, 1), duid.ll.hardware_type);
+}
+
+test "m5_nz_net_sdk_rtp" {
+    const allocator = std.testing.allocator;
+    const elements = [_]protocol.RtpExtensionElement{
+        .{ .id = 1, .data = "mid" },
+        .{ .id = 3, .data = &[_]u8{ 1, 2, 3, 4 } },
+    };
+    var extension = try protocol.rtp.encodeExtensionElements(
+        allocator,
+        .one_byte,
+        0,
+        &elements,
+    );
+    defer extension.deinit(allocator);
+    const wire = try protocol.rtp.encode(allocator, .{
+        .marker = true,
+        .payload_type = 96,
+        .sequence_number = 7,
+        .timestamp = 90_000,
+        .ssrc = 0xDEAD_BEEF,
+        .extension = .{
+            .profile = extension.profile,
+            .data = extension.data,
+        },
+        .payload = "opus",
+    });
+    defer allocator.free(wire);
+
+    var rtp_packet: protocol.RtpPacket = try protocol.rtp.decode(allocator, wire, .{});
+    defer rtp_packet.deinit();
+    try std.testing.expect(rtp_packet.marker);
+    try std.testing.expectEqual(@as(u7, 96), rtp_packet.payload_type);
+    try std.testing.expectEqualStrings("opus", rtp_packet.payload);
+
+    var parsed = try protocol.rtp.parseExtension(
+        allocator,
+        rtp_packet.extension.?,
+        .{},
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(usize, 2), parsed.elements.len);
+    try std.testing.expectEqualStrings("mid", parsed.elements[0].data);
 }

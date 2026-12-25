@@ -1911,3 +1911,428 @@ test "m5_cli_proto_dhcp6_help_and_structured_errors" {
         missing_json.value.object.get("error").?.object.get("code").?.string,
     );
 }
+
+test "m5_cli_proto_rtp_build_parse_json_and_wire_vector" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const output_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "rtp.raw" },
+    );
+    defer allocator.free(output_path);
+
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    var failure: Fail = .none;
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            output_path,
+            "--payload-type",
+            "96",
+            "--sequence",
+            "4660",
+            "--timestamp",
+            "0x01020304",
+            "--ssrc",
+            "deadbeef",
+            "--marker",
+            "--csrc",
+            "0xaabbccdd,0x01020304",
+            "--payload-hex",
+            "6869",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+    var build_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build.ctx.allocator,
+        t_build.stdoutText(),
+        .{},
+    );
+    defer build_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.rtp_contract,
+        build_json.value.object.get("contract").?.string,
+    );
+    const build_data = build_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("build", build_data.get("action").?.string);
+    try std.testing.expectEqualStrings(output_path, build_data.get("output").?.string);
+    try std.testing.expectEqual(@as(i64, 22), build_data.get("bytes").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), build_data.get("version").?.integer);
+    try std.testing.expectEqual(false, build_data.get("padding").?.bool);
+    try std.testing.expectEqual(true, build_data.get("marker").?.bool);
+    try std.testing.expectEqual(@as(i64, 96), build_data.get("payload_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 4660), build_data.get("sequence_number").?.integer);
+    try std.testing.expectEqual(@as(i64, 16_909_060), build_data.get("timestamp").?.integer);
+    try std.testing.expectEqual(@as(i64, 3_735_928_559), build_data.get("ssrc").?.integer);
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        build_data.get("csrc").?.array.items.len,
+    );
+    try std.testing.expectEqual(std.json.Value.null, build_data.get("extension").?);
+    try std.testing.expectEqualStrings("6869", build_data.get("payload_hex").?.string);
+
+    const expected = [_]u8{
+        0x82, 0xE0, 0x12, 0x34, 0x01, 0x02, 0x03, 0x04,
+        0xDE, 0xAD, 0xBE, 0xEF, 0xAA, 0xBB, 0xCC, 0xDD,
+        0x01, 0x02, 0x03, 0x04, 'h',  'i',
+    };
+    const wire = try std.Io.Dir.cwd().readFileAlloc(
+        t_build.ctx.io,
+        output_path,
+        allocator,
+        .limited(65_535),
+    );
+    defer allocator.free(wire);
+    try std.testing.expectEqualSlices(u8, &expected, wire);
+
+    const t_parse_json = try harness.TestHarness.init();
+    defer t_parse_json.deinit();
+    const parse_json_code = try run(
+        &t_parse_json.ctx,
+        &.{ "proto", "rtp", "parse", "--input", output_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_json_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse_json.ctx.allocator,
+        t_parse_json.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.rtp_contract,
+        parse_json.value.object.get("contract").?.string,
+    );
+    const parse_data = parse_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("parse", parse_data.get("action").?.string);
+    try std.testing.expectEqual(@as(i64, 22), parse_data.get("bytes").?.integer);
+    try std.testing.expectEqual(@as(i64, 96), parse_data.get("payload_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 4660), parse_data.get("sequence_number").?.integer);
+
+    const t_parse_human = try harness.TestHarness.init();
+    defer t_parse_human.deinit();
+    const parse_human_code = try run(
+        &t_parse_human.ctx,
+        &.{ "proto", "rtp", "parse", "--input", output_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_parse_human.stdoutText(), "RTP pt=96 seq=4660") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_parse_human.stdoutText(), "ssrc=0xdeadbeef") != null,
+    );
+}
+
+test "m5_cli_proto_rtp_extensions_padding_and_two_byte" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const one_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "rtp-one.raw" },
+    );
+    defer allocator.free(one_path);
+    const two_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "rtp-two.raw" },
+    );
+    defer allocator.free(two_path);
+
+    const t_one = try harness.TestHarness.init();
+    defer t_one.deinit();
+    var failure: Fail = .none;
+    const one_code = try run(
+        &t_one.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            one_path,
+            "--payload-type",
+            "111",
+            "--sequence",
+            "1",
+            "--timestamp",
+            "2",
+            "--ssrc",
+            "01020304",
+            "--extension-format",
+            "one-byte",
+            "--payload-hex",
+            "6f6b",
+            "--padding-len",
+            "3",
+            "--json",
+            "--",
+            "1=6d6964",
+            "3=01020304",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), one_code);
+    var one_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_one.ctx.allocator,
+        t_one.stdoutText(),
+        .{},
+    );
+    defer one_json.deinit();
+    const one_data = one_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 33), one_data.get("bytes").?.integer);
+    try std.testing.expectEqual(true, one_data.get("padding").?.bool);
+    try std.testing.expectEqual(@as(i64, 3), one_data.get("padding_length").?.integer);
+    try std.testing.expectEqualStrings("000003", one_data.get("padding_hex").?.string);
+    const one_extension = one_data.get("extension").?.object;
+    try std.testing.expectEqual(@as(i64, 48_862), one_extension.get("profile").?.integer);
+    try std.testing.expectEqualStrings("0xbede", one_extension.get("profile_hex").?.string);
+    try std.testing.expectEqualStrings("one-byte", one_extension.get("kind").?.string);
+    try std.testing.expectEqual(std.json.Value.null, one_extension.get("app_bits").?);
+    try std.testing.expectEqualStrings(
+        "126d69643301020304000000",
+        one_extension.get("raw_hex").?.string,
+    );
+    const one_elements = one_extension.get("elements").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), one_elements.len);
+    try std.testing.expectEqual(@as(i64, 1), one_elements[0].object.get("id").?.integer);
+    try std.testing.expectEqualStrings(
+        "6d6964",
+        one_elements[0].object.get("data_hex").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "end_of_data",
+        one_extension.get("stop_reason").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 12), one_extension.get("stop_offset").?.integer);
+
+    const t_one_parse = try harness.TestHarness.init();
+    defer t_one_parse.deinit();
+    const one_parse_code = try run(
+        &t_one_parse.ctx,
+        &.{ "proto", "rtp", "parse", "--input", one_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), one_parse_code);
+    try std.testing.expect(
+        std.mem.indexOf(
+            u8,
+            t_one_parse.stdoutText(),
+            "extension profile=0xbede kind=one-byte elements=2",
+        ) != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_one_parse.stdoutText(), "ext id=3 len=4") != null,
+    );
+
+    const t_two = try harness.TestHarness.init();
+    defer t_two.deinit();
+    const two_code = try run(
+        &t_two.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            two_path,
+            "--payload-type",
+            "96",
+            "--ssrc",
+            "01020304",
+            "--extension-format",
+            "two-byte",
+            "--extension-appbits",
+            "10",
+            "--json",
+            "--",
+            "1=6d6964",
+            "200=",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), two_code);
+    var two_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_two.ctx.allocator,
+        t_two.stdoutText(),
+        .{},
+    );
+    defer two_json.deinit();
+    const two_extension = two_json.value.object.get("data").?.object.get("extension").?.object;
+    try std.testing.expectEqual(@as(i64, 4106), two_extension.get("profile").?.integer);
+    try std.testing.expectEqualStrings("two-byte", two_extension.get("kind").?.string);
+    try std.testing.expectEqual(@as(i64, 10), two_extension.get("app_bits").?.integer);
+    try std.testing.expectEqualStrings(
+        "01036d6964c80000",
+        two_extension.get("raw_hex").?.string,
+    );
+}
+
+test "m5_cli_proto_rtp_help_and_structured_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const malformed_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "malformed-rtp.raw" },
+    );
+    defer allocator.free(malformed_path);
+    const missing_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "missing-rtp.raw" },
+    );
+    defer allocator.free(missing_path);
+
+    var failure: Fail = .none;
+    const t_help = try harness.TestHarness.init();
+    defer t_help.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(&t_help.ctx, &.{ "proto", "help" }, &failure),
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_help.stdoutText(), "Protocols: dhcp6, rtp") != null,
+    );
+
+    const t_subhelp = try harness.TestHarness.init();
+    defer t_subhelp.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(&t_subhelp.ctx, &.{ "proto", "rtp", "help" }, &failure),
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_subhelp.stdoutText(), "Commands: parse, build, help") != null,
+    );
+
+    const t_bad_type = try harness.TestHarness.init();
+    defer t_bad_type.deinit();
+    const bad_type_code = try run(
+        &t_bad_type.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            missing_path,
+            "--payload-type",
+            "128",
+            "--ssrc",
+            "01020304",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), bad_type_code);
+    var bad_type_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad_type.ctx.allocator,
+        t_bad_type.stderrText(),
+        .{},
+    );
+    defer bad_type_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_arguments",
+        bad_type_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_extension_error = try harness.TestHarness.init();
+    defer t_extension_error.deinit();
+    const extension_error_code = try run(
+        &t_extension_error.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            missing_path,
+            "--payload-type",
+            "96",
+            "--ssrc",
+            "01020304",
+            "--extension-data",
+            "00",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), extension_error_code);
+
+    const t_appbits_error = try harness.TestHarness.init();
+    defer t_appbits_error.deinit();
+    const appbits_error_code = try run(
+        &t_appbits_error.ctx,
+        &.{
+            "proto",
+            "rtp",
+            "build",
+            "--output",
+            missing_path,
+            "--payload-type",
+            "96",
+            "--ssrc",
+            "01020304",
+            "--extension-format",
+            "one-byte",
+            "--extension-appbits",
+            "1",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), appbits_error_code);
+
+    try std.Io.Dir.cwd().writeFile(t_bad_type.ctx.io, .{
+        .sub_path = malformed_path,
+        .data = &[_]u8{ 0x80, 0x60 },
+    });
+    const t_malformed = try harness.TestHarness.init();
+    defer t_malformed.deinit();
+    const malformed_code = try run(
+        &t_malformed.ctx,
+        &.{ "proto", "rtp", "parse", "--input", malformed_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), malformed_code);
+    var malformed_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_malformed.ctx.allocator,
+        t_malformed.stderrText(),
+        .{},
+    );
+    defer malformed_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_rtp",
+        malformed_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_missing = try harness.TestHarness.init();
+    defer t_missing.deinit();
+    const missing_code = try run(
+        &t_missing.ctx,
+        &.{ "proto", "rtp", "parse", "--input", missing_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), missing_code);
+    var missing_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_missing.ctx.allocator,
+        t_missing.stderrText(),
+        .{},
+    );
+    defer missing_json.deinit();
+    try std.testing.expectEqualStrings(
+        "io_error",
+        missing_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}

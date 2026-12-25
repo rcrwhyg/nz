@@ -2,7 +2,8 @@
 
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
   （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
-  线格式编解码、SDK 与 `nz proto dhcp6` 已实现
+  线格式编解码、SDK 与 `nz proto dhcp6` 已实现；第二个单元 RTP/RFC 8285
+  已实现
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -329,6 +330,18 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 本单元只覆盖 sans-I/O 线格式和构造/解析；客户端/服务端/中继状态机、
   重传、RKAP 认证与实际收发留作后续单元。
 - 详细契约、验收和非范围见 [spec/modern/m5-dhcpv6.md](../spec/modern/m5-dhcpv6.md)。
+
+**M5 单元 2 落地（RTP 与 RFC 8285 头扩展）**
+- `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，
+  并按 RFC 8285 解析/构造 one-byte 与 two-byte 通用头扩展。
+- `src/cli/proto_rtp.zig` 接入 `nz proto rtp parse|build`，输出 `nz.rtp.v1`
+  JSON 和统一结构化错误；公共 SDK 经 `nz_net.sdk.protocol.rtp` 使用同一实现。
+- 未知 profile 保留原始字节；RFC 8285 提前终止原因、停止偏移、padding 计数、
+  65,535 字节包上限和 256 元素上限均有测试与确定性变异 fuzz 覆盖。
+- 本机 TShark 5.0.1 已对 RTP 固定头、marker、PT、seq、timestamp、SSRC、
+  `0xbede` one-byte 扩展、padding 和 payload 做字段交叉验证。
+- 本单元不含 RTCP、RTP/RTCP 复用、具体 payload、SRTP/DTLS 或媒体状态机；
+  详细契约见 [spec/modern/m5-rtp.md](../spec/modern/m5-rtp.md)。
 
 ### M6：TUI 与 native GUI（闸 6）
 

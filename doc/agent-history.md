@@ -1154,6 +1154,12 @@
   `nz proto dhcp6 parse|build` 共用实现并输出 `nz.dhcp6.v1`。当前范围止于
   线格式与构造/解析，状态机、重传、RKAP 验证和实际收发留作后续单元；详见
   `spec/modern/m5-dhcpv6.md`。
+- M5 第二个协议单元已实现：`nz_net.pkt.rtp` 按 RFC 3550/8285 提供 RTP
+  固定头、CSRC、单个头扩展、padding 与 one-byte/two-byte 通用扩展编解码；
+  `nz proto rtp parse|build` 输出 `nz.rtp.v1`，SDK 入口为
+  `sdk.protocol.rtp`；本机 TShark 已核对固定头和 `0xbede` 扩展字段。当前不含
+  RTCP、RTP/RTCP 复用、payload 编解码、SRTP/DTLS 或媒体状态机；详见
+  `spec/modern/m5-rtp.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
