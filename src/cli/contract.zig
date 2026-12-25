@@ -47,6 +47,9 @@ pub const lab_filter_contract = "nz.lab.filter.v1";
 /// M4 时间轴回放契约名。
 pub const lab_replay_contract = "nz.lab.replay.v1";
 
+/// M5 DHCPv6 线格式解析与构造契约名。
+pub const dhcp6_contract = "nz.dhcp6.v1";
+
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
     /// 默认现代命令和机器接口。
@@ -472,4 +475,5 @@ test "m1_contract_version_constants" {
     try std.testing.expectEqual(RiskLevel.high, .high);
     try std.testing.expectEqual(CapabilityProfile.lab, CapabilityProfile.parse("lab").?);
     try std.testing.expectEqualStrings("ephemeral", Retention.ephemeral.text());
+    try std.testing.expectEqualStrings("nz.dhcp6.v1", dhcp6_contract);
 }

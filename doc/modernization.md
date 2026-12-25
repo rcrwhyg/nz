@@ -1,8 +1,8 @@
 # 对齐后的现代化改造指导
 
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
-  （`bd3af51`，macOS 特权探针修复 `d76b021`）；Ubuntu CI 通过，macOS CI
-  重跑排队中；尚未进入 M5
+  （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
+  线格式编解码、SDK 与 `nz proto dhcp6` 已实现
 - 生效点：闸 5 完整收口并打第一阶段 tag 之后（已满足）
 - 主线顺序：`闸 5 → 第一阶段 tag → M0 → M1 → M2 → M3 → M4 → M5 → 闸 6/M6（TUI/GUI）→ M7`
 - 关联：[evolution.md](evolution.md)、[interface-architecture.md](interface-architecture.md)、[architecture.md](architecture.md)、[gaps.md](gaps.md)
@@ -315,6 +315,20 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 
 **代表场景**
 选取一个新准入的现代协议，完成抓包/构造、结构化展示、协议字段过滤和故障包处理，并与外部实现或标准样本互操作；同一能力可经 SDK 和 CLI 使用。
+
+**M5 单元 1 落地（DHCPv6 线格式）**
+- `nz_net.pkt.dhcp6` 按 RFC 9915 / STD 102 实现客户端/服务端与 Relay 消息、
+  DUID、IA_NA/IA_PD、IAADDR、IAPREFIX、ORO、Status 及常见选项编解码；IA_TA、
+  Server Unicast 和 UseMulticast 作为 RFC 9915 废弃项保留只读分析识别。
+- `src/cli/proto.zig` 与 `src/cli/proto_dhcp6.zig` 接入
+  `nz proto dhcp6 parse|build`，参数走 `nz-arg`，输出 `nz.dhcp6.v1` JSON 与
+  统一结构化错误。
+- 库与 CLI 共用 `nz_net.sdk.protocol.dhcp6`，带 65,535 字节消息、512 选项、
+  8 层 Relay 嵌套和 DUID 3-130 字节限额，以及确定性变异 fuzz 测试。
+- 本机 TShark 5.0.1 已对 Solicit 和 Relay-forward 代表捕获做字段交叉验证。
+- 本单元只覆盖 sans-I/O 线格式和构造/解析；客户端/服务端/中继状态机、
+  重传、RKAP 认证与实际收发留作后续单元。
+- 详细契约、验收和非范围见 [spec/modern/m5-dhcpv6.md](../spec/modern/m5-dhcpv6.md)。
 
 ### M6：TUI 与 native GUI（闸 6）
 

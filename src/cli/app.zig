@@ -5,6 +5,7 @@ const build_options = @import("build_options");
 const api = @import("api.zig");
 const contract = @import("contract.zig");
 const lab_command = @import("lab.zig");
+const proto_command = @import("proto.zig");
 const protocol = @import("protocol.zig");
 const runtime = @import("runtime.zig");
 const security = @import("security.zig");
@@ -75,6 +76,7 @@ fn runModern(
     if (std.mem.eql(u8, command, "form")) return commandScalarView(ctx, rest, .form);
     if (std.mem.eql(u8, command, "run")) return commandRun(ctx, rest);
     if (std.mem.eql(u8, command, "lab")) return lab_command.run(ctx, rest);
+    if (std.mem.eql(u8, command, "proto")) return proto_command.run(ctx, rest);
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try ctx.stdout.print("nz {s}\n", .{version.version});
         return 0;
@@ -82,7 +84,7 @@ fn runModern(
     if (std.mem.eql(u8, command, "help") or std.mem.eql(u8, command, "--help")) {
         try ctx.stdout.writeAll(
             "Usage: nz [--profile modern] <command>\n" ++
-                "Commands: catalog, schema, doc, complete, form, run, lab, version\n",
+                "Commands: catalog, schema, doc, complete, form, run, lab, proto, version\n",
         );
         return 0;
     }
@@ -1478,6 +1480,422 @@ test "m4_cli_lab_help_and_structured_errors" {
     const missing_code = try run(
         &t_missing.ctx,
         &.{ "lab", "analyze", "--input", missing_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), missing_code);
+    var missing_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_missing.ctx.allocator,
+        t_missing.stderrText(),
+        .{},
+    );
+    defer missing_json.deinit();
+    try std.testing.expectEqualStrings(
+        "io_error",
+        missing_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+test "m5_cli_proto_dhcp6_build_parse_json_and_wire_vector" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const output_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "solicit.raw" },
+    );
+    defer allocator.free(output_path);
+
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    var failure: Fail = .none;
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "build",
+            "--output",
+            output_path,
+            "--type",
+            "solicit",
+            "--transaction-id",
+            "123456",
+            "--json",
+            "--",
+            "1=0003000102005e100001",
+            "8=0000",
+            "3=000000010000000000000000",
+            "6=00170018",
+            "14=",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+    var build_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build.ctx.allocator,
+        t_build.stdoutText(),
+        .{},
+    );
+    defer build_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.dhcp6_contract,
+        build_json.value.object.get("contract").?.string,
+    );
+    const build_data = build_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("build", build_data.get("action").?.string);
+    try std.testing.expectEqualStrings(output_path, build_data.get("output").?.string);
+    try std.testing.expectEqual(@as(i64, 52), build_data.get("bytes").?.integer);
+    try std.testing.expectEqualStrings("client_server", build_data.get("kind").?.string);
+    try std.testing.expectEqualStrings(
+        "solicit",
+        build_data.get("message_type").?.object.get("name").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "0x123456",
+        build_data.get("transaction_id").?.string,
+    );
+
+    const build_option_entries = build_data.get("options").?.array.items;
+    try std.testing.expectEqual(@as(usize, 5), build_option_entries.len);
+    try std.testing.expectEqualStrings(
+        "ll",
+        build_option_entries[0].object.get("decoded").?.object.get("kind").?.string,
+    );
+    const requested = build_option_entries[3].object.get("decoded").?.array.items;
+    try std.testing.expectEqual(@as(i64, 23), requested[0].integer);
+    try std.testing.expectEqual(@as(i64, 24), requested[1].integer);
+
+    const expected = [_]u8{
+        0x01, 0x12, 0x34, 0x56,
+        0x00, 0x01, 0x00, 0x0a,
+        0x00, 0x03, 0x00, 0x01,
+        0x02, 0x00, 0x5e, 0x10,
+        0x00, 0x01, 0x00, 0x08,
+        0x00, 0x02, 0x00, 0x00,
+        0x00, 0x03, 0x00, 0x0c,
+        0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00,
+        0x00, 0x06, 0x00, 0x04,
+        0x00, 0x17, 0x00, 0x18,
+        0x00, 0x0e, 0x00, 0x00,
+    };
+    const wire = try std.Io.Dir.cwd().readFileAlloc(
+        t_build.ctx.io,
+        output_path,
+        allocator,
+        .limited(65_535),
+    );
+    defer allocator.free(wire);
+    try std.testing.expectEqualSlices(u8, &expected, wire);
+
+    const t_parse_json = try harness.TestHarness.init();
+    defer t_parse_json.deinit();
+    const parse_json_code = try run(
+        &t_parse_json.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", output_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_json_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse_json.ctx.allocator,
+        t_parse_json.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.dhcp6_contract,
+        parse_json.value.object.get("contract").?.string,
+    );
+    const parse_data = parse_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("parse", parse_data.get("action").?.string);
+    try std.testing.expectEqualStrings(
+        "0x123456",
+        parse_data.get("transaction_id").?.string,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 5),
+        parse_data.get("options").?.array.items.len,
+    );
+
+    const t_parse_human = try harness.TestHarness.init();
+    defer t_parse_human.deinit();
+    const parse_human_code = try run(
+        &t_parse_human.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", output_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_parse_human.stdoutText(), "DHCPv6 solicit (1)") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_parse_human.stdoutText(), "xid=0x123456") != null,
+    );
+}
+
+test "m5_cli_proto_dhcp6_relay_and_obsolete_options" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const relay_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "relay.raw" },
+    );
+    defer allocator.free(relay_path);
+    const obsolete_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "obsolete.raw" },
+    );
+    defer allocator.free(obsolete_path);
+
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    var failure: Fail = .none;
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "build",
+            "--output",
+            relay_path,
+            "--type",
+            "relay-forward",
+            "--hop-count",
+            "1",
+            "--link-address",
+            "2001:db8::1",
+            "--peer-address",
+            "fe80::1",
+            "--json",
+            "--",
+            "9=01000001",
+            "18=65746830",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+
+    const t_parse = try harness.TestHarness.init();
+    defer t_parse.deinit();
+    const parse_code = try run(
+        &t_parse.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", relay_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse.ctx.allocator,
+        t_parse.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    const data = parse_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("relay", data.get("kind").?.string);
+    try std.testing.expectEqualStrings(
+        "relay-forward",
+        data.get("message_type").?.object.get("name").?.string,
+    );
+    try std.testing.expectEqual(std.json.Value.null, data.get("transaction_id").?);
+    const relay = data.get("relay").?.object;
+    try std.testing.expectEqual(@as(i64, 1), relay.get("hop_count").?.integer);
+    try std.testing.expectEqualStrings("2001:db8::1", relay.get("link_address").?.string);
+    try std.testing.expectEqualStrings("fe80::1", relay.get("peer_address").?.string);
+    const options = data.get("options").?.array.items;
+    const relay_message = options[0].object.get("decoded").?.object;
+    try std.testing.expectEqualStrings("01000001", relay_message.get("nested_hex").?.string);
+    const nested = relay_message.get("message").?.object;
+    try std.testing.expectEqualStrings(
+        "solicit",
+        nested.get("message_type").?.object.get("name").?.string,
+    );
+    try std.testing.expectEqual(@as(usize, 0), nested.get("options").?.array.items.len);
+
+    const obsolete_wire = [_]u8{
+        1, 0,  0, 1,
+        0, 4,  0, 0,
+        0, 12, 0, 0,
+    };
+    try std.Io.Dir.cwd().writeFile(t_parse.ctx.io, .{
+        .sub_path = obsolete_path,
+        .data = &obsolete_wire,
+    });
+    const t_obsolete = try harness.TestHarness.init();
+    defer t_obsolete.deinit();
+    const obsolete_code = try run(
+        &t_obsolete.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", obsolete_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), obsolete_code);
+    var obsolete_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_obsolete.ctx.allocator,
+        t_obsolete.stdoutText(),
+        .{},
+    );
+    defer obsolete_json.deinit();
+    const obsolete_options = obsolete_json.value.object.get("data").?.object.get("options").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), obsolete_options.len);
+    try std.testing.expect(
+        obsolete_options[0].object.get("obsolete").?.bool,
+    );
+    try std.testing.expect(
+        obsolete_options[1].object.get("obsolete").?.bool,
+    );
+}
+
+test "m5_cli_proto_dhcp6_help_and_structured_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const malformed_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "malformed.raw" },
+    );
+    defer allocator.free(malformed_path);
+    const missing_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "missing.raw" },
+    );
+    defer allocator.free(missing_path);
+
+    var failure: Fail = .none;
+    const t_help = try harness.TestHarness.init();
+    defer t_help.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(&t_help.ctx, &.{ "proto", "help" }, &failure),
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_help.stdoutText(), "Protocols: dhcp6") != null,
+    );
+
+    const t_subhelp = try harness.TestHarness.init();
+    defer t_subhelp.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(&t_subhelp.ctx, &.{ "proto", "dhcp6", "help" }, &failure),
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_subhelp.stdoutText(), "Commands: parse, build, help") != null,
+    );
+
+    const t_top_help = try harness.TestHarness.init();
+    defer t_top_help.deinit();
+    try std.testing.expectEqual(
+        @as(i32, 0),
+        try run(&t_top_help.ctx, &.{"help"}, &failure),
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_top_help.stdoutText(), "lab, proto, version") != null,
+    );
+
+    const t_relay_error = try harness.TestHarness.init();
+    defer t_relay_error.deinit();
+    const relay_error_code = try run(
+        &t_relay_error.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "build",
+            "--type",
+            "relay-forward",
+            "--peer-address",
+            "fe80::1",
+            "--json",
+            "--",
+            "9=01000001",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), relay_error_code);
+    var relay_error = try std.json.parseFromSlice(
+        std.json.Value,
+        t_relay_error.ctx.allocator,
+        t_relay_error.stderrText(),
+        .{},
+    );
+    defer relay_error.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_arguments",
+        relay_error.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_option_error = try harness.TestHarness.init();
+    defer t_option_error.deinit();
+    const option_error_code = try run(
+        &t_option_error.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "build",
+            "--output",
+            missing_path,
+            "--type",
+            "solicit",
+            "--json",
+            "--",
+            "1=ABC",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), option_error_code);
+
+    const t_missing_equals = try harness.TestHarness.init();
+    defer t_missing_equals.deinit();
+    const missing_equals_code = try run(
+        &t_missing_equals.ctx,
+        &.{
+            "proto",
+            "dhcp6",
+            "build",
+            "--output",
+            missing_path,
+            "--type",
+            "solicit",
+            "--json",
+            "--",
+            "14",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), missing_equals_code);
+
+    try std.Io.Dir.cwd().writeFile(t_option_error.ctx.io, .{
+        .sub_path = malformed_path,
+        .data = &[_]u8{ 1, 0, 0 },
+    });
+    const t_malformed = try harness.TestHarness.init();
+    defer t_malformed.deinit();
+    const malformed_code = try run(
+        &t_malformed.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", malformed_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), malformed_code);
+    var malformed_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_malformed.ctx.allocator,
+        t_malformed.stderrText(),
+        .{},
+    );
+    defer malformed_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_dhcp6",
+        malformed_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_missing = try harness.TestHarness.init();
+    defer t_missing.deinit();
+    const missing_code = try run(
+        &t_missing.ctx,
+        &.{ "proto", "dhcp6", "parse", "--input", missing_path, "--json" },
         &failure,
     );
     try std.testing.expectEqual(@as(i32, 1), missing_code);

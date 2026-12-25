@@ -85,6 +85,16 @@ pub const golden = struct {
     }
 };
 
+/// M5 协议包公共入口。
+pub const protocol = struct {
+    /// DHCPv6（STD 102 / RFC 9915）线格式编解码。
+    pub const dhcp6 = pkt.dhcp6;
+    /// 解码后的 DHCPv6 消息。
+    pub const Dhcp6Message = pkt.dhcp6.DecodedPacket;
+    /// DHCPv6 DUID。
+    pub const Dhcp6Duid = pkt.dhcp6.Duid;
+};
+
 /// M4 确定性实验室与 PCAPNG SDK 入口。
 pub const deterministic = struct {
     /// 实验室资源上限。
@@ -179,4 +189,34 @@ test "m4_nz_net_sdk_deterministic_lab" {
     try std.testing.expectEqual(@as(usize, 1), analysis.flows.len);
     try std.testing.expect(analysis.flows[0].handshake_complete);
     try std.testing.expect(analysis.flows[0].http != null);
+}
+
+test "m5_nz_net_sdk_dhcp6" {
+    const allocator = std.testing.allocator;
+    const client_duid = [_]u8{
+        0, 3, 0, 1, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x01,
+    };
+    const options = [_]protocol.dhcp6.Option{
+        .{ .code = protocol.dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = protocol.dhcp6.option_code.rapid_commit, .data = &.{} },
+    };
+    const wire = try protocol.dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x010203,
+        .options = &options,
+    } });
+    defer allocator.free(wire);
+
+    var message: protocol.Dhcp6Message = try protocol.dhcp6.decode(allocator, wire, .{});
+    defer message.deinit();
+    try std.testing.expectEqual(
+        @as(u8, 1),
+        message.message_type.asU8(),
+    );
+    try std.testing.expectEqual(@as(u32, 0x010203), message.transaction_id);
+    const duid: protocol.Dhcp6Duid = try protocol.dhcp6.decodeDuid(
+        message.findOption(protocol.dhcp6.option_code.client_id).?,
+    );
+    try std.testing.expectEqual(@as(u16, 3), duid.duidType());
+    try std.testing.expectEqual(@as(u16, 1), duid.ll.hardware_type);
 }

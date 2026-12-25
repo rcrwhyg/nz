@@ -10,6 +10,7 @@
 | [m2-session-runtime.md](m2-session-runtime.md) | 协作式会话、流事件、背压、资源上限与秘密隔离 | implemented |
 | [m3-security-boundary.md](m3-security-boundary.md) | 能力 profile、目标授权、确认、dry-run、回执、隐私与 compat 收口 | implemented |
 | [m4-deterministic-lab.md](m4-deterministic-lab.md) | 固定种子场景、PCAPNG 读写、IP/TCP 流分析、过滤导出、改写与回放 | implemented（`bd3af51`；macOS 路径修复 `d76b021`） |
+| [m5-dhcpv6.md](m5-dhcpv6.md) | DHCPv6 线格式编解码、资源限额、SDK 与 `nz proto dhcp6` | implemented |
 
 M0 的逐工具去向表见 [doc/modern-disposition.md](../../doc/modern-disposition.md)。
 规范数据在 [dispositions.json](dispositions.json)，由
