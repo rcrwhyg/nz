@@ -12,6 +12,7 @@
 | [m4-deterministic-lab.md](m4-deterministic-lab.md) | 固定种子场景、PCAPNG 读写、IP/TCP 流分析、过滤导出、改写与回放 | implemented（`bd3af51`；macOS 路径修复 `d76b021`） |
 | [m5-dhcpv6.md](m5-dhcpv6.md) | DHCPv6 线格式编解码、资源限额、SDK 与 `nz proto dhcp6` | implemented |
 | [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md) | DHCPv6 角色化语义校验、问题列表与 `nz proto dhcp6 validate` | implemented |
+| [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md) | DHCPv6 sans-I/O 客户端状态机、重传调度与 M4 分析回放闭环 | implemented |
 | [m5-rtp.md](m5-rtp.md) | RTP 数据包、RFC 8285 头扩展、padding、SDK 与 `nz proto rtp` | frozen（范围调整前实现） |
 | [m5-roadmap.md](m5-roadmap.md) | M5 活动队列、依赖门、已暂停 RTC/流媒体范围 | active |
 | [rivulet-requirements.md](rivulet-requirements.md) | 给 `rivulet` 的共享库能力、拆库、API、测试与发布需求 | active |

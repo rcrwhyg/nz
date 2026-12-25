@@ -18,6 +18,9 @@ const ipfrag = @import("pkt/ipfrag.zig");
 const pcapng = @import("sys/pcapng.zig");
 const reasm = @import("pkt/reasm.zig");
 const tcp = @import("pkt/tcp.zig");
+const udp_pkt = @import("pkt/udp.zig");
+const dhcp6 = @import("pkt/dhcp6.zig");
+const dhcp6_validation = @import("pkt/dhcp6_validation.zig");
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
@@ -29,6 +32,7 @@ pub const Limits = struct {
     max_frames: usize = 1_000_000,
     max_frame_bytes: usize = 16 << 20,
     max_flows: usize = 1024,
+    max_dhcp6_exchanges: usize = 1024,
     max_stream_bytes: usize = 4 << 20,
     max_ip_groups: usize = 4096,
     max_ip_fragments_per_group: usize = 128,
@@ -139,6 +143,38 @@ pub const FlowSummary = struct {
     http: ?HttpQuery,
 };
 
+/// 单帧摘要中的 DHCPv6 视图。
+pub const Dhcp6FrameSummary = struct {
+    message_type: u8,
+    transaction_id: ?u32,
+    valid: bool,
+    error_count: u32,
+    warning_count: u32,
+};
+
+/// 按 transaction-id 与客户端 IPv6 地址聚合的 DHCPv6 事务摘要。
+pub const Dhcp6ExchangeSummary = struct {
+    transaction_id: u32,
+    client_ip: ip.Ipv6Address,
+    server_ip: ?ip.Ipv6Address = null,
+    request_type: ?u8 = null,
+    last_response_type: ?u8 = null,
+    messages: u32,
+    valid_messages: u32,
+    invalid_messages: u32,
+    client_messages: u32,
+    server_messages: u32,
+    retransmissions: u32,
+    saw_advertise: bool,
+    saw_reply: bool,
+    rapid_commit: bool,
+    status_code: ?u16 = null,
+    first_frame: usize,
+    last_frame: usize,
+    started_timestamp_ns: u64,
+    last_timestamp_ns: u64,
+};
+
 /// 全捕获分析指标。
 pub const Metrics = struct {
     total_frames: u64 = 0,
@@ -153,6 +189,12 @@ pub const Metrics = struct {
     out_of_order_segments: u64 = 0,
     missing_bytes: u64 = 0,
     timeline_disorder: u64 = 0,
+    dhcp6_messages: u64 = 0,
+    dhcp6_valid_messages: u64 = 0,
+    dhcp6_invalid_messages: u64 = 0,
+    dhcp6_relay_messages: u64 = 0,
+    dhcp6_exchange_count: u64 = 0,
+    dhcp6_retransmissions: u64 = 0,
 };
 
 /// PCAPNG 分析结果；`deinit` 释放全部内部内存。
@@ -160,6 +202,7 @@ pub const Analysis = struct {
     arena: std.heap.ArenaAllocator,
     capture: pcapng.Capture,
     flows: []FlowSummary,
+    dhcp6_exchanges: []Dhcp6ExchangeSummary,
     metrics: Metrics,
 
     /// 释放捕获与分析内存。
@@ -221,6 +264,7 @@ pub const FrameSummary = struct {
     tcp_acknowledgement: ?u32 = null,
     tcp_flags: ?u8 = null,
     payload_length: ?usize = null,
+    dhcp6: ?Dhcp6FrameSummary = null,
 };
 
 /// 确定性 SplitMix64 PRNG。
@@ -874,13 +918,49 @@ fn analyzeOwnedCapture(
         .arena = arena,
         .capture = owned_capture,
         .flows = data.flows,
+        .dhcp6_exchanges = data.dhcp6_exchanges,
         .metrics = data.metrics,
     };
 }
 
 const AnalysisData = struct {
     flows: []FlowSummary,
+    dhcp6_exchanges: []Dhcp6ExchangeSummary,
     metrics: Metrics,
+};
+
+const Dhcp6ExchangeKey = struct {
+    transaction_id: u32,
+    client_octets: [16]u8,
+};
+
+const Dhcp6ExchangeBuild = struct {
+    key: Dhcp6ExchangeKey,
+    server_ip: ?ip.Ipv6Address = null,
+    request_type: ?u8 = null,
+    last_response_type: ?u8 = null,
+    messages: u32 = 0,
+    invalid_messages: u32 = 0,
+    client_messages: u32 = 0,
+    server_messages: u32 = 0,
+    client_seen_mask: u16 = 0,
+    retransmissions: u32 = 0,
+    client_included_id: ?bool = null,
+    saw_advertise: bool = false,
+    saw_reply: bool = false,
+    rapid_commit: bool = false,
+    status_code: ?u16 = null,
+    first_frame: usize = 0,
+    last_frame: usize = 0,
+    started_timestamp_ns: u64 = 0,
+    last_timestamp_ns: u64 = 0,
+};
+
+const Dhcp6Direction = enum {
+    client_request,
+    server_response,
+    relay,
+    unknown,
 };
 
 const Endpoint = struct {
@@ -951,11 +1031,44 @@ const FlowBuild = struct {
     ip_packets: u32 = 0,
 };
 
+const UdpView = struct {
+    source_port: u16,
+    destination_port: u16,
+    payload: []const u8,
+};
+
+fn parseUdpView(bytes: []const u8) ?UdpView {
+    if (bytes.len < 8) return null;
+    const length: usize = std.mem.readInt(u16, bytes[4..6], .big);
+    if (length < 8 or length > bytes.len) return null;
+    return .{
+        .source_port = std.mem.readInt(u16, bytes[0..2], .big),
+        .destination_port = std.mem.readInt(u16, bytes[2..4], .big),
+        .payload = bytes[8..length],
+    };
+}
+
+fn dhcp6Direction(message_type: u8) Dhcp6Direction {
+    return switch (message_type) {
+        1, 3, 4, 5, 6, 8, 9, 11 => .client_request,
+        2, 7, 10 => .server_response,
+        12, 13 => .relay,
+        else => .unknown,
+    };
+}
+
+fn dhcp6PortPair(udp: UdpView) bool {
+    return udp.source_port == 546 or udp.source_port == 547 or
+        udp.destination_port == 546 or udp.destination_port == 547;
+}
+
 const AnalysisContext = struct {
     allocator: std.mem.Allocator,
     limits: Limits,
     flows: *std.ArrayList(FlowBuild),
     flow_map: *std.AutoHashMapUnmanaged(FlowKey, usize),
+    dhcp6_exchanges: *std.ArrayList(Dhcp6ExchangeBuild),
+    dhcp6_map: *std.AutoHashMapUnmanaged(Dhcp6ExchangeKey, usize),
     metrics: *Metrics,
 
     fn ingestPacket(
@@ -1023,6 +1136,150 @@ const AnalysisContext = struct {
         flow.ip_packets += 1;
         self.metrics.tcp_segments += 1;
     }
+
+    fn ingestDhcp6Packet(
+        self: *AnalysisContext,
+        frame: []const u8,
+        dlt: conv.Dlt,
+        timestamp_ns: u64,
+        frame_index: usize,
+    ) err.Error!void {
+        const ip_bytes = extractIpBytes(dlt, frame) orelse return;
+        if (ip_bytes.len == 0 or (ip_bytes[0] >> 4) != 6) return;
+        const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return;
+        const scan = ipv6.scanExtensions(
+            decoded.packet.next_header,
+            decoded.packet.payload,
+        ) catch return;
+        if (scan.has_fragment_header or scan.next_protocol != 17) return;
+        const udp = parseUdpView(decoded.packet.payload[scan.payload_offset..]) orelse
+            return;
+        if (!dhcp6PortPair(udp)) return;
+
+        self.metrics.dhcp6_messages += 1;
+        var packet = dhcp6.decode(self.allocator, udp.payload, .{}) catch {
+            self.metrics.dhcp6_invalid_messages += 1;
+            return;
+        };
+        defer packet.deinit();
+
+        const direction = dhcp6Direction(packet.message_type.asU8());
+        if (direction == .relay) {
+            self.metrics.dhcp6_relay_messages += 1;
+            var result = try dhcp6_validation.validate(
+                self.allocator,
+                &packet,
+                .relay,
+                .{},
+            );
+            defer result.deinit();
+            if (result.valid()) {
+                self.metrics.dhcp6_valid_messages += 1;
+            } else {
+                self.metrics.dhcp6_invalid_messages += 1;
+            }
+            return;
+        }
+        if (direction == .unknown) {
+            self.metrics.dhcp6_invalid_messages += 1;
+            return;
+        }
+
+        const client_address = if (direction == .client_request)
+            decoded.packet.source
+        else
+            decoded.packet.destination;
+        const key = Dhcp6ExchangeKey{
+            .transaction_id = packet.transaction_id,
+            .client_octets = client_address.octets,
+        };
+        const gop = self.dhcp6_map.getOrPut(self.allocator, key) catch
+            return err.Error.OutOfMemory;
+        if (!gop.found_existing) {
+            if (self.dhcp6_exchanges.items.len >=
+                self.limits.max_dhcp6_exchanges)
+            {
+                return err.Error.InvalidParameter;
+            }
+            const exchange_index = self.dhcp6_exchanges.items.len;
+            self.dhcp6_exchanges.append(self.allocator, .{
+                .key = key,
+                .first_frame = frame_index,
+                .last_frame = frame_index,
+                .started_timestamp_ns = timestamp_ns,
+                .last_timestamp_ns = timestamp_ns,
+            }) catch return err.Error.OutOfMemory;
+            gop.value_ptr.* = exchange_index;
+        }
+        const exchange = &self.dhcp6_exchanges.items[gop.value_ptr.*];
+        if (timestamp_ns < exchange.started_timestamp_ns) {
+            exchange.started_timestamp_ns = timestamp_ns;
+        }
+        if (timestamp_ns > exchange.last_timestamp_ns) {
+            exchange.last_timestamp_ns = timestamp_ns;
+        }
+        if (frame_index < exchange.first_frame) exchange.first_frame = frame_index;
+        if (frame_index > exchange.last_frame) exchange.last_frame = frame_index;
+        exchange.messages += 1;
+
+        if (direction == .client_request) {
+            exchange.client_messages += 1;
+            if (exchange.request_type == null) {
+                exchange.request_type = packet.message_type.asU8();
+            }
+            if (exchange.client_included_id == null) {
+                exchange.client_included_id = packet.hasOption(
+                    dhcp6.option_code.client_id,
+                );
+            }
+            const code = packet.message_type.asU8();
+            if (code >= 1 and code <= 11) {
+                const shift: u4 = @intCast(code - 1);
+                const bit: u16 = @as(u16, 1) << shift;
+                if ((exchange.client_seen_mask & bit) != 0) {
+                    exchange.retransmissions += 1;
+                } else {
+                    exchange.client_seen_mask |= bit;
+                }
+            }
+        } else {
+            exchange.server_messages += 1;
+            exchange.server_ip = decoded.packet.source;
+            exchange.last_response_type = packet.message_type.asU8();
+            if (packet.message_type.asU8() == 2) exchange.saw_advertise = true;
+            if (packet.message_type.asU8() == 7) {
+                exchange.saw_reply = true;
+                if (packet.hasOption(dhcp6.option_code.rapid_commit)) {
+                    exchange.rapid_commit = true;
+                }
+                if (packet.findOption(dhcp6.option_code.status_code)) |data| {
+                    if (dhcp6.decodeStatus(data)) |status| {
+                        exchange.status_code = status.code;
+                    } else |_| {}
+                }
+            }
+        }
+
+        const client_id_expected: ?bool =
+            if (direction == .server_response and
+            packet.message_type.asU8() == 7)
+                exchange.client_included_id
+            else
+                null;
+        var result = try dhcp6_validation.validate(
+            self.allocator,
+            &packet,
+            if (direction == .client_request) .server else .client,
+            .{ .client_id_expected = client_id_expected },
+        );
+        defer result.deinit();
+        if (result.valid()) {
+            self.metrics.dhcp6_valid_messages += 1;
+        } else {
+            self.metrics.dhcp6_invalid_messages += 1;
+            exchange.invalid_messages += 1;
+        }
+    }
 };
 
 fn analyzeCapture(
@@ -1057,18 +1314,27 @@ fn analyzeCapture(
     var flows: std.ArrayList(FlowBuild) = .empty;
     var flow_map: std.AutoHashMapUnmanaged(FlowKey, usize) = .empty;
     defer flow_map.deinit(allocator);
+    var dhcp6_exchange_builds: std.ArrayList(Dhcp6ExchangeBuild) = .empty;
+    var dhcp6_exchange_map: std.AutoHashMapUnmanaged(
+        Dhcp6ExchangeKey,
+        usize,
+    ) = .empty;
+    defer dhcp6_exchange_map.deinit(allocator);
     var context = AnalysisContext{
         .allocator = allocator,
         .limits = limits,
         .flows = &flows,
         .flow_map = &flow_map,
+        .dhcp6_exchanges = &dhcp6_exchange_builds,
+        .dhcp6_map = &dhcp6_exchange_map,
         .metrics = &metrics,
     };
 
     for (capture.packets, 0..) |packet, packet_index| {
-        _ = packet_index;
         if (packet.data.len > limits.max_frame_bytes) return err.Error.InvalidParameter;
         if (packet.original_length > packet.data.len) metrics.truncated_frames += 1;
+        const timestamp = capture.timestampNanoseconds(packet) orelse
+            std.math.maxInt(u64);
         const interface = capture.interfaceForPacket(packet);
         const dlt = mapLinkType(interface.link_type) orelse {
             metrics.unsupported_frames += 1;
@@ -1085,10 +1351,24 @@ fn analyzeCapture(
         }
         const feed = try reassembler.*.?.push(packet.data);
         switch (feed) {
-            .passthrough => try context.ingestPacket(packet.data, dlt),
+            .passthrough => {
+                try context.ingestPacket(packet.data, dlt);
+                try context.ingestDhcp6Packet(
+                    packet.data,
+                    dlt,
+                    timestamp,
+                    packet_index,
+                );
+            },
             .packet => |assembled| {
                 metrics.reassembled_ip_packets += 1;
                 try context.ingestPacket(assembled, dlt);
+                try context.ingestDhcp6Packet(
+                    assembled,
+                    dlt,
+                    timestamp,
+                    packet_index,
+                );
             },
             .pending => {},
             .rejected => metrics.rejected_ip_fragments += 1,
@@ -1104,8 +1384,39 @@ fn analyzeCapture(
         metrics.out_of_order_segments += summaries[index].out_of_order_segments;
         metrics.missing_bytes += summaries[index].missing_bytes;
     }
+
+    const dhcp6_summaries = allocator.alloc(
+        Dhcp6ExchangeSummary,
+        dhcp6_exchange_builds.items.len,
+    ) catch return err.Error.OutOfMemory;
+    for (dhcp6_exchange_builds.items, 0..) |build, index| {
+        dhcp6_summaries[index] = .{
+            .transaction_id = build.key.transaction_id,
+            .client_ip = ip.Ipv6Address.fromBytes(build.key.client_octets),
+            .server_ip = build.server_ip,
+            .request_type = build.request_type,
+            .last_response_type = build.last_response_type,
+            .messages = build.messages,
+            .valid_messages = build.messages - build.invalid_messages,
+            .invalid_messages = build.invalid_messages,
+            .client_messages = build.client_messages,
+            .server_messages = build.server_messages,
+            .retransmissions = build.retransmissions,
+            .saw_advertise = build.saw_advertise,
+            .saw_reply = build.saw_reply,
+            .rapid_commit = build.rapid_commit,
+            .status_code = build.status_code,
+            .first_frame = build.first_frame,
+            .last_frame = build.last_frame,
+            .started_timestamp_ns = build.started_timestamp_ns,
+            .last_timestamp_ns = build.last_timestamp_ns,
+        };
+        metrics.dhcp6_retransmissions += build.retransmissions;
+    }
+    metrics.dhcp6_exchange_count = @intCast(dhcp6_summaries.len);
     return .{
         .flows = summaries,
+        .dhcp6_exchanges = dhcp6_summaries,
         .metrics = metrics,
     };
 }
@@ -2129,7 +2440,7 @@ pub fn timeline(
             .interface_id = interface.local_id,
             .link_type = interface.link_type,
         };
-        fillFrameSummary(&summary, interface.link_type, packet.data);
+        try fillFrameSummary(allocator, &summary, interface.link_type, packet.data);
         summaries[index] = summary;
     }
     std.mem.sort(FrameSummary, summaries, {}, timelineLessThan);
@@ -2144,10 +2455,11 @@ fn timelineLessThan(_: void, left: FrameSummary, right: FrameSummary) bool {
 }
 
 fn fillFrameSummary(
+    allocator: std.mem.Allocator,
     summary: *FrameSummary,
     link_type: pcapng.LinkType,
     frame: []const u8,
-) void {
+) err.Error!void {
     const dlt = mapLinkType(link_type) orelse return;
     const ip_bytes = extractIpBytes(dlt, frame) orelse return;
     if (ip_bytes.len == 0) return;
@@ -2162,6 +2474,8 @@ fn fillFrameSummary(
         summary.payload_length = decoded.payload.len;
         if (protocol == 6 and decoded.payload.len >= 20) {
             fillTcpSummary(summary, decoded.payload);
+        } else if (protocol == 17) {
+            try fillUdpSummary(allocator, summary, decoded.payload, false);
         }
     } else if (version == 6) {
         const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return;
@@ -2180,6 +2494,8 @@ fn fillFrameSummary(
         summary.payload_length = upper.len;
         if (scan.next_protocol == 6 and upper.len >= 20) {
             fillTcpSummary(summary, upper);
+        } else if (scan.next_protocol == 17) {
+            try fillUdpSummary(allocator, summary, upper, true);
         }
     }
 }
@@ -2194,6 +2510,74 @@ fn fillTcpSummary(summary: *FrameSummary, tcp_bytes: []const u8) void {
     summary.tcp_acknowledgement = header.acknowledgement_number;
     summary.tcp_flags = tcpFlagsByte(header);
     summary.payload_length = tcp_bytes.len - header_len;
+}
+
+fn fillUdpSummary(
+    allocator: std.mem.Allocator,
+    summary: *FrameSummary,
+    udp_bytes: []const u8,
+    allow_dhcp6: bool,
+) err.Error!void {
+    const udp = parseUdpView(udp_bytes) orelse return;
+    summary.source_port = udp.source_port;
+    summary.destination_port = udp.destination_port;
+    summary.payload_length = udp.payload.len;
+    if (!allow_dhcp6 or !dhcp6PortPair(udp)) return;
+
+    var packet = dhcp6.decode(allocator, udp.payload, .{}) catch {
+        summary.dhcp6 = .{
+            .message_type = if (udp.payload.len > 0) udp.payload[0] else 0,
+            .transaction_id = if (udp.payload.len >= 4)
+                (@as(u32, udp.payload[1]) << 16) |
+                    (@as(u32, udp.payload[2]) << 8) |
+                    @as(u32, udp.payload[3])
+            else
+                null,
+            .valid = false,
+            .error_count = 1,
+            .warning_count = 0,
+        };
+        return;
+    };
+    defer packet.deinit();
+
+    const direction = dhcp6Direction(packet.message_type.asU8());
+    if (direction == .unknown) {
+        summary.dhcp6 = .{
+            .message_type = packet.message_type.asU8(),
+            .transaction_id = if (packet.kind == .relay)
+                null
+            else
+                packet.transaction_id,
+            .valid = false,
+            .error_count = 1,
+            .warning_count = 0,
+        };
+        return;
+    }
+    const role: dhcp6_validation.Role = switch (direction) {
+        .client_request => .server,
+        .server_response => .client,
+        .relay => .relay,
+        .unknown => return,
+    };
+    var result = try dhcp6_validation.validate(
+        allocator,
+        &packet,
+        role,
+        .{},
+    );
+    defer result.deinit();
+    summary.dhcp6 = .{
+        .message_type = packet.message_type.asU8(),
+        .transaction_id = if (packet.kind == .relay)
+            null
+        else
+            packet.transaction_id,
+        .valid = result.valid(),
+        .error_count = @intCast(result.error_count),
+        .warning_count = @intCast(result.warning_count),
+    };
 }
 
 const ClassicPcapMagic = struct {
@@ -2666,6 +3050,308 @@ test "m4_classic_pcap_input_analysis_filter_and_replay_reader" {
     var file_capture = try readCaptureFile(std.testing.io, allocator, path, .{});
     defer file_capture.deinit();
     try std.testing.expectEqual(@as(usize, 1), file_capture.packets.len);
+}
+
+test "m4_dhcp6_analysis_exchanges_retransmissions_and_replay_fields" {
+    const allocator = std.testing.allocator;
+    const capture_bytes = try testDhcp6Capture(allocator);
+    defer allocator.free(capture_bytes);
+
+    var analysis = try analyze(allocator, capture_bytes, .{});
+    defer analysis.deinit();
+    try std.testing.expectEqual(@as(usize, 0), analysis.flows.len);
+    try std.testing.expectEqual(@as(usize, 3), analysis.dhcp6_exchanges.len);
+    try std.testing.expectEqual(@as(u64, 7), analysis.metrics.dhcp6_messages);
+    try std.testing.expectEqual(@as(u64, 6), analysis.metrics.dhcp6_valid_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.dhcp6_invalid_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.dhcp6_relay_messages);
+    try std.testing.expectEqual(@as(u64, 3), analysis.metrics.dhcp6_exchange_count);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.dhcp6_retransmissions);
+
+    const first = analysis.dhcp6_exchanges[0];
+    try std.testing.expectEqual(@as(u32, 0x123456), first.transaction_id);
+    try std.testing.expectEqual(@as(?u8, 1), first.request_type);
+    try std.testing.expectEqual(@as(?u8, 2), first.last_response_type);
+    try std.testing.expectEqual(@as(u32, 3), first.messages);
+    try std.testing.expectEqual(@as(u32, 2), first.client_messages);
+    try std.testing.expectEqual(@as(u32, 1), first.server_messages);
+    try std.testing.expectEqual(@as(u32, 1), first.retransmissions);
+    try std.testing.expect(first.saw_advertise);
+    try std.testing.expect(!first.saw_reply);
+    try std.testing.expectEqual(@as(u32, 0), first.invalid_messages);
+
+    const second = analysis.dhcp6_exchanges[1];
+    try std.testing.expectEqual(@as(u32, 0x654321), second.transaction_id);
+    try std.testing.expectEqual(@as(?u8, 3), second.request_type);
+    try std.testing.expectEqual(@as(?u8, 7), second.last_response_type);
+    try std.testing.expectEqual(@as(u32, 2), second.messages);
+    try std.testing.expectEqual(@as(u32, 0), second.retransmissions);
+    try std.testing.expect(second.saw_reply);
+
+    const third = analysis.dhcp6_exchanges[2];
+    try std.testing.expectEqual(@as(u32, 0x777777), third.transaction_id);
+    try std.testing.expectEqual(@as(?u8, null), third.request_type);
+    try std.testing.expectEqual(@as(?u8, 7), third.last_response_type);
+    try std.testing.expectEqual(@as(u32, 1), third.messages);
+    try std.testing.expectEqual(@as(u32, 1), third.invalid_messages);
+    try std.testing.expectEqual(@as(u32, 0), third.valid_messages);
+
+    const frames = try timeline(allocator, &analysis.capture, .{});
+    defer allocator.free(frames);
+    try std.testing.expectEqual(@as(usize, 7), frames.len);
+    try std.testing.expect(frames[0].dhcp6 != null);
+    try std.testing.expectEqual(@as(u8, 1), frames[0].dhcp6.?.message_type);
+    try std.testing.expectEqual(@as(?u32, 0x123456), frames[0].dhcp6.?.transaction_id);
+    try std.testing.expect(frames[0].dhcp6.?.valid);
+    try std.testing.expectEqual(@as(?u16, 546), frames[0].source_port);
+    try std.testing.expectEqual(@as(?u16, 547), frames[0].destination_port);
+    try std.testing.expect(!frames[5].dhcp6.?.valid);
+    try std.testing.expectEqual(@as(?u8, 12), frames[6].dhcp6.?.message_type);
+    try std.testing.expectEqual(@as(?u32, null), frames[6].dhcp6.?.transaction_id);
+    try std.testing.expect(frames[6].dhcp6.?.valid);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        analyze(allocator, capture_bytes, .{ .max_dhcp6_exchanges = 2 }),
+    );
+}
+
+fn testDhcp6Capture(allocator: std.mem.Allocator) ![]u8 {
+    const client_duid = [_]u8{ 0, 3, 0, 1, 2, 0, 0x5e, 0x10, 0, 1 };
+    const server_duid = [_]u8{ 0, 2, 0, 0, 0x7e, 0xd9, 0x0c, 0xc0, 1, 2, 3 };
+    const elapsed_zero = [_]u8{ 0, 0 };
+    const elapsed_later = [_]u8{ 0, 100 };
+    const oro = [_]u8{ 0, 23, 0, 24 };
+    const solicit_options = [_]dhcp6.Option{
+        .{ .code = dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = dhcp6.option_code.elapsed_time, .data = &elapsed_zero },
+        .{ .code = dhcp6.option_code.oro, .data = &oro },
+    };
+    const solicit = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x123456,
+        .options = &solicit_options,
+    } });
+    defer allocator.free(solicit);
+    const solicit_retry_options = [_]dhcp6.Option{
+        .{ .code = dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = dhcp6.option_code.elapsed_time, .data = &elapsed_later },
+        .{ .code = dhcp6.option_code.oro, .data = &oro },
+    };
+    const solicit_retry = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x123456,
+        .options = &solicit_retry_options,
+    } });
+    defer allocator.free(solicit_retry);
+    const advertise_options = [_]dhcp6.Option{
+        .{ .code = dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = dhcp6.option_code.server_id, .data = &server_duid },
+        .{ .code = dhcp6.option_code.preference, .data = &[_]u8{10} },
+    };
+    const advertise = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .advertise,
+        .transaction_id = 0x123456,
+        .options = &advertise_options,
+    } });
+    defer allocator.free(advertise);
+    const request_options = [_]dhcp6.Option{
+        .{ .code = dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = dhcp6.option_code.server_id, .data = &server_duid },
+        .{ .code = dhcp6.option_code.elapsed_time, .data = &elapsed_zero },
+        .{ .code = dhcp6.option_code.oro, .data = &oro },
+    };
+    const request = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .request,
+        .transaction_id = 0x654321,
+        .options = &request_options,
+    } });
+    defer allocator.free(request);
+    const reply_options = [_]dhcp6.Option{
+        .{ .code = dhcp6.option_code.client_id, .data = &client_duid },
+        .{ .code = dhcp6.option_code.server_id, .data = &server_duid },
+    };
+    const reply = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .reply,
+        .transaction_id = 0x654321,
+        .options = &reply_options,
+    } });
+    defer allocator.free(reply);
+    const invalid_reply_options = [_]dhcp6.Option{.{
+        .code = dhcp6.option_code.client_id,
+        .data = &client_duid,
+    }};
+    const invalid_reply = try dhcp6.encode(allocator, .{ .client_server = .{
+        .message_type = .reply,
+        .transaction_id = 0x777777,
+        .options = &invalid_reply_options,
+    } });
+    defer allocator.free(invalid_reply);
+
+    const client = try ip.Ipv6Address.parse("fe80::1");
+    const server = try ip.Ipv6Address.parse("fe80::2");
+    const relay_options = [_]dhcp6.Option{.{
+        .code = dhcp6.option_code.relay_msg,
+        .data = solicit,
+    }};
+    const relay = try dhcp6.encode(allocator, .{ .relay = .{
+        .message_type = .relay_forw,
+        .hop_count = 1,
+        .link_address = server,
+        .peer_address = client,
+        .options = &relay_options,
+    } });
+    defer allocator.free(relay);
+
+    var builder = pcapng.Builder.init(allocator, .{});
+    defer builder.deinit();
+    _ = try builder.writeSection(.{
+        .os = "portable",
+        .user_application = "nz lab dhcp6 test",
+    });
+    _ = try builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65_535,
+        .timestamp_resolution = pcapng.TimestampResolution.nanoseconds(),
+    });
+    const client_eth = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0x00, 0x5e, 0x10, 0x00, 0x01 },
+    );
+    const server_eth = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0x00, 0x5e, 0x10, 0x00, 0x02 },
+    );
+    const multicast_eth = ethernet.EthernetAddress.fromBytes(
+        .{ 0x33, 0x33, 0x00, 0x01, 0x00, 0x02 },
+    );
+
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        client,
+        dhcp6.all_relay_agents_and_servers,
+        546,
+        547,
+        client_eth,
+        multicast_eth,
+        solicit,
+        base_timestamp_ns,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        server,
+        client,
+        547,
+        546,
+        server_eth,
+        client_eth,
+        advertise,
+        base_timestamp_ns + 1_000_000,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        client,
+        dhcp6.all_relay_agents_and_servers,
+        546,
+        547,
+        client_eth,
+        multicast_eth,
+        solicit_retry,
+        base_timestamp_ns + 2_000_000,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        client,
+        server,
+        546,
+        547,
+        client_eth,
+        server_eth,
+        request,
+        base_timestamp_ns + 3_000_000,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        server,
+        client,
+        547,
+        546,
+        server_eth,
+        client_eth,
+        reply,
+        base_timestamp_ns + 4_000_000,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        server,
+        client,
+        547,
+        546,
+        server_eth,
+        client_eth,
+        invalid_reply,
+        base_timestamp_ns + 5_000_000,
+    );
+    try testWriteDhcp6Frame(
+        &builder,
+        allocator,
+        server,
+        server,
+        547,
+        547,
+        server_eth,
+        server_eth,
+        relay,
+        base_timestamp_ns + 6_000_000,
+    );
+    return builder.finish();
+}
+
+fn testWriteDhcp6Frame(
+    builder: *pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: ip.Ipv6Address,
+    destination: ip.Ipv6Address,
+    source_port: u16,
+    destination_port: u16,
+    source_eth: ethernet.EthernetAddress,
+    destination_eth: ethernet.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const udp_bytes = try (udp_pkt.UdpDatagram{
+        .source_port = source_port,
+        .destination_port = destination_port,
+        .length = null,
+        .checksum = null,
+        .payload = payload,
+    }).encodeWithIpv6Pseudo(allocator, source, destination, 17);
+    defer allocator.free(udp_bytes);
+    const ip_bytes = try (ipv6.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = source,
+        .destination = destination,
+        .payload = udp_bytes,
+    }).encode(allocator);
+    defer allocator.free(ip_bytes);
+    const frame = try (ethernet_pkt.EthernetFrame{
+        .destination = destination_eth,
+        .source = source_eth,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
 }
 
 fn testTcpFrame(

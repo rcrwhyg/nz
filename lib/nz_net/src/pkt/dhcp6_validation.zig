@@ -1194,7 +1194,8 @@ fn isClientServerOnly(code: u16) bool {
     };
 }
 
-fn oroCodeForbidden(code: u16) bool {
+/// RFC 9915 §21.7 禁止出现在 ORO 中的 option code。
+pub fn oroCodeForbidden(code: u16) bool {
     return switch (code) {
         dhcp6.option_code.client_id,
         dhcp6.option_code.server_id,

@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const build_options = @import("build_options");
+const nz_net = @import("nz_net");
 const api = @import("api.zig");
 const contract = @import("contract.zig");
 const lab_command = @import("lab.zig");
@@ -1494,6 +1495,311 @@ test "m4_cli_lab_help_and_structured_errors" {
         "io_error",
         missing_json.value.object.get("error").?.object.get("code").?.string,
     );
+}
+
+test "m5_cli_lab_dhcp6_analyze_and_replay" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const capture_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "dhcp6-lab.pcapng" },
+    );
+    defer allocator.free(capture_path);
+    const capture_bytes = try writeDhcp6LabCapture(allocator);
+    defer allocator.free(capture_bytes);
+    try std.Io.Dir.cwd().writeFile(std.testing.io, .{
+        .sub_path = capture_path,
+        .data = capture_bytes,
+    });
+
+    var failure: Fail = .none;
+    const t_analyze = try harness.TestHarness.init();
+    defer t_analyze.deinit();
+    const analyze_code = try run(
+        &t_analyze.ctx,
+        &.{ "lab", "analyze", "--input", capture_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), analyze_code);
+    var analyze_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_analyze.ctx.allocator,
+        t_analyze.stdoutText(),
+        .{},
+    );
+    defer analyze_json.deinit();
+    const analyze_data = analyze_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 5), analyze_data.get("dhcp6_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 5), analyze_data.get("dhcp6_valid_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 0), analyze_data.get("dhcp6_invalid_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), analyze_data.get("dhcp6_exchange_count").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analyze_data.get("dhcp6_retransmissions").?.integer);
+    const exchanges = analyze_data.get("dhcp6_exchanges").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), exchanges.len);
+    const first_exchange = exchanges[0].object;
+    try std.testing.expectEqual(
+        @as(i64, 0x123456),
+        first_exchange.get("transaction_id").?.integer,
+    );
+    try std.testing.expectEqual(@as(i64, 1), first_exchange.get("request_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), first_exchange.get("last_response_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), first_exchange.get("retransmissions").?.integer);
+    try std.testing.expect(first_exchange.get("saw_advertise").?.bool);
+    const second_exchange = exchanges[1].object;
+    try std.testing.expectEqual(
+        @as(i64, 0x654321),
+        second_exchange.get("transaction_id").?.integer,
+    );
+    try std.testing.expect(second_exchange.get("saw_reply").?.bool);
+
+    const t_replay = try harness.TestHarness.init();
+    defer t_replay.deinit();
+    const replay_code = try run(
+        &t_replay.ctx,
+        &.{ "lab", "replay", "--input", capture_path, "--ndjson" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), replay_code);
+    var lines = std.mem.splitScalar(u8, t_replay.stdoutText(), '\n');
+    var first_packet: ?std.json.Parsed(std.json.Value) = null;
+    defer if (first_packet) |*parsed| parsed.deinit();
+    var packet_count: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const parsed = try std.json.parseFromSlice(
+            std.json.Value,
+            t_replay.ctx.allocator,
+            line,
+            .{},
+        );
+        if (packet_count == 0) {
+            first_packet = parsed;
+        } else {
+            parsed.deinit();
+        }
+        packet_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 5), packet_count);
+    const first_root = first_packet.?.value.object;
+    try std.testing.expectEqualStrings(
+        contract.lab_replay_contract,
+        first_root.get("contract").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 546), first_root.get("source_port").?.integer);
+    try std.testing.expectEqual(@as(i64, 547), first_root.get("destination_port").?.integer);
+    const first_dhcp6 = first_root.get("dhcp6").?.object;
+    try std.testing.expectEqual(@as(i64, 1), first_dhcp6.get("message_type").?.integer);
+    try std.testing.expectEqual(
+        @as(i64, 0x123456),
+        first_dhcp6.get("transaction_id").?.integer,
+    );
+    try std.testing.expect(first_dhcp6.get("valid").?.bool);
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "lab", "analyze", "--input", capture_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "dhcp6 messages=5") != null,
+    );
+}
+
+fn writeDhcp6LabCapture(allocator: std.mem.Allocator) ![]u8 {
+    const d6 = nz_net.pkt.dhcp6;
+    const client_duid = [_]u8{ 0, 3, 0, 1, 2, 0, 0x5e, 0x10, 0, 1 };
+    const server_duid = [_]u8{ 0, 2, 0, 0, 0x7e, 0xd9, 0x0c, 0xc0, 1, 2, 3 };
+    const elapsed_zero = [_]u8{ 0, 0 };
+    const elapsed_later = [_]u8{ 0, 100 };
+    const oro = [_]u8{ 0, 23, 0, 24 };
+    const solicit_options = [_]d6.Option{
+        .{ .code = d6.option_code.client_id, .data = &client_duid },
+        .{ .code = d6.option_code.elapsed_time, .data = &elapsed_zero },
+        .{ .code = d6.option_code.oro, .data = &oro },
+    };
+    const solicit = try d6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x123456,
+        .options = &solicit_options,
+    } });
+    defer allocator.free(solicit);
+    const solicit_retry_options = [_]d6.Option{
+        .{ .code = d6.option_code.client_id, .data = &client_duid },
+        .{ .code = d6.option_code.elapsed_time, .data = &elapsed_later },
+        .{ .code = d6.option_code.oro, .data = &oro },
+    };
+    const solicit_retry = try d6.encode(allocator, .{ .client_server = .{
+        .message_type = .solicit,
+        .transaction_id = 0x123456,
+        .options = &solicit_retry_options,
+    } });
+    defer allocator.free(solicit_retry);
+    const advertise_options = [_]d6.Option{
+        .{ .code = d6.option_code.client_id, .data = &client_duid },
+        .{ .code = d6.option_code.server_id, .data = &server_duid },
+        .{ .code = d6.option_code.preference, .data = &[_]u8{10} },
+    };
+    const advertise = try d6.encode(allocator, .{ .client_server = .{
+        .message_type = .advertise,
+        .transaction_id = 0x123456,
+        .options = &advertise_options,
+    } });
+    defer allocator.free(advertise);
+    const request_options = [_]d6.Option{
+        .{ .code = d6.option_code.client_id, .data = &client_duid },
+        .{ .code = d6.option_code.server_id, .data = &server_duid },
+        .{ .code = d6.option_code.elapsed_time, .data = &elapsed_zero },
+        .{ .code = d6.option_code.oro, .data = &oro },
+    };
+    const request = try d6.encode(allocator, .{ .client_server = .{
+        .message_type = .request,
+        .transaction_id = 0x654321,
+        .options = &request_options,
+    } });
+    defer allocator.free(request);
+    const reply_options = [_]d6.Option{
+        .{ .code = d6.option_code.client_id, .data = &client_duid },
+        .{ .code = d6.option_code.server_id, .data = &server_duid },
+    };
+    const reply = try d6.encode(allocator, .{ .client_server = .{
+        .message_type = .reply,
+        .transaction_id = 0x654321,
+        .options = &reply_options,
+    } });
+    defer allocator.free(reply);
+
+    const client = try nz_net.net.ip.Ipv6Address.parse("fe80::1");
+    const server = try nz_net.net.ip.Ipv6Address.parse("fe80::2");
+    const client_eth = nz_net.net.ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0x00, 0x5e, 0x10, 0x00, 0x01 },
+    );
+    const server_eth = nz_net.net.ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0x00, 0x5e, 0x10, 0x00, 0x02 },
+    );
+    const multicast_eth = nz_net.net.ethernet.EthernetAddress.fromBytes(
+        .{ 0x33, 0x33, 0x00, 0x01, 0x00, 0x02 },
+    );
+
+    var builder = nz_net.sys.pcapng.Builder.init(allocator, .{});
+    defer builder.deinit();
+    _ = try builder.writeSection(.{
+        .os = "portable",
+        .user_application = "nz lab dhcp6 cli test",
+    });
+    _ = try builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65_535,
+        .timestamp_resolution = nz_net.sys.pcapng.TimestampResolution.nanoseconds(),
+    });
+    const base = nz_net.lab.base_timestamp_ns;
+    try writeDhcp6LabFrame(
+        &builder,
+        allocator,
+        client,
+        d6.all_relay_agents_and_servers,
+        546,
+        547,
+        client_eth,
+        multicast_eth,
+        solicit,
+        base,
+    );
+    try writeDhcp6LabFrame(
+        &builder,
+        allocator,
+        server,
+        client,
+        547,
+        546,
+        server_eth,
+        client_eth,
+        advertise,
+        base + 1_000_000,
+    );
+    try writeDhcp6LabFrame(
+        &builder,
+        allocator,
+        client,
+        d6.all_relay_agents_and_servers,
+        546,
+        547,
+        client_eth,
+        multicast_eth,
+        solicit_retry,
+        base + 2_000_000,
+    );
+    try writeDhcp6LabFrame(
+        &builder,
+        allocator,
+        client,
+        server,
+        546,
+        547,
+        client_eth,
+        server_eth,
+        request,
+        base + 3_000_000,
+    );
+    try writeDhcp6LabFrame(
+        &builder,
+        allocator,
+        server,
+        client,
+        547,
+        546,
+        server_eth,
+        client_eth,
+        reply,
+        base + 4_000_000,
+    );
+    return builder.finish();
+}
+
+fn writeDhcp6LabFrame(
+    builder: *nz_net.sys.pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: nz_net.net.ip.Ipv6Address,
+    destination: nz_net.net.ip.Ipv6Address,
+    source_port: u16,
+    destination_port: u16,
+    source_eth: nz_net.net.ethernet.EthernetAddress,
+    destination_eth: nz_net.net.ethernet.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const udp_bytes = try (nz_net.pkt.UdpDatagram{
+        .source_port = source_port,
+        .destination_port = destination_port,
+        .length = null,
+        .checksum = null,
+        .payload = payload,
+    }).encodeWithIpv6Pseudo(allocator, source, destination, 17);
+    defer allocator.free(udp_bytes);
+    const ip_bytes = try (nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 17,
+        .hop_limit = 64,
+        .source = source,
+        .destination = destination,
+        .payload = udp_bytes,
+    }).encode(allocator);
+    defer allocator.free(ip_bytes);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = destination_eth,
+        .source = source_eth,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
 }
 
 test "m5_cli_proto_dhcp6_build_parse_json_and_wire_vector" {

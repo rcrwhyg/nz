@@ -99,6 +99,12 @@ pub const protocol = struct {
     pub const Dhcp6ValidationRole = pkt.dhcp6_validation.Role;
     /// DHCPv6 校验结果。
     pub const Dhcp6ValidationResult = pkt.dhcp6_validation.ValidationResult;
+    /// DHCPv6 sans-I/O 客户端状态机与重传调度。
+    pub const dhcp6_machine = pkt.dhcp6_machine;
+    /// DHCPv6 客户端状态机。
+    pub const Dhcp6Client = pkt.dhcp6_machine.Client;
+    /// DHCPv6 客户端交换类型。
+    pub const Dhcp6Exchange = pkt.dhcp6_machine.Exchange;
     /// RTP 数据包与 RFC 8285 头扩展（RFC 3550）。
     pub const rtp = pkt.rtp;
     /// 解码后的 RTP 数据包。
@@ -259,6 +265,44 @@ test "m5_nz_net_sdk_dhcp6_validation" {
     defer result.deinit();
     try std.testing.expect(result.valid());
     try std.testing.expectEqual(@as(usize, 0), result.error_count);
+}
+
+test "m5_nz_net_sdk_dhcp6_machine" {
+    const allocator = std.testing.allocator;
+    const client_duid = [_]u8{
+        0, 3, 0, 1, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x01,
+    };
+    const ia_payload = [_]u8{
+        0, 0, 0, 1,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+    };
+    const ia_options = [_]protocol.dhcp6.Option{.{
+        .code = protocol.dhcp6.option_code.ia_na,
+        .data = &ia_payload,
+    }};
+    var client: protocol.Dhcp6Client = try protocol.dhcp6_machine.Client.init(
+        allocator,
+        .{
+            .exchange = .address,
+            .client_duid = &client_duid,
+            .ia_options = &ia_options,
+            .random_seed = 42,
+            .apply_initial_delay = false,
+        },
+    );
+    defer client.deinit();
+    const action = try client.start(0);
+    switch (action) {
+        .send => |send| {
+            try std.testing.expectEqual(
+                @as(u8, 1),
+                send.message_type.asU8(),
+            );
+            try std.testing.expect(send.message.len >= 12);
+        },
+        else => return error.TestUnexpectedResult,
+    }
 }
 
 test "m5_nz_net_sdk_rtp" {

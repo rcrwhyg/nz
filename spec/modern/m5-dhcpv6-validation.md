@@ -193,7 +193,9 @@ python3 scripts/audit_alignment.py --check
 ## 非范围
 
 - 不验证 Authentication/RKAP 密钥、MAC、重放或证书；只检查选项存在性。
-- 不实现客户端/服务端/中继状态机、重传、计时器、速率限制或实际收发。
+- 客户端状态机、重传调度与 M4 回放闭环由
+  [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md) 实现；本模块仍不实现服务端
+  租约策略、Relay 状态机、速率限制或实际收发。
 - 不根据 IP/UDP 来源判断单播/组播；由调用方提供 `received_unicast`。
 - 不覆盖 RFC 9915 之外的 IANA Option Details 全表、Leasequery 例外或
   厂商私有选项语义；未知选项保留并跳过已知规则。

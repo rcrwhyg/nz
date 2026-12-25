@@ -2,7 +2,8 @@
 
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
   （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
-  线格式编解码、SDK 与 `nz proto dhcp6` 已实现，角色化语义校验已实现；
+  线格式编解码、SDK 与 `nz proto dhcp6` 已实现，角色化语义校验已实现，
+  客户端状态机/重传调度/M4 分析回放闭环已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -347,6 +348,17 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 校验器区分消息级 error 与选项级 warning，保留未知选项前向兼容，不验证
   Authentication/RKAP 密码学；详细契约见
   [spec/modern/m5-dhcpv6-validation.md](../spec/modern/m5-dhcpv6-validation.md)。
+
+**M5 单元 3 落地（DHCPv6 客户端状态机、重传调度与 M4 回放闭环）**
+- `nz_net.pkt.dhcp6_machine` 提供 sans-I/O 客户端状态机，覆盖
+  Solicit/Advertise/Request/Reply、Rapid Commit、Preference=255、
+  Information-request 及 Confirm/Renew/Rebind/Release/Decline；时间、随机种子
+  和发送动作由调用方注入。
+- `Retransmission` 按 RFC 9915 §15 实现 IRT/RT/MRT/MRC/MRD、±10% 确定性和
+  首次延迟；M4 `lab.analyze` 按 transaction-id + client IPv6 聚合事务并统计
+  重传/无效/Relay；`lab.replay` 提供逐帧 DHCPv6 字段。
+- 详细契约与测试见
+  [spec/modern/m5-dhcpv6-machine.md](../spec/modern/m5-dhcpv6-machine.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

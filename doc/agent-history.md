@@ -1172,6 +1172,12 @@
   Relay hop-count 与 Relay Message 内层递归校验；问题区分 error/warning，
   不验证 Authentication/RKAP 密码学。详见
   `spec/modern/m5-dhcpv6-validation.md`。
+- M5 DHCPv6 状态机与 M4 回放闭环已实现：新增
+  `nz_net.pkt.dhcp6_machine` 客户端状态机（Solicit/Advertise/Request/Reply、
+  Rapid Commit、Preference=255、Information-request 与单步交换）和 RFC 9915
+  §15 确定性重传调度；M4 `lab.analyze` 聚合 DHCPv6 事务/重传/无效消息，
+  `lab.replay` 输出逐帧 DHCPv6 字段。详见
+  `spec/modern/m5-dhcpv6-machine.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

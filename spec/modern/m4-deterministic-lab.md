@@ -150,11 +150,26 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 - `tcp_window` 改写 TCP window 并重算 IPv4/IPv6 伪头 TCP 校验和；要求报文
   完整捕获且未 IP 分片，否则失败关闭，避免生成不可验证的跨分片校验和。
 
+### DHCPv6 事务分析
+
+- 识别 IPv6/UDP 源或目的端口 546/547 的 DHCPv6 报文；IP 分片先复用 M4 的
+  IPv6 重组器。
+- 客户端发起消息按 `server` 角色校验，服务端响应按 `client` 校验，Relay
+  包装按 `relay` 校验；未知消息类型计为 invalid。
+- 按 `(transaction_id, client IPv6)` 聚合事务，输出请求/响应类型、消息数、
+  有效/无效数、客户端重复发送的重传数、Advertise/Reply/Rapid Commit/Status
+  Code 和首末帧/时间戳；Relay 单独计数。
+- 新增 `dhcp6_messages`、`dhcp6_valid_messages`、`dhcp6_invalid_messages`、
+  `dhcp6_relay_messages`、`dhcp6_exchange_count`、`dhcp6_retransmissions` 指标与
+  `dhcp6_exchanges` 数组。
+
 ## 时间轴回放
 
 - `lab.timeline` 按纳秒时间戳升序排序，时间戳相同按原始帧索引稳定排序。
 - 每帧摘要包含原始索引、时间戳、捕获/原始长度、截断标记、接口号、DLT、
-  IP 版本/地址、协议号；可见 TCP 头时附端口、序号、确认号、标志与载荷长度。
+  IP 版本/地址、协议号；可见 TCP 头时附端口、序号、确认号、标志与载荷长度；
+  可见 UDP 头时附端口与载荷长度，DHCPv6 帧另附消息类型、transaction-id、
+  角色化校验结果与 error/warning 数。
 - CLI 支持人类可读、单个 JSON（`nz.lab.replay.v1`）与 NDJSON（每帧一条
   `type="packet"` 事件）。
 
@@ -170,6 +185,7 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 | options 总字节 | 1 MiB | —（库） | 所有 SHB/IDB/EPB options 累计 |
 | section / interface | 64 / 256 | —（库） | 解码/构造拒绝 |
 | 流数量 | 1024 | `--max-flows` | 新流出现时拒绝 |
+| DHCPv6 事务数量 | 1024 | —（库） | 新事务出现时拒绝 |
 | 单方向流字节 | 4 MiB | `--max-flow-bytes` | TCP 重组拒绝 |
 | IP 分组 / 单组分片 | 4096 / 128 | —（库） | 重组器拒绝 |
 | IP 分片缓存 | 16 MiB | `--max-cache-bytes` | 重组器拒绝 |
@@ -199,9 +215,11 @@ nz lab replay   --input out.pcapng [--json|--ndjson]
 
 - `nz.lab.scenario.v1`：输出路径、种子、帧数、字节数、SHA-256、客户端/服务端
   地址端口与故障注入计数。
-- `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段。
+- `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段，以及
+  DHCPv6 事务数组。
 - `nz.lab.filter.v1`：输入/输出路径、匹配流数、写入/总帧数、输出字节数。
-- `nz.lab.replay.v1`：单对象 `data.packets` 或 NDJSON 逐帧 `type="packet"`。
+- `nz.lab.replay.v1`：单对象 `data.packets` 或 NDJSON 逐帧 `type="packet"`；
+  DHCPv6 帧带 `dhcp6` 对象（其它帧为 `null`）。
 - 错误统一为 `nz.error.v1`（与既有 CLI/API 信封一致）。
 
 ## 互操作验证
@@ -249,6 +267,8 @@ nz lab analyze --input out.pcap --json
 - [x] `m4_cli_lab_scenario_analyze_filter_and_replay`
 - [x] `m4_cli_lab_help_and_structured_errors`
 - [x] `m4_nz_net_sdk_deterministic_lab`
+- [x] `m4_dhcp6_analysis_exchanges_retransmissions_and_replay_fields`
+- [x] `m5_cli_lab_dhcp6_analyze_and_replay`
 
 ## 验收命令
 

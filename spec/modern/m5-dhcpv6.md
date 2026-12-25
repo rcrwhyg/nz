@@ -7,7 +7,8 @@
 - 依赖决策：纯 Zig、零第三方依赖；sans-I/O，不打开套接字、不读取时钟
 - 范围：DHCPv6 报文线格式、已知基础选项解码、资源限额、SDK 与
   `nz proto dhcp6 parse|build`；角色化语义校验见
-  [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md)
+  [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md)，客户端状态机与 M4
+  回放闭环见 [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md)
 
 ## 标准基线
 
@@ -276,8 +277,10 @@ python3 scripts/audit_alignment.py --check
 
 ## 非范围
 
-- 不实现 DHCPv6 客户端、服务端或 Relay 状态机，不绑定 UDP 546/547，不发送
-  组播，不做重传定时器、速率限制或计时器持久化。
+- 客户端状态机、重传调度与 M4 回放分析由
+  [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md) 实现；本线格式模块不绑定
+  UDP 546/547、不发送组播，也不实现服务端租约策略、Relay 状态机、速率限制
+  或计时器持久化。
 - RFC 9915 §16 的角色化消息准入、DUID/IAID 唯一性、ORO 禁止代码、单例
   option 重复检查或 option 所在消息/容器限制由
   [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md) 的独立校验单元实施；

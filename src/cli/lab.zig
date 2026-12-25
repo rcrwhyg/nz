@@ -257,6 +257,17 @@ fn commandAnalyze(
                         analysis.flows.len,
                     },
                 );
+                try ctx.stdout.print(
+                    "dhcp6 messages={d} valid={d} invalid={d} relay={d} exchanges={d} retransmissions={d}\n",
+                    .{
+                        analysis.metrics.dhcp6_messages,
+                        analysis.metrics.dhcp6_valid_messages,
+                        analysis.metrics.dhcp6_invalid_messages,
+                        analysis.metrics.dhcp6_relay_messages,
+                        analysis.metrics.dhcp6_exchange_count,
+                        analysis.metrics.dhcp6_retransmissions,
+                    },
+                );
                 for (analysis.flows) |flow| {
                     const client_text = try flow.client_ip.textAlloc(ctx.allocator);
                     const server_text = try flow.server_ip.textAlloc(ctx.allocator);
@@ -291,6 +302,29 @@ fn commandAnalyze(
                             },
                         );
                     }
+                }
+                for (analysis.dhcp6_exchanges) |exchange| {
+                    const client_text = try exchange.client_ip.textAlloc(ctx.allocator);
+                    const server_text = if (exchange.server_ip) |server_ip|
+                        try server_ip.textAlloc(ctx.allocator)
+                    else
+                        "-";
+                    try ctx.stdout.print(
+                        "dhcp6 xid=0x{x:0>6} client={s} server={s} request={d} response={d} messages={d} invalid={d} retransmissions={d} advertise={s} reply={s} rapid={s}\n",
+                        .{
+                            exchange.transaction_id,
+                            client_text,
+                            server_text,
+                            exchange.request_type orelse 0,
+                            exchange.last_response_type orelse 0,
+                            exchange.messages,
+                            exchange.invalid_messages,
+                            exchange.retransmissions,
+                            if (exchange.saw_advertise) "yes" else "no",
+                            if (exchange.saw_reply) "yes" else "no",
+                            if (exchange.rapid_commit) "yes" else "no",
+                        },
+                    );
                 }
             }
             return 0;
@@ -721,6 +755,59 @@ fn analysisJson(
         try json.endObject();
     }
     try json.endArray();
+    try json.objectField("dhcp6_exchanges");
+    try json.beginArray();
+    for (analysis.dhcp6_exchanges) |exchange| {
+        try json.beginObject();
+        try json.objectField("transaction_id");
+        try json.write(exchange.transaction_id);
+        try json.objectField("client_ip");
+        try writeIp(&json, .{ .v6 = exchange.client_ip }, ctx.allocator);
+        try json.objectField("server_ip");
+        if (exchange.server_ip) |server_ip| {
+            try writeIp(&json, .{ .v6 = server_ip }, ctx.allocator);
+        } else {
+            try json.write(null);
+        }
+        try json.objectField("request_type");
+        try writeOptionalU8(&json, exchange.request_type);
+        try json.objectField("last_response_type");
+        try writeOptionalU8(&json, exchange.last_response_type);
+        try json.objectField("messages");
+        try json.write(exchange.messages);
+        try json.objectField("valid_messages");
+        try json.write(exchange.valid_messages);
+        try json.objectField("invalid_messages");
+        try json.write(exchange.invalid_messages);
+        try json.objectField("client_messages");
+        try json.write(exchange.client_messages);
+        try json.objectField("server_messages");
+        try json.write(exchange.server_messages);
+        try json.objectField("retransmissions");
+        try json.write(exchange.retransmissions);
+        try json.objectField("saw_advertise");
+        try json.write(exchange.saw_advertise);
+        try json.objectField("saw_reply");
+        try json.write(exchange.saw_reply);
+        try json.objectField("rapid_commit");
+        try json.write(exchange.rapid_commit);
+        try json.objectField("status_code");
+        if (exchange.status_code) |status_code| {
+            try json.write(status_code);
+        } else {
+            try json.write(null);
+        }
+        try json.objectField("first_frame");
+        try json.write(exchange.first_frame);
+        try json.objectField("last_frame");
+        try json.write(exchange.last_frame);
+        try json.objectField("started_timestamp_ns");
+        try json.write(exchange.started_timestamp_ns);
+        try json.objectField("last_timestamp_ns");
+        try json.write(exchange.last_timestamp_ns);
+        try json.endObject();
+    }
+    try json.endArray();
     try json.endObject();
     try json.endObject();
     return out.toOwnedSlice();
@@ -751,6 +838,18 @@ fn writeAnalysisMetrics(json: *std.json.Stringify, metrics: nz_net.lab.Metrics) 
     try json.write(metrics.missing_bytes);
     try json.objectField("timeline_disorder");
     try json.write(metrics.timeline_disorder);
+    try json.objectField("dhcp6_messages");
+    try json.write(metrics.dhcp6_messages);
+    try json.objectField("dhcp6_valid_messages");
+    try json.write(metrics.dhcp6_valid_messages);
+    try json.objectField("dhcp6_invalid_messages");
+    try json.write(metrics.dhcp6_invalid_messages);
+    try json.objectField("dhcp6_relay_messages");
+    try json.write(metrics.dhcp6_relay_messages);
+    try json.objectField("dhcp6_exchange_count");
+    try json.write(metrics.dhcp6_exchange_count);
+    try json.objectField("dhcp6_retransmissions");
+    try json.write(metrics.dhcp6_retransmissions);
 }
 
 fn filterJson(
@@ -882,6 +981,23 @@ fn writeFrameFields(
     try writeOptionalU8(json, frame.tcp_flags);
     try json.objectField("payload_length");
     if (frame.payload_length) |value| try json.write(value) else try json.write(null);
+    try json.objectField("dhcp6");
+    if (frame.dhcp6) |summary| {
+        try json.beginObject();
+        try json.objectField("message_type");
+        try json.write(summary.message_type);
+        try json.objectField("transaction_id");
+        if (summary.transaction_id) |value| try json.write(value) else try json.write(null);
+        try json.objectField("valid");
+        try json.write(summary.valid);
+        try json.objectField("error_count");
+        try json.write(summary.error_count);
+        try json.objectField("warning_count");
+        try json.write(summary.warning_count);
+        try json.endObject();
+    } else {
+        try json.write(null);
+    }
 }
 
 fn writeReplayHuman(
@@ -930,6 +1046,18 @@ fn writeReplayHuman(
                 frame.payload_length orelse 0,
             },
         );
+    }
+    if (frame.dhcp6) |dhcp6_summary| {
+        try ctx.stdout.print(
+            " dhcp6={d}",
+            .{dhcp6_summary.message_type},
+        );
+        if (dhcp6_summary.transaction_id) |xid| {
+            try ctx.stdout.print(" xid=0x{x:0>6}", .{xid});
+        }
+        try ctx.stdout.print(" valid={s}", .{
+            if (dhcp6_summary.valid) "yes" else "no",
+        });
     }
     if (frame.truncated) try ctx.stdout.writeAll(" truncated");
     try ctx.stdout.writeByte('\n');

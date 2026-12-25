@@ -34,10 +34,10 @@
 1. **DHCPv6 后续单元**
    - 角色化消息校验与 RFC 9915 §16 准入已完成，见
      [m5-dhcpv6-validation.md](m5-dhcpv6-validation.md)；
-   - 下一步是 sans-I/O 状态机、重传与 M4 回放闭环；
-   - 客户端/服务端/中继 sans-I/O 状态机与可注入时间/随机源；
-   - 重传、速率限制、计时器调度和收到报文后的状态动作；
-   - 与 M4 PCAPNG/过滤/回放的协议查询接入。
+   - 客户端发起交换的 sans-I/O 状态机、RFC 9915 §15 重传调度和 M4
+     `lab analyze|replay` 闭环已完成，见
+     [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md)；
+   - 后续再评估服务端租约策略、Relay 状态机、速率限制与认证/RKAP；
    - RKAP/认证验证单独等待密码学与依赖决策。
 
 2. **IGMP/MLD 与组播诊断**
