@@ -17,6 +17,7 @@
 | [m5-multicast-machine.md](m5-multicast-machine.md) | IGMPv3/MLDv2 监听者状态、查询响应、State-Change 重传与 Querier 选举 | implemented |
 | [m5-multicast-router.md](m5-multicast-router.md) | IGMPv3/MLDv2 路由器成员表、Table 8/9、计时器与 Last Member Query | implemented |
 | [m5-multicast-compatibility.md](m5-multicast-compatibility.md) | IGMPv1/v2 与 MLDv1 兼容模式、旧版报文翻译与 Querier 版本 | implemented |
+| [m5-multicast-lab.md](m5-multicast-lab.md) | IGMP/MLD 的 M4 PCAPNG 按组聚合、过滤、回放与 CLI | implemented |
 | [m5-rtp.md](m5-rtp.md) | RTP 数据包、RFC 8285 头扩展、padding、SDK 与 `nz proto rtp` | frozen（范围调整前实现） |
 | [m5-roadmap.md](m5-roadmap.md) | M5 活动队列、依赖门、已暂停 RTC/流媒体范围 | active |
 | [rivulet-requirements.md](rivulet-requirements.md) | 给 `rivulet` 的共享库能力、拆库、API、测试与发布需求 | active |

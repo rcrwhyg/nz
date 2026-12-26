@@ -235,5 +235,6 @@ while (listener.nextDeadline()) |deadline| {
 
 ## 后续单元
 
-1. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、重传、Querier
-   变化；接入 `lab analyze|replay`、故障注入和跨边界路径诊断。
+1. M4 PCAPNG 聚合、协议/组过滤与 `lab replay` 回放已完成，见
+   [m5-multicast-lab.md](m5-multicast-lab.md)。
+2. 后续实现带故障注入的确定性组播场景与跨边界路径诊断。

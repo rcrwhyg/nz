@@ -8,6 +8,7 @@
   监听者过滤状态、State-Change 重传、查询响应合并与 Querier 选举已实现；
   路由器成员表、Table 8/9、组/源计时器与 Last Member Query 已实现；
   IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现；
+  IGMP/MLD 的 M4 PCAPNG 按组聚合、协议/组过滤与回放闭环已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -412,9 +413,25 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   IGMPv1/v2、MLDv1 规则忽略 BLOCK/TO_IN 或清空 TO_EX 源列表。
 - `Config.querier_version` 支持显式 IGMPv1/v2 与 MLDv1 General Query 编码；
   接收旧版 General Query 参与选举但不自动改变管理员配置。
-- 当前不含 SSM-aware 策略开关、速率限制告警与 M4 PCAPNG 聚合/回放。
-  详细契约见
+- 本单元不含 SSM-aware 策略开关与速率限制告警；M4 PCAPNG 聚合/回放已由
+  单元 8 补齐。详细契约见
   [spec/modern/m5-multicast-compatibility.md](../spec/modern/m5-multicast-compatibility.md)。
+
+**M5 单元 8 落地（IGMP/MLD 的 M4 分析、过滤与回放闭环）**
+- `nz_net.lab` 识别 IPv4 Protocol=2 的 IGMP 与 IPv6 Next Header=58 的
+  MLDv1/v2，复用 M4 IP 重组器，并按校验和判断无效报文。
+- 按 `(protocol, family, group)` 聚合查询、报告记录、当前/变化记录、源条目、
+  兼容版本、无效消息、重传、最近 Querier 与首末帧/时间戳；General Query
+  使用 `224.0.0.1` / `ff02::1` 桶，校验和有效的重复消息通过 SHA-256 指纹
+  识别并同时累加全局与组级重传。
+- `lab.filter` 新增 `--multicast-protocol igmp|mld` 与
+  `--multicast-group IP`，`lab.analyze` 输出 `multicast_groups`，
+  `lab.replay` 的 JSON/NDJSON 与人类输出提供逐帧 `multicast` 摘要；SDK 经
+  `sdk.deterministic` 暴露组播摘要类型。
+- 组摘要与消息指纹分别受 4,096 / 65,536 默认上限约束，超限失败关闭。
+  SSM-aware 策略、兼容禁用开关、带故障注入的确定性组播场景与跨边界路径诊断
+  留作后续单元。详细契约见
+  [spec/modern/m5-multicast-lab.md](../spec/modern/m5-multicast-lab.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

@@ -157,6 +157,12 @@ pub const deterministic = struct {
     pub const FilterResult = lab.FilterResult;
     /// 时间轴回放摘要。
     pub const FrameSummary = lab.FrameSummary;
+    /// M4 识别的组管理协议。
+    pub const MulticastProtocol = lab.MulticastProtocol;
+    /// M4 的 IGMP/MLD 单帧回放摘要。
+    pub const MulticastFrameSummary = lab.MulticastFrameSummary;
+    /// M4 的 IGMP/MLD 按组聚合摘要。
+    pub const MulticastGroupSummary = lab.MulticastGroupSummary;
     /// 解码后的 PCAPNG 抓包。
     pub const PcapngCapture = pcapng.Capture;
     /// 小端 PCAPNG 构造器。

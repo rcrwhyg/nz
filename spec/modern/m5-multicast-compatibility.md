@@ -186,6 +186,6 @@
 
 ## 后续单元
 
-1. M4 PCAPNG 组播聚合与回放：按接口/组统计 Query、Report、成员变化、
-   Querier 变化、兼容版本与 Last Member Query，并接入 `lab analyze|replay`。
+1. M4 PCAPNG 组播聚合、版本标记、过滤与回放已完成，见
+   [m5-multicast-lab.md](m5-multicast-lab.md)。
 2. SSM-aware 地址范围忽略策略、可选兼容模式禁用开关与速率限制告警。

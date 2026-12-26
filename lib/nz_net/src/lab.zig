@@ -21,6 +21,8 @@ const tcp = @import("pkt/tcp.zig");
 const udp_pkt = @import("pkt/udp.zig");
 const dhcp6 = @import("pkt/dhcp6.zig");
 const dhcp6_validation = @import("pkt/dhcp6_validation.zig");
+const igmp = @import("pkt/igmp.zig");
+const mld = @import("pkt/mld.zig");
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
@@ -33,6 +35,8 @@ pub const Limits = struct {
     max_frame_bytes: usize = 16 << 20,
     max_flows: usize = 1024,
     max_dhcp6_exchanges: usize = 1024,
+    max_multicast_groups: usize = 4096,
+    max_multicast_fingerprints: usize = 65_536,
     max_stream_bytes: usize = 4 << 20,
     max_ip_groups: usize = 4096,
     max_ip_fragments_per_group: usize = 128,
@@ -175,6 +179,49 @@ pub const Dhcp6ExchangeSummary = struct {
     last_timestamp_ns: u64,
 };
 
+/// M4 分析识别的组管理协议。
+pub const MulticastProtocol = enum(u8) {
+    igmp = 1,
+    mld = 2,
+};
+
+/// 时间轴回放中的 IGMP/MLD 单帧摘要。
+pub const MulticastFrameSummary = struct {
+    protocol: MulticastProtocol,
+    message_type: u8,
+    version: ?u8,
+    type_name: []const u8,
+    query: bool,
+    legacy: bool,
+    checksum_valid: bool,
+    group: ?ip.IpAddress,
+    record_count: u16,
+    source_count: u32,
+};
+
+/// 按协议与组播地址聚合的 IGMP/MLD 摘要。
+pub const MulticastGroupSummary = struct {
+    protocol: MulticastProtocol,
+    group: ip.IpAddress,
+    queries: u32 = 0,
+    general_queries: u32 = 0,
+    report_records: u32 = 0,
+    legacy_messages: u32 = 0,
+    current_state_records: u32 = 0,
+    change_records: u32 = 0,
+    source_records: u32 = 0,
+    invalid_messages: u32 = 0,
+    retransmissions: u32 = 0,
+    saw_v1: bool = false,
+    saw_v2: bool = false,
+    saw_v3: bool = false,
+    last_querier: ?ip.IpAddress = null,
+    first_frame: usize = 0,
+    last_frame: usize = 0,
+    started_timestamp_ns: u64 = 0,
+    last_timestamp_ns: u64 = 0,
+};
+
 /// 全捕获分析指标。
 pub const Metrics = struct {
     total_frames: u64 = 0,
@@ -195,6 +242,19 @@ pub const Metrics = struct {
     dhcp6_relay_messages: u64 = 0,
     dhcp6_exchange_count: u64 = 0,
     dhcp6_retransmissions: u64 = 0,
+    igmp_messages: u64 = 0,
+    igmp_queries: u64 = 0,
+    igmp_reports: u64 = 0,
+    igmp_legacy_messages: u64 = 0,
+    igmp_invalid_messages: u64 = 0,
+    igmp_retransmissions: u64 = 0,
+    mld_messages: u64 = 0,
+    mld_queries: u64 = 0,
+    mld_reports: u64 = 0,
+    mld_legacy_messages: u64 = 0,
+    mld_invalid_messages: u64 = 0,
+    mld_retransmissions: u64 = 0,
+    multicast_group_count: u64 = 0,
 };
 
 /// PCAPNG 分析结果；`deinit` 释放全部内部内存。
@@ -203,6 +263,7 @@ pub const Analysis = struct {
     capture: pcapng.Capture,
     flows: []FlowSummary,
     dhcp6_exchanges: []Dhcp6ExchangeSummary,
+    multicast_groups: []MulticastGroupSummary,
     metrics: Metrics,
 
     /// 释放捕获与分析内存。
@@ -228,6 +289,8 @@ pub const FilterOptions = struct {
     port: ?u16 = null,
     method: ?[]const u8 = null,
     status: ?u16 = null,
+    multicast_protocol: ?MulticastProtocol = null,
+    multicast_group: ?[]const u8 = null,
     rewrite: RewriteOptions = .{},
 };
 
@@ -235,6 +298,7 @@ pub const FilterOptions = struct {
 pub const FilterResult = struct {
     bytes: []u8,
     matched_flows: usize,
+    matched_groups: usize,
     written_frames: usize,
     total_frames: usize,
 
@@ -265,6 +329,7 @@ pub const FrameSummary = struct {
     tcp_flags: ?u8 = null,
     payload_length: ?usize = null,
     dhcp6: ?Dhcp6FrameSummary = null,
+    multicast: ?MulticastFrameSummary = null,
 };
 
 /// 确定性 SplitMix64 PRNG。
@@ -919,6 +984,7 @@ fn analyzeOwnedCapture(
         .capture = owned_capture,
         .flows = data.flows,
         .dhcp6_exchanges = data.dhcp6_exchanges,
+        .multicast_groups = data.multicast_groups,
         .metrics = data.metrics,
     };
 }
@@ -926,6 +992,7 @@ fn analyzeOwnedCapture(
 const AnalysisData = struct {
     flows: []FlowSummary,
     dhcp6_exchanges: []Dhcp6ExchangeSummary,
+    multicast_groups: []MulticastGroupSummary,
     metrics: Metrics,
 };
 
@@ -961,6 +1028,72 @@ const Dhcp6Direction = enum {
     server_response,
     relay,
     unknown,
+};
+
+const MulticastGroupKey = struct {
+    protocol_tag: u8,
+    family: u8,
+    address: [16]u8,
+
+    fn fromIpAddress(
+        protocol_kind: MulticastProtocol,
+        address: ip.IpAddress,
+    ) MulticastGroupKey {
+        var bytes: [16]u8 = @splat(0);
+        switch (address) {
+            .v4 => |value| {
+                @memcpy(bytes[0..4], &value.octets);
+                return .{
+                    .protocol_tag = @backingInt(protocol_kind),
+                    .family = 4,
+                    .address = bytes,
+                };
+            },
+            .v6 => |value| {
+                return .{
+                    .protocol_tag = @backingInt(protocol_kind),
+                    .family = 6,
+                    .address = value.octets,
+                };
+            },
+        }
+    }
+
+    fn protocol(self: MulticastGroupKey) MulticastProtocol {
+        return @fromBackingInt(self.protocol_tag);
+    }
+
+    fn ipAddress(self: MulticastGroupKey) ip.IpAddress {
+        if (self.family == 4) {
+            return .{ .v4 = ip.Ipv4Address.fromBytes(self.address[0..4].*) };
+        }
+        return .{ .v6 = ip.Ipv6Address.fromBytes(self.address) };
+    }
+};
+
+const MulticastGroupBuild = struct {
+    key: MulticastGroupKey,
+    queries: u32 = 0,
+    general_queries: u32 = 0,
+    report_records: u32 = 0,
+    legacy_messages: u32 = 0,
+    current_state_records: u32 = 0,
+    change_records: u32 = 0,
+    source_records: u32 = 0,
+    invalid_messages: u32 = 0,
+    retransmissions: u32 = 0,
+    saw_v1: bool = false,
+    saw_v2: bool = false,
+    saw_v3: bool = false,
+    last_querier: ?ip.IpAddress = null,
+    first_frame: usize = 0,
+    last_frame: usize = 0,
+    started_timestamp_ns: u64 = 0,
+    last_timestamp_ns: u64 = 0,
+};
+
+const MulticastFingerprintKey = struct {
+    digest: [32]u8,
 };
 
 const Endpoint = struct {
@@ -1069,6 +1202,12 @@ const AnalysisContext = struct {
     flow_map: *std.AutoHashMapUnmanaged(FlowKey, usize),
     dhcp6_exchanges: *std.ArrayList(Dhcp6ExchangeBuild),
     dhcp6_map: *std.AutoHashMapUnmanaged(Dhcp6ExchangeKey, usize),
+    multicast_groups: *std.ArrayList(MulticastGroupBuild),
+    multicast_map: *std.AutoHashMapUnmanaged(MulticastGroupKey, usize),
+    multicast_fingerprints: *std.AutoHashMapUnmanaged(
+        MulticastFingerprintKey,
+        void,
+    ),
     metrics: *Metrics,
 
     fn ingestPacket(
@@ -1135,6 +1274,413 @@ const AnalysisContext = struct {
         }) catch return err.Error.OutOfMemory;
         flow.ip_packets += 1;
         self.metrics.tcp_segments += 1;
+    }
+
+    fn ingestMulticastPacket(
+        self: *AnalysisContext,
+        frame: []const u8,
+        dlt: conv.Dlt,
+        timestamp_ns: u64,
+        frame_index: usize,
+    ) err.Error!void {
+        const ip_bytes = extractIpBytes(dlt, frame) orelse return;
+        if (ip_bytes.len == 0) return;
+        const version = ip_bytes[0] >> 4;
+        if (version == 4) {
+            const decoded = ipv4.Ipv4Packet.decode(ip_bytes) catch return;
+            if (decoded.packet.resolvedProtocol().asU8() != 2) return;
+            try self.ingestIgmp(
+                decoded.payload,
+                .{ .v4 = decoded.packet.source },
+                timestamp_ns,
+                frame_index,
+            );
+        } else if (version == 6) {
+            const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return;
+            const scan = ipv6.scanExtensions(
+                decoded.packet.next_header,
+                decoded.packet.payload,
+            ) catch return;
+            if (scan.has_fragment_header or scan.next_protocol != 58) return;
+            const upper = decoded.packet.payload[scan.payload_offset..];
+            if (upper.len == 0) return;
+            switch (upper[0]) {
+                130, 131, 132, 143 => {},
+                else => return,
+            }
+            try self.ingestMld(
+                upper,
+                decoded.packet.source,
+                decoded.packet.destination,
+                timestamp_ns,
+                frame_index,
+            );
+        }
+    }
+
+    fn ingestIgmp(
+        self: *AnalysisContext,
+        payload: []const u8,
+        source: ip.IpAddress,
+        timestamp_ns: u64,
+        frame_index: usize,
+    ) err.Error!void {
+        self.metrics.igmp_messages += 1;
+        var packet = igmp.decode(self.allocator, payload, .{}) catch {
+            self.metrics.igmp_invalid_messages += 1;
+            return;
+        };
+        defer packet.deinit(self.allocator);
+
+        const checksum_valid = igmp.checksumValid(payload);
+        if (!checksum_valid) self.metrics.igmp_invalid_messages += 1;
+
+        const version = packet.version();
+        const legacy = version != null and version.? < 3;
+        if (legacy) self.metrics.igmp_legacy_messages += 1;
+        const retransmission = if (checksum_valid)
+            try self.markMulticastFingerprint(.igmp, source, payload)
+        else
+            false;
+        if (retransmission) self.metrics.igmp_retransmissions += 1;
+
+        switch (packet) {
+            .query_v1, .query_v2 => |query| {
+                self.metrics.igmp_queries += 1;
+                const is_general = query.group_address.eql(
+                    ip.Ipv4Address.unspecified(),
+                );
+                const bucket = if (is_general)
+                    ip.IpAddress{ .v4 = igmp.all_systems }
+                else
+                    ip.IpAddress{ .v4 = query.group_address };
+                try self.recordMulticastQuery(
+                    .igmp,
+                    bucket,
+                    source,
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    is_general,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .query_v3 => |query| {
+                self.metrics.igmp_queries += 1;
+                const is_general = query.group_address.eql(
+                    ip.Ipv4Address.unspecified(),
+                );
+                const bucket = if (is_general)
+                    ip.IpAddress{ .v4 = igmp.all_systems }
+                else
+                    ip.IpAddress{ .v4 = query.group_address };
+                try self.recordMulticastQuery(
+                    .igmp,
+                    bucket,
+                    source,
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    is_general,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .report_v1, .report_v2, .leave_v2 => |report| {
+                self.metrics.igmp_reports += 1;
+                try self.recordLegacyMulticastReport(
+                    .igmp,
+                    .{ .v4 = report.group_address },
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    std.meta.activeTag(packet) == .leave_v2,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .report_v3 => |report| {
+                self.metrics.igmp_reports += 1;
+                for (report.records) |record| {
+                    const group = try self.touchMulticastGroup(
+                        .igmp,
+                        .{ .v4 = record.multicast_address },
+                        version,
+                        timestamp_ns,
+                        frame_index,
+                    );
+                    group.report_records += 1;
+                    group.source_records +|= @intCast(record.sources.len);
+                    if (record.record_type.isCurrentState()) {
+                        group.current_state_records += 1;
+                    } else if (record.record_type.isModeChange() or
+                        record.record_type.isSourceListChange())
+                    {
+                        group.change_records += 1;
+                    }
+                    if (!checksum_valid) group.invalid_messages += 1;
+                    if (retransmission) group.retransmissions += 1;
+                }
+            },
+            .other => {},
+        }
+    }
+
+    fn ingestMld(
+        self: *AnalysisContext,
+        payload: []const u8,
+        source: ip.Ipv6Address,
+        destination: ip.Ipv6Address,
+        timestamp_ns: u64,
+        frame_index: usize,
+    ) err.Error!void {
+        self.metrics.mld_messages += 1;
+        var packet = mld.decode(self.allocator, payload, .{}) catch {
+            self.metrics.mld_invalid_messages += 1;
+            return;
+        };
+        defer packet.deinit(self.allocator);
+
+        const checksum_valid = try mld.checksumValid(
+            self.allocator,
+            payload,
+            .{ .source = source, .destination = destination },
+        );
+        if (!checksum_valid) self.metrics.mld_invalid_messages += 1;
+
+        const version = packet.version();
+        const legacy = version != null and version.? < 2;
+        if (legacy) self.metrics.mld_legacy_messages += 1;
+        const retransmission = if (checksum_valid)
+            try self.markMulticastFingerprint(
+                .mld,
+                .{ .v6 = source },
+                payload,
+            )
+        else
+            false;
+        if (retransmission) self.metrics.mld_retransmissions += 1;
+
+        switch (packet) {
+            .query_v1 => |query| {
+                self.metrics.mld_queries += 1;
+                const is_general = query.multicast_address.eql(
+                    ip.Ipv6Address.zero(),
+                );
+                const bucket = if (is_general)
+                    ip.IpAddress{ .v6 = mld.all_nodes }
+                else
+                    ip.IpAddress{ .v6 = query.multicast_address };
+                try self.recordMulticastQuery(
+                    .mld,
+                    bucket,
+                    .{ .v6 = source },
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    is_general,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .query_v2 => |query| {
+                self.metrics.mld_queries += 1;
+                const is_general = query.multicast_address.eql(
+                    ip.Ipv6Address.zero(),
+                );
+                const bucket = if (is_general)
+                    ip.IpAddress{ .v6 = mld.all_nodes }
+                else
+                    ip.IpAddress{ .v6 = query.multicast_address };
+                try self.recordMulticastQuery(
+                    .mld,
+                    bucket,
+                    .{ .v6 = source },
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    is_general,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .report_v1, .done_v1 => |report| {
+                self.metrics.mld_reports += 1;
+                try self.recordLegacyMulticastReport(
+                    .mld,
+                    .{ .v6 = report.multicast_address },
+                    version,
+                    timestamp_ns,
+                    frame_index,
+                    std.meta.activeTag(packet) == .done_v1,
+                    checksum_valid,
+                    retransmission,
+                );
+            },
+            .report_v2 => |report| {
+                self.metrics.mld_reports += 1;
+                for (report.records) |record| {
+                    const group = try self.touchMulticastGroup(
+                        .mld,
+                        .{ .v6 = record.multicast_address },
+                        version,
+                        timestamp_ns,
+                        frame_index,
+                    );
+                    group.report_records += 1;
+                    group.source_records +|= @intCast(record.sources.len);
+                    if (record.record_type.isCurrentState()) {
+                        group.current_state_records += 1;
+                    } else if (record.record_type.isModeChange() or
+                        record.record_type.isSourceListChange())
+                    {
+                        group.change_records += 1;
+                    }
+                    if (!checksum_valid) group.invalid_messages += 1;
+                    if (retransmission) group.retransmissions += 1;
+                }
+            },
+            .other => {},
+        }
+    }
+
+    fn touchMulticastGroup(
+        self: *AnalysisContext,
+        protocol: MulticastProtocol,
+        address: ip.IpAddress,
+        version: ?u8,
+        timestamp_ns: u64,
+        frame_index: usize,
+    ) err.Error!*MulticastGroupBuild {
+        const key = MulticastGroupKey.fromIpAddress(protocol, address);
+        const gop = self.multicast_map.getOrPut(
+            self.allocator,
+            key,
+        ) catch return err.Error.OutOfMemory;
+        if (!gop.found_existing) {
+            if (self.multicast_groups.items.len >=
+                self.limits.max_multicast_groups)
+            {
+                _ = self.multicast_map.remove(key);
+                return err.Error.InvalidParameter;
+            }
+            const index = self.multicast_groups.items.len;
+            self.multicast_groups.append(self.allocator, .{
+                .key = key,
+                .first_frame = frame_index,
+                .last_frame = frame_index,
+                .started_timestamp_ns = timestamp_ns,
+                .last_timestamp_ns = timestamp_ns,
+            }) catch return err.Error.OutOfMemory;
+            gop.value_ptr.* = index;
+        }
+        const group = &self.multicast_groups.items[gop.value_ptr.*];
+        if (timestamp_ns < group.started_timestamp_ns) {
+            group.started_timestamp_ns = timestamp_ns;
+        }
+        if (timestamp_ns > group.last_timestamp_ns) {
+            group.last_timestamp_ns = timestamp_ns;
+        }
+        if (frame_index < group.first_frame) group.first_frame = frame_index;
+        if (frame_index > group.last_frame) group.last_frame = frame_index;
+        if (version) |value| {
+            switch (value) {
+                1 => group.saw_v1 = true,
+                2 => group.saw_v2 = true,
+                3 => group.saw_v3 = true,
+                else => {},
+            }
+        }
+        return group;
+    }
+
+    fn markMulticastFingerprint(
+        self: *AnalysisContext,
+        protocol: MulticastProtocol,
+        source: ip.IpAddress,
+        payload: []const u8,
+    ) err.Error!bool {
+        var hasher = Sha256.init(.{});
+        const protocol_tag = [_]u8{
+            if (protocol == .igmp) 1 else 2,
+        };
+        hasher.update(&protocol_tag);
+        switch (source) {
+            .v4 => |value| hasher.update(&value.octets),
+            .v6 => |value| hasher.update(&value.octets),
+        }
+        hasher.update(payload);
+        var digest: [32]u8 = undefined;
+        hasher.final(&digest);
+        const key: MulticastFingerprintKey = .{ .digest = digest };
+        if (self.multicast_fingerprints.contains(key)) return true;
+        if (self.multicast_fingerprints.count() >=
+            self.limits.max_multicast_fingerprints)
+        {
+            return err.Error.InvalidParameter;
+        }
+        self.multicast_fingerprints.put(
+            self.allocator,
+            key,
+            {},
+        ) catch return err.Error.OutOfMemory;
+        return false;
+    }
+
+    fn recordMulticastQuery(
+        self: *AnalysisContext,
+        protocol: MulticastProtocol,
+        bucket: ip.IpAddress,
+        source: ip.IpAddress,
+        version: ?u8,
+        timestamp_ns: u64,
+        frame_index: usize,
+        is_general: bool,
+        checksum_valid: bool,
+        retransmission: bool,
+    ) err.Error!void {
+        const group = try self.touchMulticastGroup(
+            protocol,
+            bucket,
+            version,
+            timestamp_ns,
+            frame_index,
+        );
+        group.queries += 1;
+        if (is_general) group.general_queries += 1;
+        group.last_querier = source;
+        if (!checksum_valid) group.invalid_messages += 1;
+        if (retransmission) group.retransmissions += 1;
+    }
+
+    fn recordLegacyMulticastReport(
+        self: *AnalysisContext,
+        protocol: MulticastProtocol,
+        address: ip.IpAddress,
+        version: ?u8,
+        timestamp_ns: u64,
+        frame_index: usize,
+        leave: bool,
+        checksum_valid: bool,
+        retransmission: bool,
+    ) err.Error!void {
+        const group = try self.touchMulticastGroup(
+            protocol,
+            address,
+            version,
+            timestamp_ns,
+            frame_index,
+        );
+        group.report_records += 1;
+        group.legacy_messages += 1;
+        if (leave) {
+            group.change_records += 1;
+        } else {
+            group.current_state_records += 1;
+        }
+        if (!checksum_valid) group.invalid_messages += 1;
+        if (retransmission) group.retransmissions += 1;
     }
 
     fn ingestDhcp6Packet(
@@ -1320,6 +1866,17 @@ fn analyzeCapture(
         usize,
     ) = .empty;
     defer dhcp6_exchange_map.deinit(allocator);
+    var multicast_group_builds: std.ArrayList(MulticastGroupBuild) = .empty;
+    var multicast_group_map: std.AutoHashMapUnmanaged(
+        MulticastGroupKey,
+        usize,
+    ) = .empty;
+    defer multicast_group_map.deinit(allocator);
+    var multicast_fingerprints: std.AutoHashMapUnmanaged(
+        MulticastFingerprintKey,
+        void,
+    ) = .empty;
+    defer multicast_fingerprints.deinit(allocator);
     var context = AnalysisContext{
         .allocator = allocator,
         .limits = limits,
@@ -1327,6 +1884,9 @@ fn analyzeCapture(
         .flow_map = &flow_map,
         .dhcp6_exchanges = &dhcp6_exchange_builds,
         .dhcp6_map = &dhcp6_exchange_map,
+        .multicast_groups = &multicast_group_builds,
+        .multicast_map = &multicast_group_map,
+        .multicast_fingerprints = &multicast_fingerprints,
         .metrics = &metrics,
     };
 
@@ -1359,11 +1919,23 @@ fn analyzeCapture(
                     timestamp,
                     packet_index,
                 );
+                try context.ingestMulticastPacket(
+                    packet.data,
+                    dlt,
+                    timestamp,
+                    packet_index,
+                );
             },
             .packet => |assembled| {
                 metrics.reassembled_ip_packets += 1;
                 try context.ingestPacket(assembled, dlt);
                 try context.ingestDhcp6Packet(
+                    assembled,
+                    dlt,
+                    timestamp,
+                    packet_index,
+                );
+                try context.ingestMulticastPacket(
                     assembled,
                     dlt,
                     timestamp,
@@ -1414,9 +1986,38 @@ fn analyzeCapture(
         metrics.dhcp6_retransmissions += build.retransmissions;
     }
     metrics.dhcp6_exchange_count = @intCast(dhcp6_summaries.len);
+    const multicast_summaries = allocator.alloc(
+        MulticastGroupSummary,
+        multicast_group_builds.items.len,
+    ) catch return err.Error.OutOfMemory;
+    for (multicast_group_builds.items, 0..) |build, index| {
+        multicast_summaries[index] = .{
+            .protocol = build.key.protocol(),
+            .group = build.key.ipAddress(),
+            .queries = build.queries,
+            .general_queries = build.general_queries,
+            .report_records = build.report_records,
+            .legacy_messages = build.legacy_messages,
+            .current_state_records = build.current_state_records,
+            .change_records = build.change_records,
+            .source_records = build.source_records,
+            .invalid_messages = build.invalid_messages,
+            .retransmissions = build.retransmissions,
+            .saw_v1 = build.saw_v1,
+            .saw_v2 = build.saw_v2,
+            .saw_v3 = build.saw_v3,
+            .last_querier = build.last_querier,
+            .first_frame = build.first_frame,
+            .last_frame = build.last_frame,
+            .started_timestamp_ns = build.started_timestamp_ns,
+            .last_timestamp_ns = build.last_timestamp_ns,
+        };
+    }
+    metrics.multicast_group_count = @intCast(multicast_summaries.len);
     return .{
         .flows = summaries,
         .dhcp6_exchanges = dhcp6_summaries,
+        .multicast_groups = multicast_summaries,
         .metrics = metrics,
     };
 }
@@ -1828,6 +2429,32 @@ pub fn filter(
     defer arena.deinit();
     const analysis = try analyzeCapture(arena.allocator(), &capture, options.limits);
 
+    const multicast_mode = options.multicast_protocol != null or
+        options.multicast_group != null;
+    if (multicast_mode and
+        (options.host != null or options.port != null or
+            options.method != null or options.status != null))
+    {
+        return err.Error.InvalidParameter;
+    }
+    if (multicast_mode and options.rewrite.tcp_window != null) {
+        return err.Error.InvalidParameter;
+    }
+    const multicast_group_filter = if (options.multicast_group) |group_text|
+        try ip.IpAddress.parse(group_text)
+    else
+        null;
+    if (options.multicast_protocol) |protocol| {
+        if (multicast_group_filter) |group| {
+            if (protocol == .igmp and std.meta.activeTag(group) != .v4) {
+                return err.Error.InvalidParameter;
+            }
+            if (protocol == .mld and std.meta.activeTag(group) != .v6) {
+                return err.Error.InvalidParameter;
+            }
+        }
+    }
+
     const host_filter = if (options.host) |host_text|
         try ip.IpAddress.parse(host_text)
     else
@@ -1835,22 +2462,37 @@ pub fn filter(
 
     var selected_count: usize = 0;
     var selected_pairs: std.ArrayList(EndpointPair) = .empty;
-    for (analysis.flows) |flow| {
-        if (!flowMatches(flow, options, host_filter)) continue;
-        selected_count += 1;
-        selected_pairs.append(arena.allocator(), .{
-            .client = endpointFromIpAddress(flow.client_ip, flow.client_port),
-            .server = endpointFromIpAddress(flow.server_ip, flow.server_port),
-        }) catch return err.Error.OutOfMemory;
+    var matched_groups: usize = 0;
+    if (multicast_mode) {
+        for (analysis.multicast_groups) |group| {
+            if (options.multicast_protocol) |protocol| {
+                if (group.protocol != protocol) continue;
+            }
+            if (multicast_group_filter) |address| {
+                if (!group.group.eql(address)) continue;
+            }
+            matched_groups += 1;
+        }
+    } else {
+        for (analysis.flows) |flow| {
+            if (!flowMatches(flow, options, host_filter)) continue;
+            selected_count += 1;
+            selected_pairs.append(arena.allocator(), .{
+                .client = endpointFromIpAddress(flow.client_ip, flow.client_port),
+                .server = endpointFromIpAddress(flow.server_ip, flow.server_port),
+            }) catch return err.Error.OutOfMemory;
+        }
     }
 
     var fragment_map: std.AutoHashMapUnmanaged(FragmentKey, bool) = .empty;
-    try buildPacketSelector(
-        arena.allocator(),
-        &capture,
-        selected_pairs.items,
-        &fragment_map,
-    );
+    if (!multicast_mode) {
+        try buildPacketSelector(
+            arena.allocator(),
+            &capture,
+            selected_pairs.items,
+            &fragment_map,
+        );
+    }
     const selector = PacketSelector{
         .pairs = selected_pairs.items,
         .fragment_map = &fragment_map,
@@ -1877,11 +2519,21 @@ pub fn filter(
         for (capture.packets) |packet| {
             const interface = capture.interfaceForPacket(packet);
             if (interface.section_index != section_index) continue;
-            if (!selector.matches(
-                interface.link_type,
-                packet.data,
-                packet.original_length > packet.data.len,
-            )) continue;
+            const selected = if (multicast_mode)
+                try multicastFrameMatches(
+                    arena.allocator(),
+                    interface.link_type,
+                    packet.data,
+                    options.multicast_protocol,
+                    multicast_group_filter,
+                )
+            else
+                selector.matches(
+                    interface.link_type,
+                    packet.data,
+                    packet.original_length > packet.data.len,
+                );
+            if (!selected) continue;
 
             var rewritten: ?[]u8 = null;
             defer if (rewritten) |owned| allocator.free(owned);
@@ -1910,9 +2562,116 @@ pub fn filter(
     return .{
         .bytes = bytes,
         .matched_flows = selected_count,
+        .matched_groups = matched_groups,
         .written_frames = written_frames,
         .total_frames = capture.packets.len,
     };
+}
+
+fn multicastFrameMatches(
+    allocator: std.mem.Allocator,
+    link_type: pcapng.LinkType,
+    frame: []const u8,
+    protocol_filter: ?MulticastProtocol,
+    group_filter: ?ip.IpAddress,
+) err.Error!bool {
+    const dlt = mapLinkType(link_type) orelse return false;
+    const ip_bytes = extractIpBytes(dlt, frame) orelse return false;
+    if (ip_bytes.len == 0) return false;
+    const version = ip_bytes[0] >> 4;
+    if (version == 4) {
+        const decoded = ipv4.Ipv4Packet.decode(ip_bytes) catch return false;
+        if (decoded.packet.resolvedProtocol().asU8() != 2) return false;
+        if (protocol_filter) |protocol| {
+            if (protocol != .igmp) return false;
+        }
+        if (group_filter == null) return true;
+        var packet = igmp.decode(allocator, decoded.payload, .{}) catch return false;
+        defer packet.deinit(allocator);
+        return switch (packet) {
+            .query_v1, .query_v2 => |query| igmpQueryGroupMatches(
+                query.group_address,
+                group_filter.?,
+            ),
+            .query_v3 => |query| igmpQueryGroupMatches(
+                query.group_address,
+                group_filter.?,
+            ),
+            .report_v1, .report_v2, .leave_v2 => |report| group_filter.?.eql(
+                .{ .v4 = report.group_address },
+            ),
+            .report_v3 => |report| blk: {
+                for (report.records) |record| {
+                    if (group_filter.?.eql(.{
+                        .v4 = record.multicast_address,
+                    })) break :blk true;
+                }
+                break :blk false;
+            },
+            .other => false,
+        };
+    }
+    if (version == 6) {
+        const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return false;
+        const scan = ipv6.scanExtensions(
+            decoded.packet.next_header,
+            decoded.packet.payload,
+        ) catch return false;
+        if (scan.has_fragment_header or scan.next_protocol != 58) return false;
+        const upper = decoded.packet.payload[scan.payload_offset..];
+        if (upper.len == 0 or !isMldMessageType(upper[0])) return false;
+        if (protocol_filter) |protocol| {
+            if (protocol != .mld) return false;
+        }
+        if (group_filter == null) return true;
+        var packet = mld.decode(allocator, upper, .{}) catch return false;
+        defer packet.deinit(allocator);
+        return switch (packet) {
+            .query_v1 => |query| mldQueryGroupMatches(
+                query.multicast_address,
+                group_filter.?,
+            ),
+            .query_v2 => |query| mldQueryGroupMatches(
+                query.multicast_address,
+                group_filter.?,
+            ),
+            .report_v1, .done_v1 => |report| group_filter.?.eql(
+                .{ .v6 = report.multicast_address },
+            ),
+            .report_v2 => |report| blk: {
+                for (report.records) |record| {
+                    if (group_filter.?.eql(.{
+                        .v6 = record.multicast_address,
+                    })) break :blk true;
+                }
+                break :blk false;
+            },
+            .other => false,
+        };
+    }
+    return false;
+}
+
+fn igmpQueryGroupMatches(
+    group: ip.Ipv4Address,
+    group_filter: ip.IpAddress,
+) bool {
+    const bucket = if (group.eql(ip.Ipv4Address.unspecified()))
+        ip.IpAddress{ .v4 = igmp.all_systems }
+    else
+        ip.IpAddress{ .v4 = group };
+    return group_filter.eql(bucket);
+}
+
+fn mldQueryGroupMatches(
+    group: ip.Ipv6Address,
+    group_filter: ip.IpAddress,
+) bool {
+    const bucket = if (group.eql(ip.Ipv6Address.zero()))
+        ip.IpAddress{ .v6 = mld.all_nodes }
+    else
+        ip.IpAddress{ .v6 = group };
+    return group_filter.eql(bucket);
 }
 
 /// 从文件读取 PCAPNG、过滤并返回新抓包字节。
@@ -2474,6 +3233,8 @@ fn fillFrameSummary(
         summary.payload_length = decoded.payload.len;
         if (protocol == 6 and decoded.payload.len >= 20) {
             fillTcpSummary(summary, decoded.payload);
+        } else if (protocol == 2) {
+            try fillIgmpFrameSummary(allocator, summary, decoded.payload);
         } else if (protocol == 17) {
             try fillUdpSummary(allocator, summary, decoded.payload, false);
         }
@@ -2494,10 +3255,169 @@ fn fillFrameSummary(
         summary.payload_length = upper.len;
         if (scan.next_protocol == 6 and upper.len >= 20) {
             fillTcpSummary(summary, upper);
+        } else if (scan.next_protocol == 58 and
+            upper.len > 0 and isMldMessageType(upper[0]))
+        {
+            try fillMldFrameSummary(
+                allocator,
+                summary,
+                upper,
+                decoded.packet.source,
+                decoded.packet.destination,
+            );
         } else if (scan.next_protocol == 17) {
             try fillUdpSummary(allocator, summary, upper, true);
         }
     }
+}
+
+fn isMldMessageType(message_type: u8) bool {
+    return switch (message_type) {
+        130, 131, 132, 143 => true,
+        else => false,
+    };
+}
+
+fn fillIgmpFrameSummary(
+    allocator: std.mem.Allocator,
+    summary: *FrameSummary,
+    payload: []const u8,
+) err.Error!void {
+    if (payload.len == 0) return;
+    var packet = igmp.decode(allocator, payload, .{}) catch {
+        summary.multicast = .{
+            .protocol = .igmp,
+            .message_type = payload[0],
+            .version = null,
+            .type_name = "invalid",
+            .query = false,
+            .legacy = false,
+            .checksum_valid = false,
+            .group = null,
+            .record_count = 0,
+            .source_count = 0,
+        };
+        return;
+    };
+    defer packet.deinit(allocator);
+
+    const checksum_valid = igmp.checksumValid(payload);
+    const version = packet.version();
+    const legacy = version != null and version.? < 3;
+    var query = false;
+    var group: ?ip.IpAddress = null;
+    var record_count: u16 = 0;
+    var source_count: u32 = 0;
+    switch (packet) {
+        .query_v1, .query_v2 => |value| {
+            query = true;
+            group = .{ .v4 = value.group_address };
+        },
+        .query_v3 => |value| {
+            query = true;
+            group = .{ .v4 = value.group_address };
+        },
+        .report_v1, .report_v2, .leave_v2 => |value| {
+            group = .{ .v4 = value.group_address };
+            record_count = 1;
+        },
+        .report_v3 => |report| {
+            record_count = @intCast(report.records.len);
+            if (report.records.len == 1) {
+                group = .{ .v4 = report.records[0].multicast_address };
+            }
+            for (report.records) |record| {
+                source_count +|= @intCast(record.sources.len);
+            }
+        },
+        .other => {},
+    }
+    summary.multicast = .{
+        .protocol = .igmp,
+        .message_type = packet.wireType(),
+        .version = version,
+        .type_name = packet.typeName(),
+        .query = query,
+        .legacy = legacy,
+        .checksum_valid = checksum_valid,
+        .group = group,
+        .record_count = record_count,
+        .source_count = source_count,
+    };
+}
+
+fn fillMldFrameSummary(
+    allocator: std.mem.Allocator,
+    summary: *FrameSummary,
+    payload: []const u8,
+    source: ip.Ipv6Address,
+    destination: ip.Ipv6Address,
+) err.Error!void {
+    if (payload.len == 0) return;
+    var packet = mld.decode(allocator, payload, .{}) catch {
+        summary.multicast = .{
+            .protocol = .mld,
+            .message_type = payload[0],
+            .version = null,
+            .type_name = "invalid",
+            .query = false,
+            .legacy = false,
+            .checksum_valid = false,
+            .group = null,
+            .record_count = 0,
+            .source_count = 0,
+        };
+        return;
+    };
+    defer packet.deinit(allocator);
+
+    const checksum_valid = try mld.checksumValid(
+        allocator,
+        payload,
+        .{ .source = source, .destination = destination },
+    );
+    const version = packet.version();
+    const legacy = version != null and version.? < 2;
+    var query = false;
+    var group: ?ip.IpAddress = null;
+    var record_count: u16 = 0;
+    var source_count: u32 = 0;
+    switch (packet) {
+        .query_v1 => |value| {
+            query = true;
+            group = .{ .v6 = value.multicast_address };
+        },
+        .query_v2 => |value| {
+            query = true;
+            group = .{ .v6 = value.multicast_address };
+        },
+        .report_v1, .done_v1 => |value| {
+            group = .{ .v6 = value.multicast_address };
+            record_count = 1;
+        },
+        .report_v2 => |report| {
+            record_count = @intCast(report.records.len);
+            if (report.records.len == 1) {
+                group = .{ .v6 = report.records[0].multicast_address };
+            }
+            for (report.records) |record| {
+                source_count +|= @intCast(record.sources.len);
+            }
+        },
+        .other => {},
+    }
+    summary.multicast = .{
+        .protocol = .mld,
+        .message_type = packet.wireType(),
+        .version = version,
+        .type_name = packet.typeName(),
+        .query = query,
+        .legacy = legacy,
+        .checksum_valid = checksum_valid,
+        .group = group,
+        .record_count = record_count,
+        .source_count = source_count,
+    };
 }
 
 fn fillTcpSummary(summary: *FrameSummary, tcp_bytes: []const u8) void {
@@ -3116,6 +4036,143 @@ test "m4_dhcp6_analysis_exchanges_retransmissions_and_replay_fields" {
     );
 }
 
+test "m4_multicast_analysis_replay_and_filter" {
+    const allocator = std.testing.allocator;
+    const capture_bytes = try testMulticastCapture(allocator);
+    defer allocator.free(capture_bytes);
+
+    var analysis = try analyze(allocator, capture_bytes, .{});
+    defer analysis.deinit();
+    try std.testing.expectEqual(@as(usize, 0), analysis.flows.len);
+    try std.testing.expectEqual(@as(usize, 7), analysis.multicast_groups.len);
+    try std.testing.expectEqual(@as(u64, 9), analysis.metrics.total_frames);
+    try std.testing.expectEqual(@as(u64, 5), analysis.metrics.igmp_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.igmp_queries);
+    try std.testing.expectEqual(@as(u64, 4), analysis.metrics.igmp_reports);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.igmp_legacy_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.igmp_invalid_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.igmp_retransmissions);
+    try std.testing.expectEqual(@as(u64, 4), analysis.metrics.mld_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.mld_queries);
+    try std.testing.expectEqual(@as(u64, 3), analysis.metrics.mld_reports);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.mld_legacy_messages);
+    try std.testing.expectEqual(@as(u64, 0), analysis.metrics.mld_invalid_messages);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.mld_retransmissions);
+    try std.testing.expectEqual(@as(u64, 7), analysis.metrics.multicast_group_count);
+
+    var igmp_group: ?MulticastGroupSummary = null;
+    var mld_group: ?MulticastGroupSummary = null;
+    var igmp_general: ?MulticastGroupSummary = null;
+    for (analysis.multicast_groups) |group| {
+        if (group.protocol == .igmp and
+            group.group.eql(.{ .v4 = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }) }))
+        {
+            igmp_group = group;
+        }
+        if (group.protocol == .mld and
+            group.group.eql(.{ .v6 = ip.Ipv6Address.fromGroups(
+                .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+            ) }))
+        {
+            mld_group = group;
+        }
+        if (group.protocol == .igmp and
+            group.group.eql(.{ .v4 = igmp.all_systems }))
+        {
+            igmp_general = group;
+        }
+    }
+    try std.testing.expect(igmp_group != null);
+    try std.testing.expect(mld_group != null);
+    try std.testing.expect(igmp_general != null);
+    try std.testing.expectEqual(@as(u32, 3), igmp_group.?.report_records);
+    try std.testing.expectEqual(@as(u32, 3), igmp_group.?.current_state_records);
+    try std.testing.expectEqual(@as(u32, 1), igmp_group.?.legacy_messages);
+    try std.testing.expectEqual(@as(u32, 2), igmp_group.?.source_records);
+    try std.testing.expectEqual(@as(u32, 1), igmp_group.?.retransmissions);
+    try std.testing.expect(igmp_group.?.saw_v2);
+    try std.testing.expect(igmp_group.?.saw_v3);
+    try std.testing.expectEqual(@as(u32, 1), igmp_general.?.queries);
+    try std.testing.expectEqual(@as(u32, 1), igmp_general.?.general_queries);
+    try std.testing.expectEqual(
+        @as(u32, 2),
+        mld_group.?.report_records,
+    );
+    try std.testing.expectEqual(@as(u32, 2), mld_group.?.current_state_records);
+    try std.testing.expectEqual(@as(u32, 2), mld_group.?.source_records);
+    try std.testing.expectEqual(@as(u32, 1), mld_group.?.retransmissions);
+    try std.testing.expect(mld_group.?.saw_v2);
+
+    const frames = try timeline(allocator, &analysis.capture, .{});
+    defer allocator.free(frames);
+    try std.testing.expectEqual(@as(usize, 9), frames.len);
+    try std.testing.expectEqual(
+        MulticastProtocol.igmp,
+        frames[0].multicast.?.protocol,
+    );
+    try std.testing.expect(frames[0].multicast.?.query);
+    try std.testing.expectEqual(@as(?u8, 3), frames[0].multicast.?.version);
+    try std.testing.expect(frames[0].multicast.?.checksum_valid);
+    try std.testing.expectEqual(@as(u16, 2), frames[1].multicast.?.record_count);
+    try std.testing.expectEqual(@as(u32, 1), frames[1].multicast.?.source_count);
+    try std.testing.expect(!frames[4].multicast.?.checksum_valid);
+    try std.testing.expectEqual(
+        MulticastProtocol.mld,
+        frames[5].multicast.?.protocol,
+    );
+    try std.testing.expect(frames[5].multicast.?.query);
+    try std.testing.expect(frames[6].multicast.?.checksum_valid);
+    try std.testing.expectEqual(@as(?u8, 1), frames[8].multicast.?.version);
+    try std.testing.expect(frames[8].multicast.?.legacy);
+
+    var filtered = try filter(allocator, capture_bytes, .{
+        .multicast_protocol = .igmp,
+    });
+    defer filtered.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 0), filtered.matched_flows);
+    try std.testing.expectEqual(@as(usize, 4), filtered.matched_groups);
+    try std.testing.expectEqual(@as(usize, 5), filtered.written_frames);
+
+    var group_filtered = try filter(allocator, capture_bytes, .{
+        .multicast_protocol = .igmp,
+        .multicast_group = "239.1.1.1",
+    });
+    defer group_filtered.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), group_filtered.matched_groups);
+    try std.testing.expectEqual(@as(usize, 3), group_filtered.written_frames);
+
+    var mld_filtered = try filter(allocator, capture_bytes, .{
+        .multicast_protocol = .mld,
+        .multicast_group = "ff3e::1234",
+    });
+    defer mld_filtered.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), mld_filtered.matched_groups);
+    try std.testing.expectEqual(@as(usize, 2), mld_filtered.written_frames);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        filter(allocator, capture_bytes, .{
+            .multicast_protocol = .igmp,
+            .host = "192.0.2.1",
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        filter(allocator, capture_bytes, .{
+            .multicast_protocol = .igmp,
+            .multicast_group = "ff3e::1234",
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        analyze(allocator, capture_bytes, .{ .max_multicast_groups = 1 }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        analyze(allocator, capture_bytes, .{ .max_multicast_fingerprints = 1 }),
+    );
+}
+
 fn testDhcp6Capture(allocator: std.mem.Allocator) ![]u8 {
     const client_duid = [_]u8{ 0, 3, 0, 1, 2, 0, 0x5e, 0x10, 0, 1 };
     const server_duid = [_]u8{ 0, 2, 0, 0, 0x7e, 0xd9, 0x0c, 0xc0, 1, 2, 3 };
@@ -3344,6 +4401,295 @@ fn testWriteDhcp6Frame(
     const frame = try (ethernet_pkt.EthernetFrame{
         .destination = destination_eth,
         .source = source_eth,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
+}
+
+fn testMulticastCapture(allocator: std.mem.Allocator) ![]u8 {
+    const igmp_query_payload = try igmp.encode(allocator, .{ .query_v3 = .{
+        .max_response_code = 100,
+        .group_address = ip.Ipv4Address.unspecified(),
+        .control = .{ .qrv = 2 },
+        .qqic = 125,
+    } }, .{});
+    defer allocator.free(igmp_query_payload);
+
+    const report_source = [_]ip.Ipv4Address{
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 2 }),
+    };
+    const igmp_records = [_]igmp.GroupRecord{
+        .{
+            .record_type = .mode_is_include,
+            .multicast_address = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+            .sources = &report_source,
+        },
+        .{
+            .record_type = .block_old_sources,
+            .multicast_address = ip.Ipv4Address.fromBytes(.{ 239, 2, 2, 2 }),
+        },
+    };
+    const igmp_report_payload = try igmp.encode(allocator, .{ .report_v3 = .{
+        .records = &igmp_records,
+    } }, .{});
+    defer allocator.free(igmp_report_payload);
+
+    const igmp_v2_report_payload = try igmp.encode(allocator, .{ .report_v2 = .{
+        .group_address = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+    } }, .{});
+    defer allocator.free(igmp_v2_report_payload);
+
+    const invalid_records = [_]igmp.GroupRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = ip.Ipv4Address.fromBytes(.{ 239, 3, 3, 3 }),
+    }};
+    var invalid_igmp_report = try igmp.encode(allocator, .{ .report_v3 = .{
+        .records = &invalid_records,
+    } }, .{});
+    defer allocator.free(invalid_igmp_report);
+    invalid_igmp_report[2] ^= 0x01;
+
+    const mld_query_source = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    const mld_report_source = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const mld_legacy_source = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 3 },
+    );
+    const mld_query_payload = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .query_v2 = .{
+            .maximum_response_code = 1_000,
+            .multicast_address = ip.Ipv6Address.zero(),
+            .control = .{ .qrv = 2 },
+            .qqic = 125,
+        } },
+        .{
+            .source = mld_query_source,
+            .destination = mld.all_nodes,
+        },
+        .{},
+    );
+    defer allocator.free(mld_query_payload);
+
+    const mld_source = [_]ip.Ipv6Address{
+        ip.Ipv6Address.fromGroups(.{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 }),
+    };
+    const mld_records = [_]mld.AddressRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = ip.Ipv6Address.fromGroups(
+            .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+        ),
+        .sources = &mld_source,
+    }};
+    const mld_report_payload = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .report_v2 = .{ .records = &mld_records } },
+        .{
+            .source = mld_report_source,
+            .destination = mld.all_mldv2_routers,
+        },
+        .{},
+    );
+    defer allocator.free(mld_report_payload);
+
+    const legacy_group = ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x5678 },
+    );
+    const mld_v1_report_payload = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .report_v1 = .{ .multicast_address = legacy_group } },
+        .{
+            .source = mld_legacy_source,
+            .destination = legacy_group,
+        },
+        .{},
+    );
+    defer allocator.free(mld_v1_report_payload);
+
+    var builder = pcapng.Builder.init(allocator, .{});
+    defer builder.deinit();
+    _ = try builder.writeSection(.{
+        .os = "portable",
+        .user_application = "nz lab multicast test",
+    });
+    _ = try builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65_535,
+        .timestamp_resolution = pcapng.TimestampResolution.nanoseconds(),
+    });
+    const source_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 1 },
+    );
+    const dest_mac_v4 = ethernet.EthernetAddress.fromBytes(
+        .{ 0x01, 0x00, 0x5e, 0, 0, 0x16 },
+    );
+    const dest_mac_v6 = ethernet.EthernetAddress.fromBytes(
+        .{ 0x33, 0x33, 0, 0, 0, 0x16 },
+    );
+
+    try testWriteIgmpFrame(
+        &builder,
+        allocator,
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 }),
+        igmp.all_systems,
+        source_mac,
+        dest_mac_v4,
+        igmp_query_payload,
+        base_timestamp_ns,
+    );
+    try testWriteIgmpFrame(
+        &builder,
+        allocator,
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        igmp.all_igmpv3_routers,
+        source_mac,
+        dest_mac_v4,
+        igmp_report_payload,
+        base_timestamp_ns + 1_000_000,
+    );
+    try testWriteIgmpFrame(
+        &builder,
+        allocator,
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        igmp.all_igmpv3_routers,
+        source_mac,
+        dest_mac_v4,
+        igmp_report_payload,
+        base_timestamp_ns + 2_000_000,
+    );
+    try testWriteIgmpFrame(
+        &builder,
+        allocator,
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 11 }),
+        ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+        source_mac,
+        dest_mac_v4,
+        igmp_v2_report_payload,
+        base_timestamp_ns + 3_000_000,
+    );
+    try testWriteIgmpFrame(
+        &builder,
+        allocator,
+        ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 12 }),
+        igmp.all_igmpv3_routers,
+        source_mac,
+        dest_mac_v4,
+        invalid_igmp_report,
+        base_timestamp_ns + 4_000_000,
+    );
+    try testWriteMldFrame(
+        &builder,
+        allocator,
+        mld_query_source,
+        mld.all_nodes,
+        source_mac,
+        dest_mac_v6,
+        mld_query_payload,
+        base_timestamp_ns + 5_000_000,
+    );
+    try testWriteMldFrame(
+        &builder,
+        allocator,
+        mld_report_source,
+        mld.all_mldv2_routers,
+        source_mac,
+        dest_mac_v6,
+        mld_report_payload,
+        base_timestamp_ns + 6_000_000,
+    );
+    try testWriteMldFrame(
+        &builder,
+        allocator,
+        mld_report_source,
+        mld.all_mldv2_routers,
+        source_mac,
+        dest_mac_v6,
+        mld_report_payload,
+        base_timestamp_ns + 7_000_000,
+    );
+    try testWriteMldFrame(
+        &builder,
+        allocator,
+        mld_legacy_source,
+        legacy_group,
+        source_mac,
+        dest_mac_v6,
+        mld_v1_report_payload,
+        base_timestamp_ns + 8_000_000,
+    );
+    return builder.finish();
+}
+
+fn testWriteIgmpFrame(
+    builder: *pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: ip.Ipv4Address,
+    destination: ip.Ipv4Address,
+    source_mac: ethernet.EthernetAddress,
+    destination_mac: ethernet.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const ip_bytes = try (ipv4.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 0x3301,
+        .dont_fragment = true,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 1,
+        .protocol = ipv4.Ipv4Protocol.fromU8(2),
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(allocator, payload);
+    defer allocator.free(ip_bytes);
+    const frame = try (ethernet_pkt.EthernetFrame{
+        .destination = destination_mac,
+        .source = source_mac,
+        .ether_type = .ipv4,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
+}
+
+fn testWriteMldFrame(
+    builder: *pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: ip.Ipv6Address,
+    destination: ip.Ipv6Address,
+    source_mac: ethernet.EthernetAddress,
+    destination_mac: ethernet.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const ip_bytes = try (ipv6.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 58,
+        .hop_limit = 1,
+        .source = source,
+        .destination = destination,
+        .payload = payload,
+    }).encode(allocator);
+    defer allocator.free(ip_bytes);
+    const frame = try (ethernet_pkt.EthernetFrame{
+        .destination = destination_mac,
+        .source = source_mac,
         .ether_type = .ipv6,
     }).encodeWithPayload(allocator, ip_bytes);
     defer allocator.free(frame);

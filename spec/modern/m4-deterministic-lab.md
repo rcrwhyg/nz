@@ -163,13 +163,31 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
   `dhcp6_relay_messages`、`dhcp6_exchange_count`、`dhcp6_retransmissions` 指标与
   `dhcp6_exchanges` 数组。
 
+### IGMP/MLD 组播分析
+
+- 识别 IPv4 Protocol=2 的 IGMPv1/v2/v3 报文，以及 IPv6 Next Header=58 且
+  ICMPv6 Type 为 130/131/132/143 的 MLDv1/v2 报文；IP 分片先复用 M4 重组器。
+- IGMP 校验完整消息校验和，MLD 使用 IPv6 首部上下文校验 ICMPv6 伪头校验和；
+  解码失败或校验和失败计入对应协议的 invalid 指标。
+- 按 `(protocol, family, group)` 聚合查询、报告记录、当前/变化记录、源条目、
+  无效消息、重传、兼容版本、最近 Querier 与首末帧/时间戳。General Query
+  分别归入 `224.0.0.1` 与 `ff02::1`；多记录报告按记录更新多个组，但全局报告
+  指标只计一条消息。
+- 校验和有效的已识别消息按 `SHA-256(protocol || source-IP || payload)`
+  识别重复发送；首次之后计为重传，并累加到该消息涉及的组摘要。
+- 新增 IGMP/MLD 消息、Query、Report、legacy、invalid、retransmission 指标与
+  `multicast_group_count`、`multicast_groups` 数组；组和指纹表分别受
+  `max_multicast_groups` 与 `max_multicast_fingerprints` 限制并在超限时失败关闭。
+  详细契约见 [m5-multicast-lab.md](m5-multicast-lab.md)。
+
 ## 时间轴回放
 
 - `lab.timeline` 按纳秒时间戳升序排序，时间戳相同按原始帧索引稳定排序。
 - 每帧摘要包含原始索引、时间戳、捕获/原始长度、截断标记、接口号、DLT、
   IP 版本/地址、协议号；可见 TCP 头时附端口、序号、确认号、标志与载荷长度；
   可见 UDP 头时附端口与载荷长度，DHCPv6 帧另附消息类型、transaction-id、
-  角色化校验结果与 error/warning 数。
+  角色化校验结果与 error/warning 数；IGMP/MLD 帧附协议、类型、版本、查询/
+  报告类别、组、记录/源数量、legacy 与校验和状态。
 - CLI 支持人类可读、单个 JSON（`nz.lab.replay.v1`）与 NDJSON（每帧一条
   `type="packet"` 事件）。
 
@@ -186,6 +204,8 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 | section / interface | 64 / 256 | —（库） | 解码/构造拒绝 |
 | 流数量 | 1024 | `--max-flows` | 新流出现时拒绝 |
 | DHCPv6 事务数量 | 1024 | —（库） | 新事务出现时拒绝 |
+| 组播组摘要数量 | 4,096 | —（库） | 新组出现时拒绝 |
+| 组播消息指纹数量 | 65,536 | —（库） | 新指纹出现时拒绝 |
 | 单方向流字节 | 4 MiB | `--max-flow-bytes` | TCP 重组拒绝 |
 | IP 分组 / 单组分片 | 4096 / 128 | —（库） | 重组器拒绝 |
 | IP 分片缓存 | 16 MiB | `--max-cache-bytes` | 重组器拒绝 |
@@ -202,6 +222,7 @@ nz lab scenario --output out.pcapng --seed 42 [--json]
 nz lab analyze  --input out.pcapng [--json]
 nz lab filter   --input out.pcapng --output filtered.pcapng \
   [--host IP] [--port N] [--method M] [--status N] \
+  [--multicast-protocol igmp|mld] [--multicast-group IP] \
   [--set-ttl N] [--set-window N] [--json]
 nz lab replay   --input out.pcapng [--json|--ndjson]
 ```
@@ -215,11 +236,13 @@ nz lab replay   --input out.pcapng [--json|--ndjson]
 
 - `nz.lab.scenario.v1`：输出路径、种子、帧数、字节数、SHA-256、客户端/服务端
   地址端口与故障注入计数。
-- `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段，以及
-  DHCPv6 事务数组。
-- `nz.lab.filter.v1`：输入/输出路径、匹配流数、写入/总帧数、输出字节数。
+- `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段、
+  DHCPv6 事务数组以及 IGMP/MLD 组摘要数组。
+- `nz.lab.filter.v1`：输入/输出路径、匹配流数、匹配组数、写入/总帧数、输出
+  字节数。
 - `nz.lab.replay.v1`：单对象 `data.packets` 或 NDJSON 逐帧 `type="packet"`；
-  DHCPv6 帧带 `dhcp6` 对象（其它帧为 `null`）。
+  DHCPv6 帧带 `dhcp6` 对象，IGMP/MLD 帧带 `multicast` 对象（其它帧为
+  `null`）。
 - 错误统一为 `nz.error.v1`（与既有 CLI/API 信封一致）。
 
 ## 互操作验证
@@ -269,6 +292,8 @@ nz lab analyze --input out.pcap --json
 - [x] `m4_nz_net_sdk_deterministic_lab`
 - [x] `m4_dhcp6_analysis_exchanges_retransmissions_and_replay_fields`
 - [x] `m5_cli_lab_dhcp6_analyze_and_replay`
+- [x] `m4_multicast_analysis_replay_and_filter`
+- [x] `m5_cli_lab_multicast_analyze_filter_and_replay`
 
 ## 验收命令
 
@@ -291,4 +316,5 @@ pre-commit run --all-files
 - 不实现完整 Wireshark dissector 集、真实抓包驱动或 libpcap 替代；实时抓包与
   BPF 仍属既有 `net/sniff` 与平台后端。
 - 不实现 TCP 拥塞控制/窗口流控，只做离线字节流、序号与协议字段分析。
+- 组播分析不实现 SSM-aware 策略、跨边界路径拓扑推导或真实网卡收发。
 - 不实现 HTTP/2、QUIC、TLS 等 M5 协议。

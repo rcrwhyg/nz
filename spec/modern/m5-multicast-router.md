@@ -203,10 +203,11 @@
   Group Timer 到期转换和成员表删除。
 - MLD 特定查询由 `mld.checksumValid` 校验 IPv6 伪头校验和。
 - 当前验证为状态机与线格式级确定性测试，不等同于真实路由器/主机互通；
-  外部实现差分与 M4 PCAPNG 关联留到后续单元。
+  M4 PCAPNG 关联见 [m5-multicast-lab.md](m5-multicast-lab.md)，外部实现
+  差分留到后续单元。
 
 ## 后续单元
 
-1. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、Querier
-   变化和 Last Member Query；接入 `lab analyze|replay`、故障注入与跨边界
-   路径诊断。
+1. M4 PCAPNG 按组聚合、协议/组过滤与 `lab replay` 已完成，见
+   [m5-multicast-lab.md](m5-multicast-lab.md)。
+2. 后续实现 Last Member Query 故障场景、跨边界路径诊断与外部实现差分。

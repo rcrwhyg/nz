@@ -61,6 +61,8 @@ const filter_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.optionalU32('p', "port", "match client or server port", null),
     nz_arg.ArgSpec.optionalString('m', "method", "match HTTP request method", null),
     nz_arg.ArgSpec.optionalU32('c', "status", "match HTTP response status", null),
+    nz_arg.ArgSpec.optionalString('P', "multicast-protocol", "match igmp|mld", null),
+    nz_arg.ArgSpec.optionalString('G', "multicast-group", "match IGMP/MLD group IP", null),
     nz_arg.ArgSpec.optionalU32('T', "set-ttl", "rewrite IPv4 TTL / IPv6 hop-limit", null),
     nz_arg.ArgSpec.optionalU32('w', "set-window", "rewrite unfragmented TCP window", null),
     nz_arg.ArgSpec.optionalBool('j', "json", "emit nz.lab.filter.v1 JSON"),
@@ -268,6 +270,55 @@ fn commandAnalyze(
                         analysis.metrics.dhcp6_retransmissions,
                     },
                 );
+                try ctx.stdout.print(
+                    "igmp messages={d} queries={d} reports={d} legacy={d} invalid={d} retransmissions={d}\n",
+                    .{
+                        analysis.metrics.igmp_messages,
+                        analysis.metrics.igmp_queries,
+                        analysis.metrics.igmp_reports,
+                        analysis.metrics.igmp_legacy_messages,
+                        analysis.metrics.igmp_invalid_messages,
+                        analysis.metrics.igmp_retransmissions,
+                    },
+                );
+                try ctx.stdout.print(
+                    "mld messages={d} queries={d} reports={d} legacy={d} invalid={d} retransmissions={d}\n",
+                    .{
+                        analysis.metrics.mld_messages,
+                        analysis.metrics.mld_queries,
+                        analysis.metrics.mld_reports,
+                        analysis.metrics.mld_legacy_messages,
+                        analysis.metrics.mld_invalid_messages,
+                        analysis.metrics.mld_retransmissions,
+                    },
+                );
+                for (analysis.multicast_groups) |group_summary| {
+                    const group_text = try group_summary.group.textAlloc(ctx.allocator);
+                    const querier_text = if (group_summary.last_querier) |querier|
+                        try querier.textAlloc(ctx.allocator)
+                    else
+                        "-";
+                    try ctx.stdout.print(
+                        "multicast protocol={s} group={s} queries={d} general={d} reports={d} legacy={d} current={d} change={d} sources={d} invalid={d} retransmissions={d} versions={s}{s}{s} querier={s}\n",
+                        .{
+                            if (group_summary.protocol == .igmp) "igmp" else "mld",
+                            group_text,
+                            group_summary.queries,
+                            group_summary.general_queries,
+                            group_summary.report_records,
+                            group_summary.legacy_messages,
+                            group_summary.current_state_records,
+                            group_summary.change_records,
+                            group_summary.source_records,
+                            group_summary.invalid_messages,
+                            group_summary.retransmissions,
+                            if (group_summary.saw_v1) "1" else "",
+                            if (group_summary.saw_v2) "2" else "",
+                            if (group_summary.saw_v3) "3" else "",
+                            querier_text,
+                        },
+                    );
+                }
                 for (analysis.flows) |flow| {
                     const client_text = try flow.client_ip.textAlloc(ctx.allocator);
                     const server_text = try flow.server_ip.textAlloc(ctx.allocator);
@@ -383,12 +434,25 @@ fn commandFilter(
                 window = std.math.cast(u16, value) orelse
                     return reportError(ctx, json, "invalid_arguments", "tcp window out of range", 2);
             }
+            const multicast_protocol = if (values.isset('P'))
+                parseMulticastProtocol(values.getString('P').?) orelse
+                    return reportError(
+                        ctx,
+                        json,
+                        "invalid_arguments",
+                        "multicast protocol must be igmp or mld",
+                        2,
+                    )
+            else
+                null;
             const options = nz_net.lab.FilterOptions{
                 .limits = limitsFrom(values),
                 .host = if (values.isset('H')) values.getString('H') else null,
                 .port = port,
                 .method = if (values.isset('m')) values.getString('m') else null,
                 .status = status,
+                .multicast_protocol = multicast_protocol,
+                .multicast_group = if (values.isset('G')) values.getString('G') else null,
                 .rewrite = .{ .ttl = ttl, .tcp_window = window },
             };
             var result = nz_net.lab.filterFile(
@@ -406,11 +470,12 @@ fn commandFilter(
                 try writeLine(ctx.stdout, text);
             } else {
                 try ctx.stdout.print(
-                    "nz lab filter: input={s} output={s} matched_flows={d} written_frames={d}/{d} bytes={d}\n",
+                    "nz lab filter: input={s} output={s} matched_flows={d} matched_groups={d} written_frames={d}/{d} bytes={d}\n",
                     .{
                         input,
                         output,
                         result.matched_flows,
+                        result.matched_groups,
                         result.written_frames,
                         result.total_frames,
                         result.bytes.len,
@@ -808,6 +873,55 @@ fn analysisJson(
         try json.endObject();
     }
     try json.endArray();
+    try json.objectField("multicast_groups");
+    try json.beginArray();
+    for (analysis.multicast_groups) |group| {
+        try json.beginObject();
+        try json.objectField("protocol");
+        try json.write(if (group.protocol == .igmp) "igmp" else "mld");
+        try json.objectField("group");
+        try writeIp(&json, group.group, ctx.allocator);
+        try json.objectField("queries");
+        try json.write(group.queries);
+        try json.objectField("general_queries");
+        try json.write(group.general_queries);
+        try json.objectField("report_records");
+        try json.write(group.report_records);
+        try json.objectField("legacy_messages");
+        try json.write(group.legacy_messages);
+        try json.objectField("current_state_records");
+        try json.write(group.current_state_records);
+        try json.objectField("change_records");
+        try json.write(group.change_records);
+        try json.objectField("source_records");
+        try json.write(group.source_records);
+        try json.objectField("invalid_messages");
+        try json.write(group.invalid_messages);
+        try json.objectField("retransmissions");
+        try json.write(group.retransmissions);
+        try json.objectField("saw_v1");
+        try json.write(group.saw_v1);
+        try json.objectField("saw_v2");
+        try json.write(group.saw_v2);
+        try json.objectField("saw_v3");
+        try json.write(group.saw_v3);
+        try json.objectField("last_querier");
+        if (group.last_querier) |querier| {
+            try writeIp(&json, querier, ctx.allocator);
+        } else {
+            try json.write(null);
+        }
+        try json.objectField("first_frame");
+        try json.write(group.first_frame);
+        try json.objectField("last_frame");
+        try json.write(group.last_frame);
+        try json.objectField("started_timestamp_ns");
+        try json.write(group.started_timestamp_ns);
+        try json.objectField("last_timestamp_ns");
+        try json.write(group.last_timestamp_ns);
+        try json.endObject();
+    }
+    try json.endArray();
     try json.endObject();
     try json.endObject();
     return out.toOwnedSlice();
@@ -850,6 +964,32 @@ fn writeAnalysisMetrics(json: *std.json.Stringify, metrics: nz_net.lab.Metrics) 
     try json.write(metrics.dhcp6_exchange_count);
     try json.objectField("dhcp6_retransmissions");
     try json.write(metrics.dhcp6_retransmissions);
+    try json.objectField("igmp_messages");
+    try json.write(metrics.igmp_messages);
+    try json.objectField("igmp_queries");
+    try json.write(metrics.igmp_queries);
+    try json.objectField("igmp_reports");
+    try json.write(metrics.igmp_reports);
+    try json.objectField("igmp_legacy_messages");
+    try json.write(metrics.igmp_legacy_messages);
+    try json.objectField("igmp_invalid_messages");
+    try json.write(metrics.igmp_invalid_messages);
+    try json.objectField("igmp_retransmissions");
+    try json.write(metrics.igmp_retransmissions);
+    try json.objectField("mld_messages");
+    try json.write(metrics.mld_messages);
+    try json.objectField("mld_queries");
+    try json.write(metrics.mld_queries);
+    try json.objectField("mld_reports");
+    try json.write(metrics.mld_reports);
+    try json.objectField("mld_legacy_messages");
+    try json.write(metrics.mld_legacy_messages);
+    try json.objectField("mld_invalid_messages");
+    try json.write(metrics.mld_invalid_messages);
+    try json.objectField("mld_retransmissions");
+    try json.write(metrics.mld_retransmissions);
+    try json.objectField("multicast_group_count");
+    try json.write(metrics.multicast_group_count);
 }
 
 fn filterJson(
@@ -874,6 +1014,8 @@ fn filterJson(
     try json.write(output);
     try json.objectField("matched_flows");
     try json.write(result.matched_flows);
+    try json.objectField("matched_groups");
+    try json.write(result.matched_groups);
     try json.objectField("written_frames");
     try json.write(result.written_frames);
     try json.objectField("total_frames");
@@ -998,6 +1140,37 @@ fn writeFrameFields(
     } else {
         try json.write(null);
     }
+    try json.objectField("multicast");
+    if (frame.multicast) |summary| {
+        try json.beginObject();
+        try json.objectField("protocol");
+        try json.write(if (summary.protocol == .igmp) "igmp" else "mld");
+        try json.objectField("message_type");
+        try json.write(summary.message_type);
+        try json.objectField("version");
+        try writeOptionalU8(json, summary.version);
+        try json.objectField("type_name");
+        try json.write(summary.type_name);
+        try json.objectField("query");
+        try json.write(summary.query);
+        try json.objectField("legacy");
+        try json.write(summary.legacy);
+        try json.objectField("checksum_valid");
+        try json.write(summary.checksum_valid);
+        try json.objectField("group");
+        if (summary.group) |group| {
+            try writeIp(json, group, allocator);
+        } else {
+            try json.write(null);
+        }
+        try json.objectField("record_count");
+        try json.write(summary.record_count);
+        try json.objectField("source_count");
+        try json.write(summary.source_count);
+        try json.endObject();
+    } else {
+        try json.write(null);
+    }
 }
 
 fn writeReplayHuman(
@@ -1059,6 +1232,35 @@ fn writeReplayHuman(
             if (dhcp6_summary.valid) "yes" else "no",
         });
     }
+    if (frame.multicast) |multicast| {
+        try ctx.stdout.print(" {s}={d} type={s}", .{
+            if (multicast.protocol == .igmp) "igmp" else "mld",
+            multicast.message_type,
+            multicast.type_name,
+        });
+        if (multicast.version) |version| {
+            try ctx.stdout.print(" v={d}", .{version});
+        }
+        if (multicast.query) {
+            try ctx.stdout.writeAll(" query");
+        } else {
+            try ctx.stdout.writeAll(" report");
+        }
+        if (multicast.group) |group| {
+            const group_text = try group.textAlloc(ctx.allocator);
+            try ctx.stdout.print(" group={s}", .{group_text});
+        }
+        if (multicast.record_count != 0) {
+            try ctx.stdout.print(" records={d}", .{multicast.record_count});
+        }
+        if (multicast.source_count != 0) {
+            try ctx.stdout.print(" sources={d}", .{multicast.source_count});
+        }
+        if (multicast.legacy) try ctx.stdout.writeAll(" legacy");
+        try ctx.stdout.print(" checksum={s}", .{
+            if (multicast.checksum_valid) "ok" else "bad",
+        });
+    }
     if (frame.truncated) try ctx.stdout.writeAll(" truncated");
     try ctx.stdout.writeByte('\n');
 }
@@ -1070,6 +1272,14 @@ fn writeIp(
 ) !void {
     const text = try address.textAlloc(allocator);
     try json.write(text);
+}
+
+fn parseMulticastProtocol(
+    text: []const u8,
+) ?nz_net.lab.MulticastProtocol {
+    if (std.ascii.eqlIgnoreCase(text, "igmp")) return .igmp;
+    if (std.ascii.eqlIgnoreCase(text, "mld")) return .mld;
+    return null;
 }
 
 fn writeDigest(json: *std.json.Stringify, digest: [32]u8) !void {

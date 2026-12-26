@@ -270,5 +270,6 @@ CLI：
   校验和经独立计算后固化为测试中的精确字节向量。
 - 报告、历史兼容、Extension TLV、未知类型、截断、计数越界与资源上限由库测试
   覆盖；确定性变异 fuzz 验证任意变异不会触发崩溃、越界或泄漏。
-- 当前验证不等同于真实主机/路由器互操作；外部 Wireshark/TShark 差分与实网
-  Querier/Listener 互通留待 M4 诊断单元补充。
+- M4 PCAPNG 分析与回放已由 [m5-multicast-lab.md](m5-multicast-lab.md) 补充；
+  当前验证仍不等同于真实主机/路由器互操作，外部 Wireshark/TShark 差分与
+  实网 Querier/Listener 互通留待后续单元。

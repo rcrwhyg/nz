@@ -3535,3 +3535,340 @@ test "m5_cli_proto_igmp_mld_reports_and_errors" {
         bad_mld_json.value.object.get("error").?.object.get("code").?.string,
     );
 }
+
+test "m5_cli_lab_multicast_analyze_filter_and_replay" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const input_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "multicast.pcapng" },
+    );
+    defer allocator.free(input_path);
+    const output_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "igmp-only.pcapng" },
+    );
+    defer allocator.free(output_path);
+
+    const capture = try buildMulticastCliCapture(allocator);
+    defer allocator.free(capture);
+    const t_setup = try harness.TestHarness.init();
+    defer t_setup.deinit();
+    try std.Io.Dir.cwd().writeFile(t_setup.ctx.io, .{
+        .sub_path = input_path,
+        .data = capture,
+    });
+
+    var failure: Fail = .none;
+    const t_analyze = try harness.TestHarness.init();
+    defer t_analyze.deinit();
+    const analyze_code = try run(
+        &t_analyze.ctx,
+        &.{ "lab", "analyze", "--input", input_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), analyze_code);
+    var analyze_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_analyze.ctx.allocator,
+        t_analyze.stdoutText(),
+        .{},
+    );
+    defer analyze_json.deinit();
+    const analyze_data = analyze_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 2), analyze_data.get("igmp_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analyze_data.get("igmp_retransmissions").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), analyze_data.get("mld_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 3), analyze_data.get("multicast_group_count").?.integer);
+    const groups = analyze_data.get("multicast_groups").?.array.items;
+    try std.testing.expectEqual(@as(usize, 3), groups.len);
+    try std.testing.expectEqualStrings(
+        "igmp",
+        groups[0].object.get("protocol").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "239.1.1.1",
+        groups[0].object.get("group").?.string,
+    );
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "lab", "analyze", "--input", input_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "igmp messages=2") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "mld messages=2") != null,
+    );
+
+    const t_replay = try harness.TestHarness.init();
+    defer t_replay.deinit();
+    const replay_code = try run(
+        &t_replay.ctx,
+        &.{ "lab", "replay", "--input", input_path, "--ndjson" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), replay_code);
+    var replay_lines = std.mem.splitScalar(u8, t_replay.stdoutText(), '\n');
+    const first_line = replay_lines.next().?;
+    var first_event = try std.json.parseFromSlice(
+        std.json.Value,
+        t_replay.ctx.allocator,
+        first_line,
+        .{},
+    );
+    defer first_event.deinit();
+    const first_multicast = first_event.value.object.get("multicast").?.object;
+    try std.testing.expectEqualStrings(
+        "igmp",
+        first_multicast.get("protocol").?.string,
+    );
+    try std.testing.expect(first_multicast.get("query").?.bool == false);
+    try std.testing.expectEqual(@as(i64, 1), first_multicast.get("record_count").?.integer);
+
+    const t_filter = try harness.TestHarness.init();
+    defer t_filter.deinit();
+    const filter_code = try run(
+        &t_filter.ctx,
+        &.{
+            "lab",
+            "filter",
+            "--input",
+            input_path,
+            "--output",
+            output_path,
+            "--multicast-protocol",
+            "igmp",
+            "--multicast-group",
+            "239.1.1.1",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), filter_code);
+    var filter_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_filter.ctx.allocator,
+        t_filter.stdoutText(),
+        .{},
+    );
+    defer filter_json.deinit();
+    const filter_data = filter_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 1), filter_data.get("matched_groups").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), filter_data.get("written_frames").?.integer);
+
+    const t_filtered_analyze = try harness.TestHarness.init();
+    defer t_filtered_analyze.deinit();
+    const filtered_analyze_code = try run(
+        &t_filtered_analyze.ctx,
+        &.{ "lab", "analyze", "--input", output_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), filtered_analyze_code);
+    var filtered_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_filtered_analyze.ctx.allocator,
+        t_filtered_analyze.stdoutText(),
+        .{},
+    );
+    defer filtered_json.deinit();
+    const filtered_data = filtered_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 2), filtered_data.get("igmp_messages").?.integer);
+    try std.testing.expectEqual(@as(i64, 0), filtered_data.get("mld_messages").?.integer);
+}
+
+fn buildMulticastCliCapture(
+    allocator: std.mem.Allocator,
+) ![]u8 {
+    const igmp_source = [_]nz_net.net.ip.Ipv4Address{
+        nz_net.net.ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 2 }),
+    };
+    const report_records = [_]nz_net.pkt.igmp.GroupRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = nz_net.net.ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+        .sources = &igmp_source,
+    }};
+    const igmp_report = try nz_net.pkt.igmp.encode(allocator, .{ .report_v3 = .{
+        .records = &report_records,
+    } }, .{});
+    defer allocator.free(igmp_report);
+
+    const mld_query_source = nz_net.net.ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    const mld_report_source = nz_net.net.ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const mld_query = try nz_net.pkt.mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .query_v2 = .{
+            .maximum_response_code = 1_000,
+            .multicast_address = nz_net.net.ip.Ipv6Address.zero(),
+        } },
+        .{
+            .source = mld_query_source,
+            .destination = nz_net.pkt.mld.all_nodes,
+        },
+        .{},
+    );
+    defer allocator.free(mld_query);
+    const mld_source = [_]nz_net.net.ip.Ipv6Address{
+        nz_net.net.ip.Ipv6Address.fromGroups(
+            .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+        ),
+    };
+    const mld_records = [_]nz_net.pkt.mld.AddressRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = nz_net.net.ip.Ipv6Address.fromGroups(
+            .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+        ),
+        .sources = &mld_source,
+    }};
+    const mld_report = try nz_net.pkt.mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .report_v2 = .{ .records = &mld_records } },
+        .{
+            .source = mld_report_source,
+            .destination = nz_net.pkt.mld.all_mldv2_routers,
+        },
+        .{},
+    );
+    defer allocator.free(mld_report);
+
+    var builder = nz_net.sys.pcapng.Builder.init(allocator, .{});
+    defer builder.deinit();
+    _ = try builder.writeSection(.{ .user_application = "nz cli multicast test" });
+    _ = try builder.writeInterface(.{
+        .link_type = .ethernet,
+        .timestamp_resolution = nz_net.sys.pcapng.TimestampResolution.nanoseconds(),
+    });
+    const source_mac = nz_net.net.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 1 },
+    );
+    const dest_v4 = nz_net.net.EthernetAddress.fromBytes(
+        .{ 0x01, 0x00, 0x5e, 0, 0, 0x16 },
+    );
+    const dest_v6 = nz_net.net.EthernetAddress.fromBytes(
+        .{ 0x33, 0x33, 0, 0, 0, 0x16 },
+    );
+
+    try writeCliIgmpFrame(
+        &builder,
+        allocator,
+        nz_net.net.ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        nz_net.pkt.igmp.all_igmpv3_routers,
+        source_mac,
+        dest_v4,
+        igmp_report,
+        nz_net.lab.base_timestamp_ns,
+    );
+    try writeCliIgmpFrame(
+        &builder,
+        allocator,
+        nz_net.net.ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        nz_net.pkt.igmp.all_igmpv3_routers,
+        source_mac,
+        dest_v4,
+        igmp_report,
+        nz_net.lab.base_timestamp_ns + 1_000_000,
+    );
+    try writeCliMldFrame(
+        &builder,
+        allocator,
+        mld_query_source,
+        nz_net.pkt.mld.all_nodes,
+        source_mac,
+        dest_v6,
+        mld_query,
+        nz_net.lab.base_timestamp_ns + 2_000_000,
+    );
+    try writeCliMldFrame(
+        &builder,
+        allocator,
+        mld_report_source,
+        nz_net.pkt.mld.all_mldv2_routers,
+        source_mac,
+        dest_v6,
+        mld_report,
+        nz_net.lab.base_timestamp_ns + 3_000_000,
+    );
+    return builder.finish();
+}
+
+fn writeCliIgmpFrame(
+    builder: *nz_net.sys.pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: nz_net.net.ip.Ipv4Address,
+    destination: nz_net.net.ip.Ipv4Address,
+    source_mac: nz_net.net.EthernetAddress,
+    destination_mac: nz_net.net.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const ip_bytes = try (nz_net.pkt.Ipv4Packet{
+        .type_of_service = 0,
+        .identification = 1,
+        .dont_fragment = true,
+        .more_fragments = false,
+        .fragment_offset = 0,
+        .time_to_live = 1,
+        .protocol = nz_net.pkt.Ipv4Protocol.fromU8(2),
+        .header_checksum = null,
+        .source = source,
+        .destination = destination,
+        .options = &.{},
+        .total_length = null,
+        .internet_header_length = null,
+    }).encodeWithPayload(allocator, payload);
+    defer allocator.free(ip_bytes);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = destination_mac,
+        .source = source_mac,
+        .ether_type = .ipv4,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
+}
+
+fn writeCliMldFrame(
+    builder: *nz_net.sys.pcapng.Builder,
+    allocator: std.mem.Allocator,
+    source: nz_net.net.ip.Ipv6Address,
+    destination: nz_net.net.ip.Ipv6Address,
+    source_mac: nz_net.net.EthernetAddress,
+    destination_mac: nz_net.net.EthernetAddress,
+    payload: []const u8,
+    timestamp: u64,
+) !void {
+    const ip_bytes = try (nz_net.pkt.Ipv6Packet{
+        .traffic_class = 0,
+        .flow_label = 0,
+        .next_header = 58,
+        .hop_limit = 1,
+        .source = source,
+        .destination = destination,
+        .payload = payload,
+    }).encode(allocator);
+    defer allocator.free(ip_bytes);
+    const frame = try (nz_net.pkt.EthernetFrame{
+        .destination = destination_mac,
+        .source = source_mac,
+        .ether_type = .ipv6,
+    }).encodeWithPayload(allocator, ip_bytes);
+    defer allocator.free(frame);
+    try builder.writePacket(.{
+        .interface_id = 0,
+        .timestamp = timestamp,
+        .data = frame,
+    });
+}

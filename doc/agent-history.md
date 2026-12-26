@@ -1210,8 +1210,16 @@
   维护 Compatibility Mode、Host Present Timer，并翻译旧 Report/Leave/Done
   与过滤 v3/v2 记录。`Config.querier_version` 支持配置化 IGMPv1/v2 /
   MLDv1 General Query；旧版 General Query 参与选举但不自动改配置。
-  SSM-aware 策略、速率限制告警与 M4 PCAPNG 聚合/回放仍是后续项；详见
-  `spec/modern/m5-multicast-compatibility.md`。
+  本单元不含 SSM-aware 策略与速率限制告警，M4 PCAPNG 聚合/回放由单元 8
+  补齐；详见 `spec/modern/m5-multicast-compatibility.md`。
+- M5 单元 8 组播 M4 闭环已实现：`nz_net.lab` 识别 IGMPv1/v2/v3 与
+  MLDv1/v2，复用 IP 重组并校验协议校验和，按协议/地址族/组聚合查询、报告
+  记录、兼容版本、无效消息与 SHA-256 重传指纹；`lab filter` 支持
+  `--multicast-protocol` / `--multicast-group`，`lab analyze|replay` 与
+  CLI JSON/NDJSON/人类输出提供组摘要和逐帧摘要，SDK 经
+  `sdk.deterministic` 导出类型。组与指纹限额分别为 4,096 / 65,536。
+  SSM-aware 策略、兼容禁用开关、带故障注入的组播场景与跨边界路径诊断仍是
+  后续项；详见 `spec/modern/m5-multicast-lab.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。
