@@ -155,8 +155,12 @@ pub const deterministic = struct {
     pub const Limits = lab.Limits;
     /// 场景生成参数。
     pub const ScenarioOptions = lab.ScenarioOptions;
+    /// 确定性场景类型。
+    pub const ScenarioProfile = lab.ScenarioProfile;
     /// 生成的确定性抓包。
     pub const Scenario = lab.Scenario;
+    /// 组播场景摘要。
+    pub const MulticastScenarioSummary = lab.MulticastScenarioSummary;
     /// PCAPNG 分析结果。
     pub const Analysis = lab.Analysis;
     /// 过滤导出条件。
@@ -249,6 +253,26 @@ test "m4_nz_net_sdk_deterministic_lab" {
     try std.testing.expectEqual(@as(usize, 1), analysis.flows.len);
     try std.testing.expect(analysis.flows[0].handshake_complete);
     try std.testing.expect(analysis.flows[0].http != null);
+}
+
+test "m5_nz_net_sdk_multicast_scenario" {
+    const allocator = std.testing.allocator;
+    var scenario = try deterministic.generateScenario(allocator, .{
+        .seed = 42,
+        .profile = deterministic.ScenarioProfile.multicast,
+    });
+    defer scenario.deinit(allocator);
+    try std.testing.expectEqual(
+        deterministic.ScenarioProfile.multicast,
+        scenario.profile,
+    );
+    const summary: deterministic.MulticastScenarioSummary = scenario.multicast.?;
+    try std.testing.expectEqual(@as(u32, 3), summary.igmp_groups);
+    try std.testing.expectEqual(@as(u32, 2), summary.mld_groups);
+    var analysis = try deterministic.analyze(allocator, scenario.bytes, .{});
+    defer analysis.deinit();
+    try std.testing.expectEqual(@as(usize, 7), analysis.multicast_groups.len);
+    try std.testing.expectEqual(@as(usize, 0), analysis.flows.len);
 }
 
 test "m5_nz_net_sdk_dhcp6" {

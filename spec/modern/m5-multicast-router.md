@@ -212,4 +212,7 @@
    [m5-multicast-lab.md](m5-multicast-lab.md)。
 2. SSM-aware 排除记录/旧版报文忽略、兼容模式禁用与查询版本告警已完成，
    见 [m5-multicast-ssm.md](m5-multicast-ssm.md)。
-3. 后续实现 Last Member Query 故障场景、跨边界路径诊断与外部实现差分。
+3. 确定性 IGMP/MLD 场景与故障注入已完成，见
+   [m5-multicast-scenario.md](m5-multicast-scenario.md)。
+4. 后续实现 Querier 特定查询/Last Member Query 故障场景、跨边界路径诊断与
+   外部实现差分。

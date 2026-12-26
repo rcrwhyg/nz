@@ -1218,7 +1218,7 @@
   `--multicast-protocol` / `--multicast-group`，`lab analyze|replay` 与
   CLI JSON/NDJSON/人类输出提供组摘要和逐帧摘要，SDK 经
   `sdk.deterministic` 导出类型。组与指纹限额分别为 4,096 / 65,536。
-  带故障注入的组播场景与跨边界路径诊断仍是后续项；详见
+  带故障注入的组播场景由单元 10 补齐，跨边界路径诊断仍是后续项；详见
   `spec/modern/m5-multicast-lab.md`。
 - M5 单元 9 SSM 策略与兼容控制已实现：`Config.ssm_policy = .iana` 按
   IPv4 `232/8` / IPv6 `FF3x::/32` 拒绝监听者本地 EXCLUDE，并让路由器忽略
@@ -1227,6 +1227,13 @@
   拒绝冲突的旧版 `querier_version`。新增 `WarningKind`、`IgmpWarning`、
   `MldWarning` 与有界限速 `WarningQueue`，覆盖 SSM、兼容禁用和新旧 Query
   版本告警，SDK 显式导出类型。详见 `spec/modern/m5-multicast-ssm.md`。
+- M5 单元 10 确定性组播场景已实现：`ScenarioProfile.multicast` 生成固定
+  IGMPv3/v2 与 MLDv2/v1 查询、双记录报告、基线重传与 legacy 报文，并按
+  `truncate → duplicate → delay → drop → reorder` 注入故障；`drop` 仅移除
+  2 条可丢基线重传，超量失败关闭。默认 `seed=42` golden 为 9 帧、1,460
+  字节、SHA-256 `94c8f737...a411428`。`nz lab scenario --profile multicast`
+  与 SDK 导出同步，默认 TCP/HTTP golden 保持不变；详见
+  `spec/modern/m5-multicast-scenario.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

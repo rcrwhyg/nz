@@ -29,9 +29,10 @@ const replay_usage =
 const scenario_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.requiredString('o', "output", "output PCAPNG file"),
     nz_arg.ArgSpec.optionalString('s', "seed", "deterministic random seed", "1"),
-    nz_arg.ArgSpec.optionalU32('d', "drop", "pure ACK packets to drop", 1),
-    nz_arg.ArgSpec.optionalU32('D', "delay-ms", "delay injected into one data frame", 25),
-    nz_arg.ArgSpec.optionalU32('u', "duplicate", "duplicate data frames", 1),
+    nz_arg.ArgSpec.optionalString('P', "profile", "tcp-http|multicast", "tcp-http"),
+    nz_arg.ArgSpec.optionalU32('d', "drop", "droppable frames to drop", 1),
+    nz_arg.ArgSpec.optionalU32('D', "delay-ms", "delay injected into one frame", 25),
+    nz_arg.ArgSpec.optionalU32('u', "duplicate", "selected frame copies to duplicate", 1),
     nz_arg.ArgSpec.optionalU32('r', "reorder", "file-order swap operations", 1),
     nz_arg.ArgSpec.optionalU32('t', "truncate", "truncated capture copies", 1),
     nz_arg.ArgSpec.optionalBool('j', "json", "emit nz.lab.scenario.v1 JSON"),
@@ -152,8 +153,18 @@ fn commandScenario(
                     2,
                 );
             };
+            const profile = parseScenarioProfile(
+                values.getString('P') orelse "tcp-http",
+            ) orelse return reportError(
+                ctx,
+                json,
+                "invalid_arguments",
+                "scenario profile must be tcp-http or multicast",
+                2,
+            );
             const options = nz_net.lab.ScenarioOptions{
                 .seed = seed,
+                .profile = profile,
                 .drop = values.getU32('d') orelse 1,
                 .delay_ms = values.getU32('D') orelse 25,
                 .duplicate = values.getU32('u') orelse 1,
@@ -172,31 +183,53 @@ fn commandScenario(
                 const text = try scenarioJson(ctx, output, &scenario);
                 try writeLine(ctx.stdout, text);
             } else {
-                var client_buffer: [15]u8 = undefined;
-                var server_buffer: [15]u8 = undefined;
-                const client_text = formatIpv4(
-                    &client_buffer,
-                    scenario.client_ip,
-                );
-                const server_text = formatIpv4(
-                    &server_buffer,
-                    scenario.server_ip,
-                );
                 const digest = std.fmt.bytesToHex(scenario.sha256, .lower);
                 try ctx.stdout.print(
-                    "nz lab scenario: output={s} seed={d} frames={d} bytes={d}\n" ++
-                        "sha256={s} client={s}:{d} server={s}:{d}\n" ++
-                        "faults drop={d} delay={d} duplicate={d} reorder={d} truncate={d} retransmit={d}\n",
+                    "nz lab scenario: profile={s} output={s} seed={d} frames={d} bytes={d}\n" ++
+                        "sha256={s}\n",
                     .{
+                        scenarioProfileName(scenario.profile),
                         output,
                         scenario.seed,
                         scenario.frames,
                         scenario.bytes.len,
                         &digest,
-                        client_text,
-                        scenario.client_port,
-                        server_text,
-                        scenario.server_port,
+                    },
+                );
+                switch (scenario.profile) {
+                    .tcp_http => {
+                        var client_buffer: [15]u8 = undefined;
+                        var server_buffer: [15]u8 = undefined;
+                        const client_text = formatIpv4(
+                            &client_buffer,
+                            scenario.client_ip,
+                        );
+                        const server_text = formatIpv4(
+                            &server_buffer,
+                            scenario.server_ip,
+                        );
+                        try ctx.stdout.print(
+                            "tcp client={s}:{d} server={s}:{d}\n",
+                            .{
+                                client_text,
+                                scenario.client_port,
+                                server_text,
+                                scenario.server_port,
+                            },
+                        );
+                    },
+                    .multicast => {
+                        if (scenario.multicast) |summary| {
+                            try ctx.stdout.print(
+                                "multicast igmp_groups={d} mld_groups={d}\n",
+                                .{ summary.igmp_groups, summary.mld_groups },
+                            );
+                        }
+                    },
+                }
+                try ctx.stdout.print(
+                    "faults drop={d} delay={d} duplicate={d} reorder={d} truncate={d} retransmit={d}\n",
+                    .{
                         scenario.faults.dropped,
                         scenario.faults.delayed,
                         scenario.faults.duplicated,
@@ -697,20 +730,47 @@ fn scenarioJson(
     try json.write(output);
     try json.objectField("seed");
     try json.write(scenario.seed);
+    try json.objectField("profile");
+    try json.write(scenarioProfileName(scenario.profile));
     try json.objectField("frames");
     try json.write(scenario.frames);
     try json.objectField("bytes");
     try json.write(scenario.bytes.len);
     try json.objectField("sha256");
     try writeDigest(&json, scenario.sha256);
-    try json.objectField("client_ip");
-    try writeIp(&json, .{ .v4 = scenario.client_ip }, ctx.allocator);
-    try json.objectField("client_port");
-    try json.write(scenario.client_port);
-    try json.objectField("server_ip");
-    try writeIp(&json, .{ .v4 = scenario.server_ip }, ctx.allocator);
-    try json.objectField("server_port");
-    try json.write(scenario.server_port);
+    switch (scenario.profile) {
+        .tcp_http => {
+            try json.objectField("client_ip");
+            try writeIp(&json, .{ .v4 = scenario.client_ip }, ctx.allocator);
+            try json.objectField("client_port");
+            try json.write(scenario.client_port);
+            try json.objectField("server_ip");
+            try writeIp(&json, .{ .v4 = scenario.server_ip }, ctx.allocator);
+            try json.objectField("server_port");
+            try json.write(scenario.server_port);
+        },
+        .multicast => {
+            try json.objectField("multicast");
+            if (scenario.multicast) |summary| {
+                try json.beginObject();
+                try json.objectField("ipv4_host");
+                try writeIp(&json, .{ .v4 = summary.ipv4_host }, ctx.allocator);
+                try json.objectField("ipv4_querier");
+                try writeIp(&json, .{ .v4 = summary.ipv4_querier }, ctx.allocator);
+                try json.objectField("ipv6_host");
+                try writeIp(&json, .{ .v6 = summary.ipv6_host }, ctx.allocator);
+                try json.objectField("ipv6_querier");
+                try writeIp(&json, .{ .v6 = summary.ipv6_querier }, ctx.allocator);
+                try json.objectField("igmp_groups");
+                try json.write(summary.igmp_groups);
+                try json.objectField("mld_groups");
+                try json.write(summary.mld_groups);
+                try json.endObject();
+            } else {
+                try json.write(null);
+            }
+        },
+    }
     try json.objectField("faults");
     try json.beginObject();
     try json.objectField("dropped");
@@ -1280,6 +1340,21 @@ fn parseMulticastProtocol(
     if (std.ascii.eqlIgnoreCase(text, "igmp")) return .igmp;
     if (std.ascii.eqlIgnoreCase(text, "mld")) return .mld;
     return null;
+}
+
+fn parseScenarioProfile(
+    text: []const u8,
+) ?nz_net.lab.ScenarioProfile {
+    if (std.ascii.eqlIgnoreCase(text, "tcp-http")) return .tcp_http;
+    if (std.ascii.eqlIgnoreCase(text, "multicast")) return .multicast;
+    return null;
+}
+
+fn scenarioProfileName(profile: nz_net.lab.ScenarioProfile) []const u8 {
+    return switch (profile) {
+        .tcp_http => "tcp-http",
+        .multicast => "multicast",
+    };
 }
 
 fn writeDigest(json: *std.json.Stringify, digest: [32]u8) !void {

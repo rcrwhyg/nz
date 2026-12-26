@@ -95,7 +95,8 @@
 
 ## 确定性场景
 
-`generateScenario` 构造一个完整 Ethernet/IPv4/TCP/HTTP 双向会话：
+默认 `.tcp_http` profile 的 `generateScenario` 构造一个完整
+Ethernet/IPv4/TCP/HTTP 双向会话：
 
 - 客户端 `10.10.0.2`、服务端 `10.10.0.1:8080`；客户端端口由种子确定性派生；
 - 客户端初始序号位于 `0xFFFF_FFC0..0xFFFF_FFDF` 附近，请求跨越 32 位序号回绕；
@@ -111,11 +112,21 @@
 - 固定基准时间 `1_700_000_000_000_000_000 ns`；接口时间戳分辨率为纳秒；
 - 输出可选 `sha256` 摘要用于跨平台 golden 断言。
 
-默认 `ScenarioOptions`：`seed=1, drop=1, delay_ms=25, duplicate=1, reorder=1,
-truncate=1`。固定种子下生成顺序、PRNG 调用顺序和 PCAPNG 写出顺序完全确定。
+默认 `ScenarioOptions`：`profile=tcp_http, seed=1, drop=1, delay_ms=25,
+duplicate=1, reorder=1, truncate=1`。固定种子下生成顺序、PRNG 调用顺序和
+PCAPNG 写出顺序完全确定。
 CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-256 为
 `1654d4ae06cc39543e3d9550d2ed01466cfd808616a2bd47ac5a5c8546a8c9ca`；
 任一平台写出差异都会直接失败。
+
+### Multicast profile
+
+`.multicast` profile 生成固定 IGMPv3/IGMPv2 与 MLDv2/MLDv1 混合序列，复用
+同一组故障参数截断、重复、延迟、丢弃冗余重传并交换相邻帧。`seed=42` 默认
+参数输出固定为 9 帧、1,460 字节，SHA-256 为
+`94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428`。
+完整基线、故障语义、限额与验收见
+[m5-multicast-scenario.md](m5-multicast-scenario.md)。
 
 ## 分析与查询
 
@@ -218,7 +229,8 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 ### 子命令
 
 ```bash
-nz lab scenario --output out.pcapng --seed 42 [--json]
+nz lab scenario --output out.pcapng [--profile tcp-http|multicast] \
+  [--seed 42] [--json]
 nz lab analyze  --input out.pcapng [--json]
 nz lab filter   --input out.pcapng --output filtered.pcapng \
   [--host IP] [--port N] [--method M] [--status N] \
@@ -234,8 +246,9 @@ nz lab replay   --input out.pcapng [--json|--ndjson]
 
 ### 机器契约
 
-- `nz.lab.scenario.v1`：输出路径、种子、帧数、字节数、SHA-256、客户端/服务端
-  地址端口与故障注入计数。
+- `nz.lab.scenario.v1`：输出路径、种子、profile、帧数、字节数、SHA-256 与
+  故障注入计数；`tcp-http` 带客户端/服务端地址端口，`multicast` 带固定参与者
+  与 IGMP/MLD 组数摘要。
 - `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段、
   DHCPv6 事务数组以及 IGMP/MLD 组摘要数组。
 - `nz.lab.filter.v1`：输入/输出路径、匹配流数、匹配组数、写入/总帧数、输出
@@ -294,6 +307,8 @@ nz lab analyze --input out.pcap --json
 - [x] `m5_cli_lab_dhcp6_analyze_and_replay`
 - [x] `m4_multicast_analysis_replay_and_filter`
 - [x] `m5_cli_lab_multicast_analyze_filter_and_replay`
+- [x] `m5_multicast_scenario_deterministic_faults_and_analysis`
+- [x] `m5_cli_lab_multicast_scenario_analyze_and_replay`
 
 ## 验收命令
 

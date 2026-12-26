@@ -10,6 +10,7 @@
   IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现；
   IGMP/MLD 的 M4 PCAPNG 按组聚合、协议/组过滤与回放闭环已实现；
   IANA SSM 范围策略、兼容模式禁用开关与限速结构化警告已实现；
+  确定性 IGMP/MLD 场景生成与故障注入已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -430,7 +431,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   `lab.replay` 的 JSON/NDJSON 与人类输出提供逐帧 `multicast` 摘要；SDK 经
   `sdk.deterministic` 暴露组播摘要类型。
 - 组摘要与消息指纹分别受 4,096 / 65,536 默认上限约束，超限失败关闭。
-  带故障注入的确定性组播场景与跨边界路径诊断留作后续单元。详细契约见
+  带故障注入的确定性组播场景由单元 10 补齐；跨边界路径诊断仍未实现。详细契约见
   [spec/modern/m5-multicast-lab.md](../spec/modern/m5-multicast-lab.md)。
 
 **M5 单元 9 落地（SSM-aware 策略、兼容模式禁用与限速告警）**
@@ -445,8 +446,25 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   覆盖 SSM 旧版消息/排除记录、兼容禁用及新旧 Query 版本告警；默认按类型每
   1 秒最多输出一条并记录合并数，队列默认上限 64，溢出仅计数、不回滚协议
   状态。SDK 显式导出相关策略与警告类型。
-- 后续仅剩带故障注入的确定性组播场景与跨边界路径诊断。详细契约见
+- 后续仅剩跨边界路径诊断。详细契约见
   [spec/modern/m5-multicast-ssm.md](../spec/modern/m5-multicast-ssm.md)。
+
+**M5 单元 10 落地（确定性组播场景与故障注入）**
+- `ScenarioProfile` 新增 `.multicast`，默认 `.tcp_http` 的既有 golden 字节与
+  CLI 行为保持不变；`Scenario`/`ScenarioOptions` 与 SDK 暴露 profile 和
+  组播场景摘要。
+- 组播基线固定生成 IGMPv3 General Query、带两条记录的 IGMPv3 Report、重传、
+  IGMPv2 Report，以及 MLDv2 Query、Report、重传和 MLDv1 Report；无故障为
+  8 帧、7 个组摘要。
+- `drop/delay_ms/duplicate/reorder/truncate` 按确定性顺序作用于
+  Report/重传事件：截断副本保留原始线上长度，重复副本追加到末尾，延迟修改
+  时间戳，`drop` 只移除 2 条可丢基线重传，乱序交换相邻事件。默认 `seed=42`
+  固定输出 9 帧、1,460 字节与
+  `94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428`。
+- `nz lab scenario --profile multicast` 输出 `profile` 与 `multicast` 摘要，
+  生成文件可直接经 `lab analyze|filter|replay` 验证；未知 profile 返回结构化
+  `invalid_arguments`。详细契约见
+  [spec/modern/m5-multicast-scenario.md](../spec/modern/m5-multicast-scenario.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

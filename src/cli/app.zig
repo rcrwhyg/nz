@@ -1375,6 +1375,179 @@ test "m4_cli_lab_scenario_analyze_filter_and_replay" {
     );
 }
 
+test "m5_cli_lab_multicast_scenario_analyze_and_replay" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const first_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "multicast-first.pcapng" },
+    );
+    defer allocator.free(first_path);
+    const second_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "multicast-second.pcapng" },
+    );
+    defer allocator.free(second_path);
+    const bad_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "multicast-bad.pcapng" },
+    );
+    defer allocator.free(bad_path);
+    var failure: Fail = .none;
+
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const scenario_code = try run(
+        &t.ctx,
+        &.{
+            "lab",
+            "scenario",
+            "--profile",
+            "multicast",
+            "--output",
+            first_path,
+            "--seed",
+            "42",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), scenario_code);
+    var scenario_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stdoutText(),
+        .{},
+    );
+    defer scenario_json.deinit();
+    const scenario_data = scenario_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings(
+        "multicast",
+        scenario_data.get("profile").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 9), scenario_data.get("frames").?.integer);
+    const multicast = scenario_data.get("multicast").?.object;
+    try std.testing.expectEqual(@as(i64, 3), multicast.get("igmp_groups").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), multicast.get("mld_groups").?.integer);
+    try std.testing.expectEqualStrings(
+        "192.0.2.10",
+        multicast.get("ipv4_host").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "fe80::2",
+        multicast.get("ipv6_host").?.string,
+    );
+    const faults = scenario_data.get("faults").?.object;
+    try std.testing.expectEqual(@as(i64, 1), faults.get("dropped").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), faults.get("duplicated").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), faults.get("truncated").?.integer);
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{
+            "lab",
+            "scenario",
+            "--profile",
+            "multicast",
+            "--output",
+            second_path,
+            "--seed",
+            "42",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "profile=multicast") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "multicast igmp_groups=3 mld_groups=2") != null,
+    );
+    const first_bytes = try std.Io.Dir.cwd().readFileAlloc(
+        t.ctx.io,
+        first_path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(first_bytes);
+    const second_bytes = try std.Io.Dir.cwd().readFileAlloc(
+        t_human.ctx.io,
+        second_path,
+        allocator,
+        .limited(1 << 20),
+    );
+    defer allocator.free(second_bytes);
+    try std.testing.expectEqualSlices(u8, first_bytes, second_bytes);
+
+    const t_analyze = try harness.TestHarness.init();
+    defer t_analyze.deinit();
+    const analyze_code = try run(
+        &t_analyze.ctx,
+        &.{ "lab", "analyze", "--input", first_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), analyze_code);
+    var analysis_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_analyze.ctx.allocator,
+        t_analyze.stdoutText(),
+        .{},
+    );
+    defer analysis_json.deinit();
+    const analysis = analysis_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 9), analysis.get("total_frames").?.integer);
+    try std.testing.expectEqual(@as(i64, 7), analysis.get("multicast_group_count").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analysis.get("igmp_queries").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analysis.get("mld_queries").?.integer);
+    try std.testing.expect(
+        analysis.get("truncated_frames").?.integer >= 1,
+    );
+    try std.testing.expectEqual(@as(usize, 0), analysis.get("flows").?.array.items.len);
+
+    const t_replay = try harness.TestHarness.init();
+    defer t_replay.deinit();
+    const replay_code = try run(
+        &t_replay.ctx,
+        &.{ "lab", "replay", "--input", first_path, "--ndjson" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), replay_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_replay.stdoutText(), "\"multicast\":") != null,
+    );
+
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{
+            "lab",
+            "scenario",
+            "--profile",
+            "unknown",
+            "--output",
+            bad_path,
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_arguments",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
 test "m4_cli_lab_help_and_structured_errors" {
     const t = try harness.TestHarness.init();
     defer t.deinit();
@@ -1393,6 +1566,7 @@ test "m4_cli_lab_help_and_structured_errors" {
     );
     try std.testing.expectEqual(@as(i32, 0), scenario_help_code);
     try std.testing.expect(std.mem.indexOf(u8, t_scenario_help.stdoutText(), "--seed") != null);
+    try std.testing.expect(std.mem.indexOf(u8, t_scenario_help.stdoutText(), "--profile") != null);
 
     var temp = std.testing.tmpDir(.{});
     defer temp.cleanup();

@@ -78,9 +78,10 @@ pub const FaultSummary = struct {
     retransmitted: u32 = 0,
 };
 
-/// 合成双向 TCP/HTTP 会话的参数。
+/// 确定性场景参数。
 pub const ScenarioOptions = struct {
     seed: u64 = 1,
+    profile: ScenarioProfile = .tcp_http,
     drop: u32 = 1,
     delay_ms: u32 = 25,
     duplicate: u32 = 1,
@@ -89,15 +90,33 @@ pub const ScenarioOptions = struct {
     limits: Limits = .{},
 };
 
+/// 确定性场景类型。
+pub const ScenarioProfile = enum {
+    tcp_http,
+    multicast,
+};
+
+/// 组播场景的固定参与者和组范围摘要。
+pub const MulticastScenarioSummary = struct {
+    ipv4_host: ip.Ipv4Address,
+    ipv4_querier: ip.Ipv4Address,
+    ipv6_host: ip.Ipv6Address,
+    ipv6_querier: ip.Ipv6Address,
+    igmp_groups: u32,
+    mld_groups: u32,
+};
+
 /// 生成结果；`bytes` 由调用方释放。
 pub const Scenario = struct {
     bytes: []u8,
     sha256: [32]u8,
     seed: u64,
+    profile: ScenarioProfile = .tcp_http,
     client_ip: ip.Ipv4Address,
     server_ip: ip.Ipv4Address,
     client_port: u16,
     server_port: u16,
+    multicast: ?MulticastScenarioSummary = null,
     frames: u32,
     faults: FaultSummary,
 
@@ -351,8 +370,18 @@ pub const SplitMix64 = struct {
     }
 };
 
-/// 生成带 IPv4 分片、乱序、重传、截断、丢包、延迟与重复的确定性 PCAPNG。
+/// 生成指定 profile 的确定性 PCAPNG 场景。
 pub fn generateScenario(
+    allocator: std.mem.Allocator,
+    options: ScenarioOptions,
+) err.Error!Scenario {
+    return switch (options.profile) {
+        .tcp_http => generateTcpHttpScenario(allocator, options),
+        .multicast => generateMulticastScenario(allocator, options),
+    };
+}
+
+fn generateTcpHttpScenario(
     allocator: std.mem.Allocator,
     options: ScenarioOptions,
 ) err.Error!Scenario {
@@ -677,32 +706,12 @@ pub fn generateScenario(
         return err.Error.InvalidParameter;
     }
 
-    var capture_builder = pcapng.Builder.init(allocator, options.limits.pcapngLimits());
-    defer capture_builder.deinit();
-    _ = try capture_builder.writeSection(.{
-        .comment = "nz deterministic lab scenario",
-        .hardware = "nz deterministic lab",
-        .os = "portable",
-        .user_application = "nz lab",
-    });
-    _ = try capture_builder.writeInterface(.{
-        .link_type = .ethernet,
-        .snap_length = 65535,
-        .name = "nz-lab0",
-        .description = "deterministic synthetic link",
-        .os = "nz-lab",
-        .timestamp_resolution = .nanoseconds(),
-    });
-    for (builder.events.items) |event| {
-        try capture_builder.writePacket(.{
-            .interface_id = 0,
-            .timestamp = base_timestamp_ns + event.timestamp_ns,
-            .data = event.frame[0..event.captured_length],
-            .original_length = event.original_length,
-            .comment = event.comment,
-        });
-    }
-    const bytes = try capture_builder.finish();
+    const bytes = try writeScenarioCapture(
+        allocator,
+        options.limits,
+        builder.events.items,
+        "nz deterministic lab scenario",
+    );
     errdefer allocator.free(bytes);
     return .{
         .bytes = bytes,
@@ -724,12 +733,522 @@ pub fn generateScenario(
     };
 }
 
+fn generateMulticastScenario(
+    allocator: std.mem.Allocator,
+    options: ScenarioOptions,
+) err.Error!Scenario {
+    if (options.limits.max_frames == 0) return err.Error.InvalidParameter;
+    const max_frames_u64 = std.math.cast(u64, options.limits.max_frames) orelse
+        std.math.maxInt(u64);
+    if (@as(u64, options.truncate) > max_frames_u64 or
+        @as(u64, options.duplicate) > max_frames_u64 or
+        @as(u64, options.reorder) > max_frames_u64)
+    {
+        return err.Error.InvalidParameter;
+    }
+
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+    var rng = SplitMix64.init(options.seed);
+
+    const ipv4_querier = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    const ipv4_host = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const ipv4_legacy_host = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 11 });
+    const ipv4_source_a = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 });
+    const ipv4_source_b = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 21 });
+    const ipv4_group_a = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const ipv4_group_b = ip.Ipv4Address.fromBytes(.{ 239, 2, 2, 2 });
+    const ipv4_legacy_group = ip.Ipv4Address.fromBytes(.{ 239, 3, 3, 3 });
+    const ipv6_querier = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    const ipv6_host = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const ipv6_legacy_host = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 3 },
+    );
+    const ipv6_source = ip.Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+    );
+    const ipv6_group = ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    const ipv6_legacy_group = ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x5678 },
+    );
+    const querier_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x01 },
+    );
+    const host_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x02 },
+    );
+    const legacy_host_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x03 },
+    );
+
+    const igmp_query = try igmp.encode(scratch, .{ .query_v3 = .{
+        .max_response_code = 100,
+        .group_address = ip.Ipv4Address.unspecified(),
+        .control = .{ .qrv = 2 },
+        .qqic = 125,
+    } }, .{});
+    const igmp_sources_a = [_]ip.Ipv4Address{ipv4_source_a};
+    const igmp_sources_b = [_]ip.Ipv4Address{ipv4_source_b};
+    const igmp_records = [_]igmp.GroupRecord{
+        .{
+            .record_type = .mode_is_include,
+            .multicast_address = ipv4_group_a,
+            .sources = &igmp_sources_a,
+        },
+        .{
+            .record_type = .block_old_sources,
+            .multicast_address = ipv4_group_b,
+            .sources = &igmp_sources_b,
+        },
+    };
+    const igmp_report = try igmp.encode(scratch, .{ .report_v3 = .{
+        .records = &igmp_records,
+    } }, .{});
+    const igmp_v2_report = try igmp.encode(scratch, .{ .report_v2 = .{
+        .group_address = ipv4_legacy_group,
+    } }, .{});
+
+    const mld_query = try mld.encodeWithIpv6Pseudo(
+        scratch,
+        .{ .query_v2 = .{
+            .maximum_response_code = 1_000,
+            .multicast_address = ip.Ipv6Address.zero(),
+            .control = .{ .qrv = 2 },
+            .qqic = 125,
+        } },
+        .{
+            .source = ipv6_querier,
+            .destination = mld.all_nodes,
+        },
+        .{},
+    );
+    const mld_sources = [_]ip.Ipv6Address{ipv6_source};
+    const mld_records = [_]mld.AddressRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = ipv6_group,
+        .sources = &mld_sources,
+    }};
+    const mld_report = try mld.encodeWithIpv6Pseudo(
+        scratch,
+        .{ .report_v2 = .{ .records = &mld_records } },
+        .{
+            .source = ipv6_host,
+            .destination = mld.all_mldv2_routers,
+        },
+        .{},
+    );
+    const mld_v1_report = try mld.encodeWithIpv6Pseudo(
+        scratch,
+        .{ .report_v1 = .{ .multicast_address = ipv6_legacy_group } },
+        .{
+            .source = ipv6_legacy_host,
+            .destination = ipv6_legacy_group,
+        },
+        .{},
+    );
+
+    var builder = MulticastScenarioBuilder{ .allocator = scratch };
+    try builder.appendIgmp(
+        ipv4_querier,
+        igmp.all_systems,
+        querier_mac,
+        igmp_query,
+        0,
+        .query,
+        "nz-lab:multicast=igmp-query",
+        false,
+    );
+    try builder.appendIgmp(
+        ipv4_host,
+        igmp.all_igmpv3_routers,
+        host_mac,
+        igmp_report,
+        10 * std.time.ns_per_ms,
+        .report,
+        "nz-lab:multicast=igmp-report",
+        false,
+    );
+    try builder.appendIgmp(
+        ipv4_host,
+        igmp.all_igmpv3_routers,
+        host_mac,
+        igmp_report,
+        12 * std.time.ns_per_ms,
+        .retransmission,
+        "nz-lab:multicast=igmp-retransmission",
+        true,
+    );
+    try builder.appendIgmp(
+        ipv4_legacy_host,
+        ipv4_legacy_group,
+        legacy_host_mac,
+        igmp_v2_report,
+        16 * std.time.ns_per_ms,
+        .legacy,
+        "nz-lab:multicast=igmp-v2-report",
+        false,
+    );
+    try builder.appendMld(
+        ipv6_querier,
+        mld.all_nodes,
+        querier_mac,
+        mld_query,
+        20 * std.time.ns_per_ms,
+        .query,
+        "nz-lab:multicast=mld-query",
+        false,
+    );
+    try builder.appendMld(
+        ipv6_host,
+        mld.all_mldv2_routers,
+        host_mac,
+        mld_report,
+        30 * std.time.ns_per_ms,
+        .report,
+        "nz-lab:multicast=mld-report",
+        false,
+    );
+    try builder.appendMld(
+        ipv6_host,
+        mld.all_mldv2_routers,
+        host_mac,
+        mld_report,
+        32 * std.time.ns_per_ms,
+        .retransmission,
+        "nz-lab:multicast=mld-retransmission",
+        true,
+    );
+    try builder.appendMld(
+        ipv6_legacy_host,
+        ipv6_legacy_group,
+        legacy_host_mac,
+        mld_v1_report,
+        36 * std.time.ns_per_ms,
+        .legacy,
+        "nz-lab:multicast=mld-v1-report",
+        false,
+    );
+
+    var truncated_applied: u32 = 0;
+    for (0..options.truncate) |_| {
+        const candidate_count = multicastCandidateCount(
+            builder.events.items,
+            true,
+        );
+        if (candidate_count == 0) break;
+        const source_index = multicastCandidateIndex(
+            builder.events.items,
+            @intCast(rng.next() % candidate_count),
+            true,
+        );
+        const source = builder.events.items[source_index];
+        if (source.captured_length <= 16) continue;
+        const truncated_length = @max(@as(usize, 14), source.captured_length / 2);
+        if (truncated_length >= source.captured_length) continue;
+        const inserted = Event{
+            .frame = source.frame,
+            .captured_length = truncated_length,
+            .timestamp_ns = source.timestamp_ns -| 1_000_000,
+            .original_length = @intCast(source.captured_length),
+            .comment = "nz-lab:fault=truncate",
+            .tag = .truncated_copy,
+            .droppable = false,
+            .can_truncate = false,
+        };
+        builder.events.insert(scratch, source_index, inserted) catch
+            return err.Error.OutOfMemory;
+        truncated_applied += 1;
+        if (builder.events.items.len > options.limits.max_frames) {
+            return err.Error.InvalidParameter;
+        }
+    }
+
+    var duplicated_applied: u32 = 0;
+    for (0..options.duplicate) |_| {
+        const candidate_count = multicastCandidateCount(
+            builder.events.items,
+            false,
+        );
+        if (candidate_count == 0) break;
+        const source_index = multicastCandidateIndex(
+            builder.events.items,
+            @intCast(rng.next() % candidate_count),
+            false,
+        );
+        const source = builder.events.items[source_index];
+        builder.events.append(scratch, .{
+            .frame = source.frame,
+            .captured_length = source.captured_length,
+            .timestamp_ns = source.timestamp_ns + 3_000_000,
+            .original_length = source.original_length,
+            .comment = "nz-lab:fault=duplicate",
+            .tag = .duplicate,
+            .droppable = false,
+            .can_truncate = false,
+        }) catch return err.Error.OutOfMemory;
+        duplicated_applied += 1;
+        if (builder.events.items.len > options.limits.max_frames) {
+            return err.Error.InvalidParameter;
+        }
+    }
+
+    var delayed_count: u32 = 0;
+    const delay_candidates = multicastCandidateCount(
+        builder.events.items,
+        false,
+    );
+    if (options.delay_ms > 0 and delay_candidates > 0) {
+        const target_index = multicastCandidateIndex(
+            builder.events.items,
+            @intCast(rng.next() % delay_candidates),
+            false,
+        );
+        const delay_ns: u64 = @as(u64, options.delay_ms) * std.time.ns_per_ms;
+        builder.events.items[target_index].timestamp_ns +|= delay_ns;
+        if (builder.events.items[target_index].comment == null) {
+            builder.events.items[target_index].comment = "nz-lab:fault=delay";
+        }
+        delayed_count = 1;
+    }
+
+    var dropped_count: u32 = 0;
+    for (0..options.drop) |_| {
+        var found: ?usize = null;
+        var index = builder.events.items.len;
+        while (index > 0) {
+            index -= 1;
+            if (builder.events.items[index].droppable) {
+                found = index;
+                break;
+            }
+        }
+        const drop_index = found orelse return err.Error.InvalidParameter;
+        _ = builder.events.orderedRemove(drop_index);
+        dropped_count += 1;
+    }
+
+    var reordered_count: u32 = 0;
+    if (builder.events.items.len >= 3) {
+        for (0..options.reorder) |_| {
+            const span = builder.events.items.len - 2;
+            const offset: usize = @intCast(rng.next() % span);
+            var index = 1 + offset;
+            var attempts: usize = 0;
+            while (attempts < span) : (attempts += 1) {
+                const left = builder.events.items[index];
+                const right = builder.events.items[index + 1];
+                if (left.timestamp_ns != right.timestamp_ns) {
+                    std.mem.swap(
+                        Event,
+                        &builder.events.items[index],
+                        &builder.events.items[index + 1],
+                    );
+                    reordered_count += 1;
+                    break;
+                }
+                index = 1 + ((index - 1 + 1) % span);
+            }
+        }
+    }
+
+    if (builder.events.items.len > options.limits.max_frames) {
+        return err.Error.InvalidParameter;
+    }
+    var retransmitted: u32 = 0;
+    for (builder.events.items) |event| {
+        if (event.tag == .retransmission) retransmitted += 1;
+    }
+
+    const bytes = try writeScenarioCapture(
+        allocator,
+        options.limits,
+        builder.events.items,
+        "nz deterministic multicast lab scenario",
+    );
+    errdefer allocator.free(bytes);
+    return .{
+        .bytes = bytes,
+        .sha256 = sha256(bytes),
+        .seed = options.seed,
+        .profile = .multicast,
+        .client_ip = ipv4_host,
+        .server_ip = ipv4_querier,
+        .client_port = 0,
+        .server_port = 0,
+        .multicast = .{
+            .ipv4_host = ipv4_host,
+            .ipv4_querier = ipv4_querier,
+            .ipv6_host = ipv6_host,
+            .ipv6_querier = ipv6_querier,
+            .igmp_groups = 3,
+            .mld_groups = 2,
+        },
+        .frames = @intCast(builder.events.items.len),
+        .faults = .{
+            .dropped = dropped_count,
+            .delayed = delayed_count,
+            .duplicated = duplicated_applied,
+            .reordered = reordered_count,
+            .truncated = truncated_applied,
+            .retransmitted = retransmitted,
+        },
+    };
+}
+
+const MulticastScenarioBuilder = struct {
+    allocator: std.mem.Allocator,
+    next_ipv4_id: u16 = 2_000,
+    events: std.ArrayList(Event) = .empty,
+
+    fn appendIgmp(
+        self: *@This(),
+        source: ip.Ipv4Address,
+        destination: ip.Ipv4Address,
+        source_mac: ethernet.EthernetAddress,
+        payload: []const u8,
+        timestamp_ns: u64,
+        tag: EventTag,
+        comment: []const u8,
+        droppable: bool,
+    ) err.Error!void {
+        const ip_bytes = try (ipv4.Ipv4Packet{
+            .type_of_service = 0,
+            .identification = self.next_ipv4_id,
+            .dont_fragment = true,
+            .more_fragments = false,
+            .fragment_offset = 0,
+            .time_to_live = 1,
+            .protocol = .{ .other = 2 },
+            .header_checksum = null,
+            .source = source,
+            .destination = destination,
+            .options = &.{},
+            .total_length = null,
+            .internet_header_length = null,
+        }).encodeWithPayload(self.allocator, payload);
+        self.next_ipv4_id +%= 1;
+        const frame = try (ethernet_pkt.EthernetFrame{
+            .destination = ipv4MulticastMac(destination),
+            .source = source_mac,
+            .ether_type = .ipv4,
+        }).encodeWithPayload(self.allocator, ip_bytes);
+        try self.append(frame, timestamp_ns, tag, comment, droppable);
+    }
+
+    fn appendMld(
+        self: *@This(),
+        source: ip.Ipv6Address,
+        destination: ip.Ipv6Address,
+        source_mac: ethernet.EthernetAddress,
+        payload: []const u8,
+        timestamp_ns: u64,
+        tag: EventTag,
+        comment: []const u8,
+        droppable: bool,
+    ) err.Error!void {
+        const ip_bytes = try (ipv6.Ipv6Packet{
+            .traffic_class = 0,
+            .flow_label = 0,
+            .next_header = 58,
+            .hop_limit = 1,
+            .source = source,
+            .destination = destination,
+            .payload = payload,
+        }).encode(self.allocator);
+        const frame = try (ethernet_pkt.EthernetFrame{
+            .destination = ipv6MulticastMac(destination),
+            .source = source_mac,
+            .ether_type = .ipv6,
+        }).encodeWithPayload(self.allocator, ip_bytes);
+        try self.append(frame, timestamp_ns, tag, comment, droppable);
+    }
+
+    fn append(
+        self: *@This(),
+        frame: []const u8,
+        timestamp_ns: u64,
+        tag: EventTag,
+        comment: []const u8,
+        droppable: bool,
+    ) err.Error!void {
+        self.events.append(self.allocator, .{
+            .frame = frame,
+            .captured_length = frame.len,
+            .timestamp_ns = timestamp_ns,
+            .comment = comment,
+            .tag = tag,
+            .droppable = droppable,
+            .can_truncate = tag == .report or tag == .retransmission,
+        }) catch return err.Error.OutOfMemory;
+    }
+};
+
+fn multicastCandidateCount(
+    events: []const Event,
+    truncatable_only: bool,
+) usize {
+    var count: usize = 0;
+    for (events) |event| {
+        if (event.tag != .report and event.tag != .retransmission) continue;
+        if (truncatable_only and !event.can_truncate) continue;
+        count += 1;
+    }
+    return count;
+}
+
+fn multicastCandidateIndex(
+    events: []const Event,
+    wanted: usize,
+    truncatable_only: bool,
+) usize {
+    var seen: usize = 0;
+    for (events, 0..) |event, index| {
+        if (event.tag != .report and event.tag != .retransmission) continue;
+        if (truncatable_only and !event.can_truncate) continue;
+        if (seen == wanted) return index;
+        seen += 1;
+    }
+    return 0;
+}
+
+fn ipv4MulticastMac(address: ip.Ipv4Address) ethernet.EthernetAddress {
+    return ethernet.EthernetAddress.fromBytes(.{
+        0x01,
+        0x00,
+        0x5E,
+        address.octets[1] & 0x7F,
+        address.octets[2],
+        address.octets[3],
+    });
+}
+
+fn ipv6MulticastMac(address: ip.Ipv6Address) ethernet.EthernetAddress {
+    return ethernet.EthernetAddress.fromBytes(.{
+        0x33,
+        0x33,
+        address.octets[12],
+        address.octets[13],
+        address.octets[14],
+        address.octets[15],
+    });
+}
+
 const Side = enum { client, server };
 
 const EventTag = enum {
     handshake,
     data,
     ack,
+    query,
+    report,
+    legacy,
     retransmission,
     truncated_copy,
     duplicate,
@@ -899,6 +1418,40 @@ fn singleFragment(
     const fragments = allocator.alloc([]u8, 1) catch return err.Error.OutOfMemory;
     fragments[0] = allocator.dupe(u8, packet) catch return err.Error.OutOfMemory;
     return fragments;
+}
+
+fn writeScenarioCapture(
+    allocator: std.mem.Allocator,
+    limits: Limits,
+    events: []const Event,
+    section_comment: []const u8,
+) err.Error![]u8 {
+    var capture_builder = pcapng.Builder.init(allocator, limits.pcapngLimits());
+    defer capture_builder.deinit();
+    _ = try capture_builder.writeSection(.{
+        .comment = section_comment,
+        .hardware = "nz deterministic lab",
+        .os = "portable",
+        .user_application = "nz lab",
+    });
+    _ = try capture_builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65535,
+        .name = "nz-lab0",
+        .description = "deterministic synthetic link",
+        .os = "nz-lab",
+        .timestamp_resolution = .nanoseconds(),
+    });
+    for (events) |event| {
+        try capture_builder.writePacket(.{
+            .interface_id = 0,
+            .timestamp = base_timestamp_ns + event.timestamp_ns,
+            .data = event.frame[0..event.captured_length],
+            .original_length = event.original_length,
+            .comment = event.comment,
+        });
+    }
+    return capture_builder.finish();
 }
 
 fn sha256(bytes: []const u8) [32]u8 {
@@ -3645,6 +4198,111 @@ test "m4_scenario_deterministic_and_bidirectional_analysis" {
     try std.testing.expect(http.response_complete);
     try std.testing.expect(http.response_body_bytes > 0);
     try std.testing.expectEqual(@as(u64, 0), http.request_body_bytes);
+}
+
+test "m5_multicast_scenario_deterministic_faults_and_analysis" {
+    const allocator = std.testing.allocator;
+    const baseline_options: ScenarioOptions = .{
+        .seed = 42,
+        .profile = .multicast,
+        .drop = 0,
+        .delay_ms = 0,
+        .duplicate = 0,
+        .reorder = 0,
+        .truncate = 0,
+    };
+    var baseline = try generateScenario(allocator, baseline_options);
+    defer baseline.deinit(allocator);
+    try std.testing.expectEqual(ScenarioProfile.multicast, baseline.profile);
+    try std.testing.expectEqual(@as(u32, 8), baseline.frames);
+    try std.testing.expectEqual(@as(u32, 0), baseline.faults.dropped);
+    try std.testing.expectEqual(@as(u32, 0), baseline.faults.delayed);
+    try std.testing.expectEqual(@as(u32, 0), baseline.faults.duplicated);
+    try std.testing.expectEqual(@as(u32, 0), baseline.faults.reordered);
+    try std.testing.expectEqual(@as(u32, 0), baseline.faults.truncated);
+    try std.testing.expectEqual(@as(u32, 2), baseline.faults.retransmitted);
+    const summary = baseline.multicast.?;
+    try std.testing.expectEqual(@as(u32, 3), summary.igmp_groups);
+    try std.testing.expectEqual(@as(u32, 2), summary.mld_groups);
+
+    var baseline_analysis = try analyze(allocator, baseline.bytes, .{});
+    defer baseline_analysis.deinit();
+    try std.testing.expectEqual(@as(u64, 8), baseline_analysis.metrics.total_frames);
+    try std.testing.expectEqual(@as(usize, 0), baseline_analysis.flows.len);
+    try std.testing.expectEqual(@as(usize, 7), baseline_analysis.multicast_groups.len);
+    try std.testing.expectEqual(@as(u64, 4), baseline_analysis.metrics.igmp_messages);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.igmp_queries);
+    try std.testing.expectEqual(@as(u64, 3), baseline_analysis.metrics.igmp_reports);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.igmp_legacy_messages);
+    try std.testing.expectEqual(@as(u64, 0), baseline_analysis.metrics.igmp_invalid_messages);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.igmp_retransmissions);
+    try std.testing.expectEqual(@as(u64, 4), baseline_analysis.metrics.mld_messages);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.mld_queries);
+    try std.testing.expectEqual(@as(u64, 3), baseline_analysis.metrics.mld_reports);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.mld_legacy_messages);
+    try std.testing.expectEqual(@as(u64, 0), baseline_analysis.metrics.mld_invalid_messages);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.mld_retransmissions);
+
+    var first = try generateScenario(allocator, .{
+        .seed = 42,
+        .profile = .multicast,
+    });
+    defer first.deinit(allocator);
+    var second = try generateScenario(allocator, .{
+        .seed = 42,
+        .profile = .multicast,
+    });
+    defer second.deinit(allocator);
+    var other = try generateScenario(allocator, .{
+        .seed = 43,
+        .profile = .multicast,
+    });
+    defer other.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, first.bytes, second.bytes);
+    try std.testing.expect(!std.mem.eql(u8, first.bytes, other.bytes));
+    const golden_hex = std.fmt.bytesToHex(first.sha256, .lower);
+    try std.testing.expectEqualStrings(
+        "94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428",
+        &golden_hex,
+    );
+    try std.testing.expectEqual(@as(usize, 1460), first.bytes.len);
+    try std.testing.expectEqual(@as(u32, 9), first.frames);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.dropped);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.delayed);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.duplicated);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.reordered);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.truncated);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.retransmitted);
+
+    var fault_analysis = try analyze(allocator, first.bytes, .{});
+    defer fault_analysis.deinit();
+    try std.testing.expectEqual(@as(u64, 9), fault_analysis.metrics.total_frames);
+    try std.testing.expect(fault_analysis.metrics.truncated_frames >= 1);
+    try std.testing.expectEqual(@as(usize, 7), fault_analysis.multicast_groups.len);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        generateScenario(allocator, .{
+            .profile = .multicast,
+            .drop = 3,
+            .delay_ms = 0,
+            .duplicate = 0,
+            .reorder = 0,
+            .truncate = 0,
+        }),
+    );
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        generateScenario(allocator, .{
+            .profile = .multicast,
+            .drop = 0,
+            .delay_ms = 0,
+            .duplicate = 0,
+            .reorder = 0,
+            .truncate = 0,
+            .limits = .{ .max_frames = 7 },
+        }),
+    );
 }
 
 test "m4_filter_export_rewrite_and_resource_limits" {
