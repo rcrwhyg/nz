@@ -1112,9 +1112,11 @@
 
 ## 当前闸与状态
 
-- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0/M1/M2 与 M3 安全核心
-  `f0d09e9` 已提交并推送；当前 M3 compat 收口已实现，待用户 review，尚未
-  提交，未进入 M4 或闸 6/M6。
+- 第一阶段已完成并封存于不可变 tag `v0.1.0`；M0-M4 已提交并推送（M3
+  安全核心 `f0d09e9`、compat 收口 `0f83270`、M4 `bd3af51`/`d76b021`）。
+  M5 的 DHCPv6、IGMP/MLD、组播诊断/场景、TLS provider 与握手元数据、
+  DNSSEC、DoT/DoH 已实现；QUIC/HTTP/2/HTTP/3 按 ADR 0002 在 M5 暂缓，
+  非 RTC 队列已收口到 `rivulet` 共享库接入之前，尚未开始接入 `rivulet`。
 - `IMPLEMENTED_TOOL_IDS` 已覆盖 0–223，共 224 项；19 个后置审计/爆破工具
   默认隐藏，仅 `-Denable-deferred-tools=true` 发布；工具 218 是只输出验证
   说明与映射的信息型入口。
@@ -1257,6 +1259,30 @@
   `b1cdd722...b3aa9e`。`MulticastFrameSummary` 新增 `specific`、
   `max_response_delay_ms` 与 `suppress_router_processing`，并由 TShark 5.0.1
   验证源列表与 1,000 ms 响应窗口；详见 `spec/modern/m5-multicast-lmq.md`。
+- M5 单元 14 TLS/密码学 provider 与握手元数据已实现：ADR 0001 定案
+  `.zig_std` provider，导出 `nz_net.crypto` 能力描述；`nz_net.pkt.tls` 与
+  `nz proto tls parse` 覆盖记录层、跨 record 握手重组、ClientHello/
+  ServerHello、SNI/ALPN/版本/组/签名算法/key_share、TLS 1.2 证书元数据与
+  Alert，明确不解密 TLS 1.3 加密握手；详见
+  `spec/modern/m5-tls-metadata.md` 与 `doc/decisions/0001-tls-crypto-provider.md`。
+- M5 单元 15 DNSSEC 已实现：`nz_net.pkt.dnssec` 覆盖 DNSKEY/DS/RRSIG/NSEC/
+  NSEC3/NSEC3PARAM、Type Bitmap、key tag、DS digest、NSEC3 hash、RFC 4034
+  canonical RR/排序与 wildcard owner；验证支持 RSA SHA-1/SHA-256/SHA-512、
+  ECDSA P-256/P-384 与 Ed25519，算法基线为 RFC 9904（Obsoletes RFC 8624），
+  Ed448 明确 `NotImplemented`；`nz proto dnssec parse` 输出
+  `nz.dnssec.v1`，并补充 OpenSSL 离线 RSA 固定向量与变异 fuzz；详见
+  `spec/modern/m5-dnssec.md`。
+- M5 单元 16 DoT/DoH 已实现：`nz_net.pkt.dot` 按 RFC 7858 切分/构造两字节
+  长度前缀流，`nz_net.pkt.doh` 按 RFC 8484 处理 HTTP/1.1 GET/POST、
+  `application/dns-message`、无填充 Base64URL 与 2xx 响应；接入
+  `nz proto dot|doh parse|build` 与 `nz.dot.v1`/`nz.doh.v1`。DoH 明确只做
+  HTTP/1.1 `Content-Length` 单消息并拒绝 `Transfer-Encoding`；详见
+  `spec/modern/m5-dot-doh.md`。
+- M5 单元 17 QUIC/HTTP/2/HTTP/3 准入决策已落 ADR 0002：Zig 0.17.1 标准库
+  仅支持 HTTP/1.0/1.1，`std.crypto.tls.Client` 无 ALPN/QUIC TLS 导出，现有
+  纯 Zig 候选未完成版本/哈希/链接/安全/退出审查，因此 M5 暂缓该组协议。
+  M5 非 RTC 队列至此停在 `rivulet` 共享库接入之前；未经独立发布、许可证/
+  链接审计与依赖决策不得开始接入。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

@@ -1,6 +1,7 @@
-# 现代化依赖与 Zig 生态选型（调研中）
+# 现代化依赖与 Zig 生态选型
 
-- 状态：TUI/GUI 选型已定案；TLS 与其他库继续调研；未接入项目依赖
+- 状态：TUI/GUI 与 TLS/密码学 provider 已定案；QUIC/HTTP/2/HTTP/3 在 M5
+  暂缓；未接入 `rivulet` 或其他第三方项目依赖
 - 当前基线：Zig 0.17.1，M4 继续执行零第三方运行时依赖
 - 硬约束：核心与工具逻辑 pure Zig，允许内嵌汇编；OS 平台运行库只在隔离适配层白名单内使用；禁止第三方动态库、用户安装的运行时依赖和运行时加载器；第三方依赖只有完全静态嵌入且经批准时才可考虑
 - 关联：[m0-contracts.md](m0-contracts.md)、[m3-security-boundary.md](m3-security-boundary.md)、[positioning.md](../../doc/positioning.md)
@@ -18,7 +19,8 @@
 - TUI 已定案为 `libvaxis` v0.6.0 的 Zig 模块；native GUI 已定案为
   `dvui` 固定提交 + `wio` + OpenGL，并通过本机 Zig 0.17.1 构建与 macOS
   链接审计。
-- TLS 有活跃 pure-Zig 候选；平台依赖不得散落到第三方协议库，成熟度、版本管理和生产安全声明差异很大。
+- TLS/密码学采用 Zig 标准库 provider，不引入第二套算法或第三方 TLS 库；
+  标准库没有 TLS 服务端、客户端不发 ALPN 等缺口已显式记录。
 - QUIC/HTTP/3 等外部协议库仍年轻或不完整；RTC/流媒体协议实现已改由
   `rivulet` 内部形成并拆库，`nz` 暂停重复实现。
 - 核心继续只依赖 Zig 标准库；协议和界面依赖放在可选适配层，按里程碑逐项批准。
@@ -97,21 +99,24 @@ OpenSSL/AWS-LC C 后端属于第三方动态库，不进入候选，不再安排
 | `baskingspot/tls` | Apache-2.0；最低 0.17.0 | native 后端自身声明不面向生产；生产后端依赖 OpenSSL/AWS-LC 第三方动态库，不进入候选。 |
 | OpenSSL / AWS-LC / BoringSSL | 外部 C 库 | 当前均为第三方动态/系统库形态，不进入候选；只有未来出现完全静态嵌入且经批准的形态才可重新评估。 |
 
-### TLS 第二轮结论（待确认）
+### TLS 与密码学 provider 结论（已定案）
 
-1. **客户端基线**：优先采用 `std.crypto.tls.Client`。其 Options 显式接收
-   熵、当前时间、读写缓冲、证书策略和密钥日志钩子，符合确定性注入方向；
-   若协议要求 TLS 1.2 特性或发现标准库缺口，再评估 `ianic/tls.zig`。
-2. **pure-Zig 服务端首选候选**：`ianic/tls.zig`。原因是无 libc、接口直接
-   接收 `rng` 与 `now`、TLS 1.3 服务端本地互操作通过；风险是没有正式 tag、
-   服务端不支持 TLS 1.2，且需要专项安全审查。
-3. **TLS 1.2 服务端缺口**：`zig-utils/zig-tls` 虽功能完整，但把 libc 依赖
-   带入第三方协议库；有纯 Zig 候选时不采用。若 M5 确需 TLS 1.2 服务端，
-   应实现/贡献纯 Zig、平台依赖不混入协议层的路径，或等待满足平台隔离的新候选。
-4. **C 后端排除**：OpenSSL/AWS-LC/BoringSSL 的当前形态是第三方动态库，
-   不进入候选；不得以“生产成熟”为由绕过第三方动态库禁令。
-5. **暂不把任何 TLS 库直接加入默认构建**：先定义 `nz` 自己的 TLS provider
-   接口和编译期后端选择，M5 需要服务端时再按上述顺序确认。
+定案记录见 [ADR 0001](../../doc/decisions/0001-tls-crypto-provider.md)，代码入口
+为 `nz_net.crypto`：
+
+1. **默认且唯一 provider 为 `.zig_std`**：哈希、MAC、HKDF、AEAD、公钥签名、
+   证书解析与 TLS 客户端统一来自 `std.crypto`，不引入第二套通用算法集合；
+   熵、时间和缓冲由调用边界显式注入。
+2. **TLS 客户端能力**：`std.crypto.tls.Client` 支持 TLS 1.2/1.3，可承担 DoT
+   与 HTTP/1.1 DoH 的协议核；标准库客户端不发送 ALPN，QUIC TLS 导出也不可用。
+3. **TLS 服务端缺口**：标准库不提供，默认 provider 明确声明
+   `server = false`。`ianic/tls.zig` 是未来 pure-Zig 服务端候选，但无正式
+   tag、仅 TLS 1.3 服务端，尚未通过安全、fuzz、资源上限和退出审计，不加入
+   默认构建。
+4. **排除项**：`zig-utils/zig-tls` 因模块强制 `link_libc` 排除；
+   OpenSSL/AWS-LC/BoringSSL 当前为第三方动态库形态，排除。
+5. **DNSSEC 基线**：按 RFC 9904（Obsoletes RFC 8624）确认 RSA/ECDSA/Ed25519
+   验证与 SHA-1/SHA-256/SHA-384 DS 摘要能力；Ed448 明确返回不支持。
 
 ## 2. TUI 与 native GUI
 
@@ -160,7 +165,7 @@ SDL3、Qt、GTK、Raylib、Sokol 与 webview 路线均不选。完整固定提�
 ### HTTP 与 WebSocket
 
 - `std.http`：已提供 HTTP/1.0-1.1 的 Client 和 Server，可覆盖基础 HTTP 工作流；
-  不提供 HTTP/2、HTTP/3 或完整 QUIC。
+  不提供 HTTP/2、HTTP/3 或完整 QUIC；当前 DoH 协议核限定为 HTTP/1.1。
 - `karlseguin/websocket.zig`：测试 39/39 通过，但模块设置 `link_libc = true`，
   把平台依赖带入第三方协议库；有纯 Zig 实现路径时不采用。
 - `karlseguin/http.zig`：采用度高、活跃，但当前标准库已覆盖 HTTP/1；
@@ -175,7 +180,11 @@ SDL3、Qt、GTK、Raylib、Sokol 与 webview 路线均不选。完整固定提�
 | `ghostkellz/zquic`、`endel/quic-zig` 等 | 活跃度或成熟度不足；只保留观察，不进入默认依赖。 |
 
 结论：M5 不预设 QUIC 库。若协议价值通过准入，先做独立 spike，比较自研
-最小子集、`zigstack/zquic`、`colibri`，并验证互操作与资源上限。
+最小子集、`zigstack/zquic`、`colibri`，并验证互操作与资源上限。当前本地
+Zig 0.17.1 核对显示 `std.http.Version` 只有 HTTP/1.0/1.1、标准库无 QUIC 且
+TLS 客户端无 ALPN/QUIC 导出，因此 M5 按
+[ADR 0002](../../doc/decisions/0002-quic-http-deferral.md) 明确暂缓
+QUIC/HTTP/2/HTTP/3；DoH 当前范围限定为 HTTP/1.1。
 
 ## 4. 媒体网络协议
 
@@ -214,9 +223,9 @@ SDL3、Qt、GTK、Raylib、Sokol 与 webview 路线均不选。完整固定提�
 ## 建议的推进顺序
 
 1. **M4 期间不引入依赖**：继续当前确定性实验室、PCAPNG、record、回放和查询。
-2. **M5 前完成 TLS provider 决策**：比较标准库和 `ianic/tls.zig` 等纯 Zig
-   候选；记录互操作、失败行为、内存/性能和许可证结论。`zig-utils/zig-tls`
-   因平台依赖进入协议库不采用，C 动态后端不进入比较。
+2. **TLS provider 决策已完成**：采用 `.zig_std`，见 ADR 0001；服务端、ALPN
+   与 QUIC 导出缺口继续保留为显式能力门。`zig-utils/zig-tls` 与 C 动态后端
+   不进入候选。
 3. **M5 协议包按需选型**：HTTP 优先标准库；WebSocket 需纯 Zig 且平台依赖经适配层；
    QUIC 先做满足硬约束的 spike；RTC/流媒体协议不再在 `nz-net` 自建，直接
    跟踪 `rivulet` 拆库并按 [rivulet-requirements.md](rivulet-requirements.md)

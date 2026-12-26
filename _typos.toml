@@ -36,3 +36,6 @@ ue = "ue"
 ACCES = "ACCES"
 # RFC 6184 RTP aggregation packet (STAP-A).
 STAP = "STAP"
+# DNSSEC algorithm 12 (ECC-GOST) and DS digest type 3 (GOST R 34.11-94).
+gost = "gost"
+GOST = "GOST"

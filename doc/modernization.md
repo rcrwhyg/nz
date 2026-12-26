@@ -14,6 +14,9 @@
   多接口组播跨边界路径诊断与成员证据关联已实现；
   组播 TShark 5.0.1 外部差分已完成并修复 MLDv2 路由器目的地址；
   Querier 特定查询与 Last Member Query 确定性故障场景已实现；
+  TLS/密码学 provider 已按 ADR 0001 定案为 `.zig_std`，TLS 握手元数据、
+  DNSSEC 与 DoT/DoH 协议核及 CLI 已实现；QUIC/HTTP/2/HTTP/3 按 ADR 0002 在
+  M5 暂缓，非 RTC 队列已收口到 `rivulet` 共享库接入前；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -165,8 +168,8 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 8. **依赖必须显式决策。** 核心、协议、工具逻辑和默认构建坚持 pure Zig；
    允许内嵌汇编。OS 平台运行库只在隔离的平台适配层白名单内受控使用；禁止
    第三方动态库、用户安装的运行时依赖和运行时加载器。第三方依赖只有完全
-   静态嵌入且经批准时才可考虑；TLS/QUIC/DNSSEC 等仍须先做构建、密码学和
-   供应链决策。
+   静态嵌入且经批准时才可考虑；TLS 与 DNSSEC 的 provider 决策已落
+   ADR 0001，QUIC/HTTP/2/HTTP/3 等仍须先做构建、密码学和供应链决策。
 9. **一次一项、硬验收、可回退。** 每个里程碑先写 spec 和 exit criteria，再实现。
 10. **生态有边界。** 与 pcap/tcpdump/Wireshark/tshark/Scapy 的关系、原生协议
     分析准入门槛与工作流衔接以 [positioning.md](positioning.md) 为准。
@@ -509,6 +512,45 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   TShark 5.0.1 确认 8 条特定查询、1,000 ms 响应窗口与源列表。
 - 组播 M5 计划功能已收口；真实主机/路由器环境互通与设备级样本验证留作后续。
   详细契约见 [spec/modern/m5-multicast-lmq.md](../spec/modern/m5-multicast-lmq.md)。
+
+**M5 单元 14 落地（TLS/密码学 provider 与握手元数据）**
+- ADR 0001 定案默认且唯一 provider 为 `.zig_std`：`std.crypto` 提供算法原语，
+  `std.crypto.tls.Client` 提供 TLS 1.2/1.3 客户端；TLS 服务端、客户端 ALPN
+  发送与 Ed448 明确标记不可用。`ianic/tls.zig` 仅保留为未来服务端 provider
+  候选，`zig-utils/zig-tls` 因隐含 libc 排除，OpenSSL/AWS-LC/BoringSSL 当前
+  形态排除。
+- 新增 `nz_net.crypto` 能力声明、`nz_net.pkt.tls` 明文握手元数据解析、
+  `sdk.protocol.tls` 与 `nz proto tls parse`，覆盖记录层、跨 record 握手重组、
+  ClientHello/ServerHello、SNI/ALPN/版本/组/签名算法/key_share、TLS 1.2
+  证书元数据与 Alert。详细契约见
+  [spec/modern/m5-tls-metadata.md](../spec/modern/m5-tls-metadata.md)。
+
+**M5 单元 15 落地（DNSSEC 线格式与签名验证）**
+- 新增 `nz_net.pkt.dnssec`，实现 DNSKEY/DS/RRSIG/NSEC/NSEC3/NSEC3PARAM 解析、
+  Type Bitmap、key tag、DS digest、NSEC3 hash、RFC 4034 canonical RR 与
+  wildcard owner 重建，以及 RSA/ECDSA/Ed25519 验证。算法基线依据 RFC 9904
+  （Obsoletes RFC 8624）；Ed448 等未实现算法明确返回 `NotImplemented`。
+- 新增 `nz proto dnssec parse` 与 `nz.dnssec.v1`，并补齐 OpenSSL 离线 RSA
+  SHA-1/SHA-256/SHA-512 固定向量、Ed25519/ECDSA 正负向、通配符与确定性变异
+  fuzz 测试。详细契约见 [spec/modern/m5-dnssec.md](../spec/modern/m5-dnssec.md)。
+
+**M5 单元 16 落地（DoT 与 DoH 消息层）**
+- 新增 `nz_net.pkt.dot`，按 RFC 7858 处理两字节长度前缀多帧流，提供
+  `nz proto dot parse|build`；新增 `nz_net.pkt.doh`，按 RFC 8484 处理
+  HTTP/1.1 GET/POST、`application/dns-message`、无填充 Base64URL 与 2xx 响应，
+  提供 `nz proto doh parse|build`。
+- DoH 当前范围明确为 HTTP/1.1 单消息 `Content-Length`，拒绝
+  `Transfer-Encoding`；HTTP/2、HTTP/3 与 QUIC 不在本单元实现。详细契约见
+  [spec/modern/m5-dot-doh.md](../spec/modern/m5-dot-doh.md)。
+
+**M5 单元 17 落地（QUIC/HTTP/2/HTTP/3 准入决策与停线）**
+- 本地 Zig 0.17.1 核对确认 `std.http.Version` 仅支持 HTTP/1.0/1.1，
+  `std.crypto.tls.Client.Options` 无 ALPN 或 QUIC TLS 导出接口，标准库无
+  QUIC/HTTP/2/HTTP/3。现有外部候选未完成 0.17.1、固定版本/哈希、链接与安全
+  审查，因此 ADR 0002 决定 M5 暂缓该组协议。
+- M5 非 RTC 队列在 `rivulet` 共享库接入前收口。下一步停线为 `rivulet`
+  独立发布、许可证/链接审计与 `nz` 依赖决策；在此之前不把其源码或包加入
+  `build.zig.zon`。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

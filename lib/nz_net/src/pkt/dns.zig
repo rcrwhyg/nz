@@ -83,6 +83,18 @@ pub const RecordType = union(enum) {
     rp,
     /// IPv6 地址。
     aaaa,
+    /// DNSSEC 委派签名者。
+    ds,
+    /// DNSSEC 资源记录签名。
+    rrsig,
+    /// DNSSEC 否定存在。
+    nsec,
+    /// DNSSEC 公钥。
+    dnskey,
+    /// DNSSEC NSEC3 参数。
+    nsec3param,
+    /// DNSSEC 哈希化否定存在。
+    nsec3,
     /// 地理位置。
     loc,
     /// 服务位置。
@@ -112,6 +124,12 @@ pub const RecordType = union(enum) {
             .txt => 16,
             .rp => 17,
             .aaaa => 28,
+            .ds => 43,
+            .rrsig => 46,
+            .nsec => 47,
+            .dnskey => 48,
+            .nsec3 => 50,
+            .nsec3param => 51,
             .loc => 29,
             .srv => 33,
             .a6 => 38,
@@ -136,6 +154,12 @@ pub const RecordType = union(enum) {
             16 => .txt,
             17 => .rp,
             28 => .aaaa,
+            43 => .ds,
+            46 => .rrsig,
+            47 => .nsec,
+            48 => .dnskey,
+            50 => .nsec3,
+            51 => .nsec3param,
             29 => .loc,
             33 => .srv,
             38 => .a6,
@@ -494,6 +518,12 @@ pub fn parseRecordType(text: []const u8) RecordType {
         .{ "txt", .txt },
         .{ "rp", .rp },
         .{ "aaaa", .aaaa },
+        .{ "ds", .ds },
+        .{ "rrsig", .rrsig },
+        .{ "nsec", .nsec },
+        .{ "dnskey", .dnskey },
+        .{ "nsec3param", .nsec3param },
+        .{ "nsec3", .nsec3 },
         .{ "loc", .loc },
         .{ "srv", .srv },
         .{ "a6", .a6 },
@@ -1508,6 +1538,12 @@ fn appendRecordTypeText(
         .txt => "TXT",
         .rp => "RP",
         .aaaa => "AAAA",
+        .ds => "DS",
+        .rrsig => "RRSIG",
+        .nsec => "NSEC",
+        .dnskey => "DNSKEY",
+        .nsec3param => "NSEC3PARAM",
+        .nsec3 => "NSEC3",
         .loc => "LOC",
         .srv => "SRV",
         .a6 => "A6",

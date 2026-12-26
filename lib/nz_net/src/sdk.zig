@@ -11,8 +11,12 @@ const spoof = @import("net/spoof.zig");
 const sock = @import("net/sock.zig");
 const dhcp = @import("net/dhcp.zig");
 const bpf_filter = @import("net/bpf_filter.zig");
+const crypto_stack = @import("crypto.zig");
 const lab = @import("lab.zig");
 const pcapng = @import("sys/pcapng.zig");
+
+/// 默认密码学 provider 与 TLS 客户端入口。
+pub const crypto = crypto_stack;
 
 /// 公共类型化协议对象。
 pub const packet = struct {
@@ -105,6 +109,28 @@ pub const protocol = struct {
     pub const Dhcp6Client = pkt.dhcp6_machine.Client;
     /// DHCPv6 客户端交换类型。
     pub const Dhcp6Exchange = pkt.dhcp6_machine.Exchange;
+    /// TLS 握手元数据解析。
+    pub const tls = pkt.tls;
+    /// 解码后的 TLS 流。
+    pub const DecodedTlsStream = pkt.tls.Decoded;
+    /// TLS ClientHello 元数据。
+    pub const TlsClientHello = pkt.tls.ClientHello;
+    /// TLS ServerHello 元数据。
+    pub const TlsServerHello = pkt.tls.ServerHello;
+    /// DNSSEC 线格式与签名验证。
+    pub const dnssec = pkt.dnssec;
+    /// DNSSEC 算法标识。
+    pub const DnssecAlgorithm = pkt.dnssec.Algorithm;
+    /// DNSSEC DNSKEY 记录。
+    pub const DnssecDnskey = pkt.dnssec.Dnskey;
+    /// DNSSEC DS 记录。
+    pub const DnssecDs = pkt.dnssec.Ds;
+    /// DNSSEC RRSIG 记录。
+    pub const DnssecRrsig = pkt.dnssec.Rrsig;
+    /// DNS over TLS 流帧。
+    pub const dot = pkt.dot;
+    /// DNS over HTTPS 消息编解码。
+    pub const doh = pkt.doh;
     /// RTP 数据包与 RFC 8285 头扩展（RFC 3550）。
     pub const rtp = pkt.rtp;
     /// 解码后的 RTP 数据包。

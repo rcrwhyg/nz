@@ -3925,6 +3925,163 @@ test "m5_cli_proto_igmp_mld_reports_and_errors" {
     );
 }
 
+test "m5_cli_proto_tls_parse_json_and_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const input_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "client-hello.bin" },
+    );
+    defer allocator.free(input_path);
+    const bad_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad-tls.bin" },
+    );
+    defer allocator.free(bad_path);
+    const fixture = try buildTlsClientHelloFixture(allocator);
+    defer allocator.free(fixture);
+    const t_write = try harness.TestHarness.init();
+    defer t_write.deinit();
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = input_path,
+        .data = fixture,
+    });
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = bad_path,
+        .data = &.{ 1, 2, 3 },
+    });
+
+    var failure: Fail = .none;
+    const t_json = try harness.TestHarness.init();
+    defer t_json.deinit();
+    const json_code = try run(
+        &t_json.ctx,
+        &.{ "proto", "tls", "parse", "--input", input_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), json_code);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        t_json.ctx.allocator,
+        t_json.stdoutText(),
+        .{},
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings(
+        contract.tls_contract,
+        parsed.value.object.get("contract").?.string,
+    );
+    const data = parsed.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 1), data.get("record_count").?.integer);
+    const hello = data.get("handshakes").?.array.items[0].object;
+    try std.testing.expectEqualStrings("client_hello", hello.get("kind").?.string);
+    try std.testing.expectEqualStrings("example.com", hello.get("server_name").?.string);
+    try std.testing.expectEqualStrings(
+        "h2",
+        hello.get("alpn").?.array.items[0].string,
+    );
+    try std.testing.expectEqual(
+        @as(i64, 0x0304),
+        hello.get("supported_versions").?.array.items[0].integer,
+    );
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "proto", "tls", "parse", "--input", input_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "client-hello") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "sni=example.com") != null,
+    );
+
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{ "proto", "tls", "parse", "--input", bad_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_tls",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+fn appendTlsTestU16(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    value: u16,
+) !void {
+    var bytes: [2]u8 = undefined;
+    std.mem.writeInt(u16, &bytes, value, .big);
+    try out.appendSlice(allocator, &bytes);
+}
+
+fn buildTlsClientHelloFixture(
+    allocator: std.mem.Allocator,
+) ![]u8 {
+    var extensions: std.ArrayList(u8) = .empty;
+    defer extensions.deinit(allocator);
+    try appendTlsTestU16(allocator, &extensions, 0);
+    try appendTlsTestU16(allocator, &extensions, 16);
+    try appendTlsTestU16(allocator, &extensions, 14);
+    try extensions.append(allocator, 0);
+    try appendTlsTestU16(allocator, &extensions, 11);
+    try extensions.appendSlice(allocator, "example.com");
+    try appendTlsTestU16(allocator, &extensions, 16);
+    try appendTlsTestU16(allocator, &extensions, 5);
+    try appendTlsTestU16(allocator, &extensions, 3);
+    try extensions.append(allocator, 2);
+    try extensions.appendSlice(allocator, "h2");
+    try appendTlsTestU16(allocator, &extensions, 43);
+    try appendTlsTestU16(allocator, &extensions, 3);
+    try extensions.append(allocator, 2);
+    try appendTlsTestU16(allocator, &extensions, 0x0304);
+
+    var hello: std.ArrayList(u8) = .empty;
+    defer hello.deinit(allocator);
+    try appendTlsTestU16(allocator, &hello, 0x0303);
+    try hello.appendNTimes(allocator, 0x11, 32);
+    try hello.append(allocator, 0);
+    try appendTlsTestU16(allocator, &hello, 2);
+    try appendTlsTestU16(allocator, &hello, 0x1301);
+    try hello.append(allocator, 1);
+    try hello.append(allocator, 0);
+    try appendTlsTestU16(allocator, &hello, @intCast(extensions.items.len));
+    try hello.appendSlice(allocator, extensions.items);
+
+    var handshake: std.ArrayList(u8) = .empty;
+    defer handshake.deinit(allocator);
+    try handshake.append(allocator, 1);
+    try handshake.append(allocator, 0);
+    try handshake.append(allocator, @truncate(hello.items.len >> 8));
+    try handshake.append(allocator, @truncate(hello.items.len));
+    try handshake.appendSlice(allocator, hello.items);
+
+    var record: std.ArrayList(u8) = .empty;
+    errdefer record.deinit(allocator);
+    try record.append(allocator, 22);
+    try appendTlsTestU16(allocator, &record, 0x0303);
+    try appendTlsTestU16(allocator, &record, @intCast(handshake.items.len));
+    try record.appendSlice(allocator, handshake.items);
+    return record.toOwnedSlice(allocator);
+}
+
 test "m5_cli_lab_multicast_analyze_filter_and_replay" {
     var temp = std.testing.tmpDir(.{});
     defer temp.cleanup();
@@ -4260,4 +4417,581 @@ fn writeCliMldFrame(
         .timestamp = timestamp,
         .data = frame,
     });
+}
+
+test "m5_cli_proto_dnssec_parse_json_and_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const input_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "dnssec.msg" },
+    );
+    defer allocator.free(input_path);
+    const bad_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad-dnssec.msg" },
+    );
+    defer allocator.free(bad_path);
+    const malformed_record_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "malformed-ds.msg" },
+    );
+    defer allocator.free(malformed_record_path);
+
+    const fixture = try buildCliDnssecMessage(allocator);
+    defer allocator.free(fixture);
+    const malformed_rr = try buildCliMalformedDsMessage(allocator);
+    defer allocator.free(malformed_rr);
+    const t_write = try harness.TestHarness.init();
+    defer t_write.deinit();
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = input_path,
+        .data = fixture,
+    });
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = bad_path,
+        .data = &.{ 1, 2, 3 },
+    });
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = malformed_record_path,
+        .data = malformed_rr,
+    });
+
+    var failure: Fail = .none;
+    const t_json = try harness.TestHarness.init();
+    defer t_json.deinit();
+    const json_code = try run(
+        &t_json.ctx,
+        &.{ "proto", "dnssec", "parse", "--input", input_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), json_code);
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        t_json.ctx.allocator,
+        t_json.stdoutText(),
+        .{},
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings(
+        contract.dnssec_contract,
+        parsed.value.object.get("contract").?.string,
+    );
+    const data = parsed.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 5), data.get("record_count").?.integer);
+    const counts = data.get("counts").?.object;
+    try std.testing.expectEqual(@as(i64, 1), counts.get("dnskey").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), counts.get("ds").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), counts.get("rrsig").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), counts.get("nsec").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), counts.get("nsec3").?.integer);
+    const records = data.get("records").?.array.items;
+    try std.testing.expectEqualStrings("DNSKEY", records[0].object.get("type").?.string);
+    try std.testing.expectEqual(@as(i64, 15), records[0].object.get("algorithm").?.integer);
+    try std.testing.expect(records[0].object.get("algorithm_supported").?.bool);
+    try std.testing.expectEqualStrings("RRSIG", records[2].object.get("type").?.string);
+    try std.testing.expectEqualStrings(
+        "example.com.",
+        records[2].object.get("signer_name").?.string,
+    );
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "proto", "dnssec", "parse", "--input", input_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "dnskey owner=example.com.") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "rrsig owner=example.com.") != null,
+    );
+
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{ "proto", "dnssec", "parse", "--input", bad_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_dnssec",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+
+    const t_bad_record = try harness.TestHarness.init();
+    defer t_bad_record.deinit();
+    const bad_record_code = try run(
+        &t_bad_record.ctx,
+        &.{
+            "proto",
+            "dnssec",
+            "parse",
+            "--input",
+            malformed_record_path,
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_record_code);
+}
+
+test "m5_cli_proto_dot_build_parse_json_and_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const dns_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "dns.msg" },
+    );
+    defer allocator.free(dns_path);
+    const dot_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "stream.dot" },
+    );
+    defer allocator.free(dot_path);
+    const bad_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad.dot" },
+    );
+    defer allocator.free(bad_path);
+    const fixture = try buildCliDnssecMessage(allocator);
+    defer allocator.free(fixture);
+    const t_write = try harness.TestHarness.init();
+    defer t_write.deinit();
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = dns_path,
+        .data = fixture,
+    });
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = bad_path,
+        .data = &.{ 0, 10, 1, 2, 3 },
+    });
+
+    var failure: Fail = .none;
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "dot",
+            "build",
+            "--input",
+            dns_path,
+            "--output",
+            dot_path,
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+    var build_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build.ctx.allocator,
+        t_build.stdoutText(),
+        .{},
+    );
+    defer build_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.dot_contract,
+        build_json.value.object.get("contract").?.string,
+    );
+    const build_data = build_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 1), build_data.get("frame_count").?.integer);
+    try std.testing.expectEqual(
+        @as(i64, @intCast(fixture.len)),
+        build_data.get("frames").?.array.items[0].object.get("length").?.integer,
+    );
+
+    const t_parse = try harness.TestHarness.init();
+    defer t_parse.deinit();
+    const parse_code = try run(
+        &t_parse.ctx,
+        &.{ "proto", "dot", "parse", "--input", dot_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse.ctx.allocator,
+        t_parse.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    const parse_data = parse_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 1), parse_data.get("frame_count").?.integer);
+    const frame = parse_data.get("frames").?.array.items[0].object;
+    try std.testing.expectEqual(@as(i64, 0x1234), frame.get("id").?.integer);
+    try std.testing.expectEqual(@as(i64, 5), frame.get("answer_count").?.integer);
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "proto", "dot", "parse", "--input", dot_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "frame #0") != null,
+    );
+
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{ "proto", "dot", "parse", "--input", bad_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_dot",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+test "m5_cli_proto_doh_build_parse_json_and_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const dns_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "dns.msg" },
+    );
+    defer allocator.free(dns_path);
+    const get_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "get.http" },
+    );
+    defer allocator.free(get_path);
+    const post_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "post.http" },
+    );
+    defer allocator.free(post_path);
+    const bad_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad.http" },
+    );
+    defer allocator.free(bad_path);
+    const fixture = try buildCliDnssecMessage(allocator);
+    defer allocator.free(fixture);
+    const t_write = try harness.TestHarness.init();
+    defer t_write.deinit();
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = dns_path,
+        .data = fixture,
+    });
+    try std.Io.Dir.cwd().writeFile(t_write.ctx.io, .{
+        .sub_path = bad_path,
+        .data = "GET /dns-query HTTP/1.1\r\nHost: doh.example\r\n\r\n",
+    });
+
+    var failure: Fail = .none;
+    const t_build_get = try harness.TestHarness.init();
+    defer t_build_get.deinit();
+    const build_get_code = try run(
+        &t_build_get.ctx,
+        &.{
+            "proto",
+            "doh",
+            "build",
+            "--method",
+            "get",
+            "--host",
+            "doh.example",
+            "--input",
+            dns_path,
+            "--output",
+            get_path,
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_get_code);
+    var build_get_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build_get.ctx.allocator,
+        t_build_get.stdoutText(),
+        .{},
+    );
+    defer build_get_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.doh_contract,
+        build_get_json.value.object.get("contract").?.string,
+    );
+    try std.testing.expectEqualStrings(
+        "GET",
+        build_get_json.value.object.get("data").?.object.get("method").?.string,
+    );
+
+    const t_parse_get = try harness.TestHarness.init();
+    defer t_parse_get.deinit();
+    const parse_get_code = try run(
+        &t_parse_get.ctx,
+        &.{ "proto", "doh", "parse", "--input", get_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_get_code);
+    var parse_get_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse_get.ctx.allocator,
+        t_parse_get.stdoutText(),
+        .{},
+    );
+    defer parse_get_json.deinit();
+    const get_data = parse_get_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("request", get_data.get("kind").?.string);
+    try std.testing.expectEqualStrings("GET", get_data.get("method").?.string);
+    try std.testing.expectEqual(@as(i64, 0x1234), get_data.get("dns_id").?.integer);
+    try std.testing.expectEqual(@as(i64, 5), get_data.get("answer_count").?.integer);
+
+    const t_build_post = try harness.TestHarness.init();
+    defer t_build_post.deinit();
+    const build_post_code = try run(
+        &t_build_post.ctx,
+        &.{
+            "proto",
+            "doh",
+            "build",
+            "--method",
+            "post",
+            "--host",
+            "doh.example",
+            "--input",
+            dns_path,
+            "--output",
+            post_path,
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_post_code);
+
+    const t_parse_post = try harness.TestHarness.init();
+    defer t_parse_post.deinit();
+    const parse_post_code = try run(
+        &t_parse_post.ctx,
+        &.{ "proto", "doh", "parse", "--input", post_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_post_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_parse_post.stdoutText(), "method=POST") != null,
+    );
+
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{ "proto", "doh", "parse", "--input", bad_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_doh",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+fn buildCliDnssecMessage(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try appendCliDnsHeader(allocator, &out, 0x1234, 0x8180, 0, 5, 0, 0);
+
+    var dnskey_rdata: [36]u8 = undefined;
+    std.mem.writeInt(u16, dnskey_rdata[0..2], 257, .big);
+    dnskey_rdata[2] = 3;
+    dnskey_rdata[3] = 15;
+    @memset(dnskey_rdata[4..], 0x42);
+    const key_tag = nz_net.pkt.dnssec.keyTag(&dnskey_rdata);
+    try appendCliRecord(
+        allocator,
+        &out,
+        "example.com.",
+        48,
+        3600,
+        &dnskey_rdata,
+    );
+
+    const digest = try nz_net.pkt.dnssec.dsDigest(
+        allocator,
+        "example.com.",
+        &dnskey_rdata,
+        .sha256,
+    );
+    defer allocator.free(digest);
+    var ds_rdata: std.ArrayList(u8) = .empty;
+    defer ds_rdata.deinit(allocator);
+    try appendCliU16(allocator, &ds_rdata, key_tag);
+    try ds_rdata.append(allocator, 15);
+    try ds_rdata.append(allocator, 2);
+    try ds_rdata.appendSlice(allocator, digest);
+    try appendCliRecord(
+        allocator,
+        &out,
+        "example.com.",
+        43,
+        3600,
+        ds_rdata.items,
+    );
+
+    var rrsig_rdata: std.ArrayList(u8) = .empty;
+    defer rrsig_rdata.deinit(allocator);
+    try appendCliU16(allocator, &rrsig_rdata, 1);
+    try rrsig_rdata.append(allocator, 8);
+    try rrsig_rdata.append(allocator, 2);
+    try appendCliU32(allocator, &rrsig_rdata, 300);
+    try appendCliU32(allocator, &rrsig_rdata, 0x6553FF10);
+    try appendCliU32(allocator, &rrsig_rdata, 0x6553E2F0);
+    try appendCliU16(allocator, &rrsig_rdata, key_tag);
+    try appendCliName(allocator, &rrsig_rdata, "example.com.");
+    const signature_bytes: [64]u8 = @splat(0x11);
+    try rrsig_rdata.appendSlice(allocator, &signature_bytes);
+    try appendCliRecord(
+        allocator,
+        &out,
+        "example.com.",
+        46,
+        300,
+        rrsig_rdata.items,
+    );
+
+    var nsec_rdata: std.ArrayList(u8) = .empty;
+    defer nsec_rdata.deinit(allocator);
+    try appendCliName(allocator, &nsec_rdata, "a.example.com.");
+    try nsec_rdata.appendSlice(allocator, &.{ 0, 4, 0x40, 0, 0, 0x08 });
+    try appendCliRecord(
+        allocator,
+        &out,
+        "example.com.",
+        47,
+        300,
+        nsec_rdata.items,
+    );
+
+    var nsec3_rdata: std.ArrayList(u8) = .empty;
+    defer nsec3_rdata.deinit(allocator);
+    try nsec3_rdata.append(allocator, 1);
+    try nsec3_rdata.append(allocator, 0);
+    try appendCliU16(allocator, &nsec3_rdata, 1);
+    try nsec3_rdata.append(allocator, 1);
+    try nsec3_rdata.append(allocator, 0xAA);
+    try nsec3_rdata.append(allocator, 20);
+    const next_hashed: [20]u8 = @splat(0xBB);
+    try nsec3_rdata.appendSlice(allocator, &next_hashed);
+    try nsec3_rdata.appendSlice(allocator, &.{ 0, 4, 0x40, 0, 0, 0x08 });
+    try appendCliRecord(
+        allocator,
+        &out,
+        "hash.example.com.",
+        50,
+        300,
+        nsec3_rdata.items,
+    );
+    return out.toOwnedSlice(allocator);
+}
+
+fn buildCliMalformedDsMessage(allocator: std.mem.Allocator) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try appendCliDnsHeader(allocator, &out, 0x4321, 0x8180, 0, 1, 0, 0);
+    try appendCliRecord(allocator, &out, "example.com.", 43, 60, &.{0});
+    return out.toOwnedSlice(allocator);
+}
+
+fn appendCliDnsHeader(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    id: u16,
+    flags: u16,
+    questions: u16,
+    answers: u16,
+    authorities: u16,
+    additionals: u16,
+) !void {
+    var header: [12]u8 = undefined;
+    std.mem.writeInt(u16, header[0..2], id, .big);
+    std.mem.writeInt(u16, header[2..4], flags, .big);
+    std.mem.writeInt(u16, header[4..6], questions, .big);
+    std.mem.writeInt(u16, header[6..8], answers, .big);
+    std.mem.writeInt(u16, header[8..10], authorities, .big);
+    std.mem.writeInt(u16, header[10..12], additionals, .big);
+    try out.appendSlice(allocator, &header);
+}
+
+fn appendCliRecord(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    owner: []const u8,
+    record_type: u16,
+    ttl: u32,
+    rdata: []const u8,
+) !void {
+    try appendCliName(allocator, out, owner);
+    try appendCliU16(allocator, out, record_type);
+    try appendCliU16(allocator, out, 1);
+    try appendCliU32(allocator, out, ttl);
+    try appendCliU16(allocator, out, @intCast(rdata.len));
+    try out.appendSlice(allocator, rdata);
+}
+
+fn appendCliName(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    name: []const u8,
+) !void {
+    var labels = std.mem.splitScalar(u8, name, '.');
+    while (labels.next()) |label| {
+        if (label.len == 0) continue;
+        try out.append(allocator, @intCast(label.len));
+        try out.appendSlice(allocator, label);
+    }
+    try out.append(allocator, 0);
+}
+
+fn appendCliU16(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    value: u16,
+) !void {
+    var bytes: [2]u8 = undefined;
+    std.mem.writeInt(u16, &bytes, value, .big);
+    try out.appendSlice(allocator, &bytes);
+}
+
+fn appendCliU32(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    value: u32,
+) !void {
+    var bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &bytes, value, .big);
+    try out.appendSlice(allocator, &bytes);
 }

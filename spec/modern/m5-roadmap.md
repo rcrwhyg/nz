@@ -18,7 +18,11 @@
   生成与故障注入已实现；M5 单元 11 的多接口跨边界组播路径诊断已实现。
   M5 单元 12 的 TShark 5.0.1 外部差分修复了 MLDv2 路由器目的地址并完成
   字段/PCAP 回读验证；M5 单元 13 的 Querier 特定查询/LMQ 场景与故障注入
-  已实现。RTP/RFC 8285
+  已实现；M5 单元 14 的 TLS/密码学 provider 决策（ADR 0001）与 TLS 握手
+  元数据解析已实现；M5 单元 15 的 DNSSEC 记录解析、canonical RR、签名验证
+  与 `nz proto dnssec` 已实现；M5 单元 16 的 DoT 帧与 DoH HTTP/1.1 消息
+  编解码及 `nz proto dot|doh` 已实现；M5 单元 17 的 QUIC/HTTP/2/HTTP/3
+  准入决策已落 ADR 0002（M5 暂缓）。RTP/RFC 8285
   线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
@@ -34,6 +38,11 @@
   [m5-multicast-paths.md](m5-multicast-paths.md)、
   [m5-multicast-interop.md](m5-multicast-interop.md)、
   [m5-multicast-lmq.md](m5-multicast-lmq.md)、
+  [m5-tls-metadata.md](m5-tls-metadata.md)、
+  [m5-dnssec.md](m5-dnssec.md)、
+  [m5-dot-doh.md](m5-dot-doh.md)、
+  [ADR 0001](../../doc/decisions/0001-tls-crypto-provider.md)、
+  [ADR 0002](../../doc/decisions/0002-quic-http-deferral.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -59,7 +68,7 @@
      `lab analyze|replay` 闭环已完成，见
      [m5-dhcpv6-machine.md](m5-dhcpv6-machine.md)；
    - 后续再评估服务端租约策略、Relay 状态机、速率限制与认证/RKAP；
-   - RKAP/认证验证单独等待密码学与依赖决策。
+   - TLS/密码学 provider 决策已完成；RKAP/认证验证仍作为后续独立能力评估。
 
 2. **IGMP/MLD 与组播诊断**
    - IGMPv3/MLDv2 与 v1/v2 兼容报文解析/构造已完成，见
@@ -92,31 +101,26 @@
    - 字段过滤、结构化错误、资源限额、安全元数据和一致性测试；
    - 与现有 M4 lab/session/security 边界共用实现。
 
-### 需要先做决策门
+### M5 非 RTC 协议收口（已完成，停在 rivulet 接入前）
 
-1. **TLS/密码学 provider 决策**
-   - 先比较 `std.crypto.tls` 与纯 Zig 候选的客户端/服务端能力、注入式
-     RNG/时间、许可证、测试责任和供应链；
-   - 未批准前不把 TLS/DNSSEC/DTLS 第三方库加入默认构建。
+1. **TLS/密码学 provider**：已定案 `.zig_std`，见
+   [ADR 0001](../../doc/decisions/0001-tls-crypto-provider.md)；标准库无 TLS
+   服务端、客户端不发 ALPN、Ed448 未实现等限制均显式暴露。
+2. **TLS 握手元数据**：`nz_net.pkt.tls`、`sdk.protocol.tls` 与
+   `nz proto tls parse` 已覆盖明文 ClientHello/ServerHello、扩展、SNI/ALPN、
+   TLS 1.2 证书元数据与 Alert，见 [m5-tls-metadata.md](m5-tls-metadata.md)。
+3. **DNSSEC**：DNSKEY/DS/RRSIG/NSEC/NSEC3/NSEC3PARAM、DS digest、
+   NSEC3 hash、RFC 4034 canonical RR 与 wildcard owner、RSA/ECDSA/Ed25519
+   验证已实现，见 [m5-dnssec.md](m5-dnssec.md)。
+4. **DoT / DoH**：DoT 两字节长度前缀流帧与 DoH HTTP/1.1 GET/POST
+   `application/dns-message` 编解码已实现，见
+   [m5-dot-doh.md](m5-dot-doh.md)。
+5. **QUIC / HTTP/2 / HTTP/3**：标准库缺少 ALPN、HTTP/2/3 与 QUIC TLS 导出；
+   当前候选未完成 0.17.1/链接/安全/退出审计，M5 明确暂缓，见
+   [ADR 0002](../../doc/decisions/0002-quic-http-deferral.md)。
 
-2. **DNSSEC**
-   - 先完成密码学 provider/算法范围与验证责任决策；
-   - 后续覆盖 DNSKEY/DS/RRSIG/NSEC/NSEC3 线格式、签名验证、负面用例和
-     确定性测试。
-
-3. **DNS over TLS / DNS over HTTPS**
-   - DoT 依赖 TLS provider 与 TLS 1.2/1.3 范围决策；
-   - DoH 还依赖 HTTP/TLS 组合与 HTTPS 证书策略决策；
-   - 先做报文/传输框架规范，不绕过密码学门禁。
-
-4. **TLS 握手元数据**
-   - TLS provider 与可观察字段范围确定后，再实现 ClientHello/ServerHello、
-     扩展、版本/ALPN/SNI/证书链元数据解析；
-   - 不默认解密流量，不把密钥日志收集作为隐式功能。
-
-5. **QUIC / HTTP/2 / HTTP/3**
-   - 先做依赖与自研边界 spike，核对纯 Zig、静态嵌入、平台隔离和许可证；
-   - 决策通过后按协议拆分；未批准时保留为待办，不提前写半成品实现。
+下一道停线是 `rivulet` 共享库接入；在 `rivulet` 完成独立发布、固定包哈希、
+许可证/链接审计与 `nz` 依赖决策前，不开始该接入。
 
 ## 已暂停并移交 rivulet
 
@@ -125,7 +129,7 @@
 | RTP/RTCP、RFC 8285、RTCP 反馈、RTX | 已提交的 RTP 线格式冻结 | 等 `rivulet` 发布共享库后评估替换/复用 |
 | SDP、Offer/Answer、ICE/DTLS 属性 | 暂停 | 只做依赖决策和适配 |
 | STUN、ICE、TURN | 暂停 | 复用 `rivulet` 协议核与状态机 |
-| SRTP/SRTCP、DTLS-SRTP、DTLS 1.2/1.3 | 暂停；等待密码学决策 | 通过依赖/安全审查后接入 |
+| SRTP/SRTCP、DTLS-SRTP、DTLS 1.2/1.3 | 暂停；provider 决策已完成 | 等待 `rivulet` 发布并通过依赖/安全审查后接入 |
 | H.264/Opus/VP8/VP9/AV1 的 RTP 载荷封装 | 暂停 | 只消费不透明载荷封装库，不做编解码 |
 | RTSP 消息/会话/交错封装 | 暂停 | 复用独立库，不复制服务端产品层 |
 | RTMP、SRT 等流媒体协议核 | 暂停 | 按 `rivulet` 拆库进度与 `nz` 准入再决定 |

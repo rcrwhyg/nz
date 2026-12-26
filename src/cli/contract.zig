@@ -56,6 +56,14 @@ pub const rtp_contract = "nz.rtp.v1";
 pub const igmp_contract = "nz.igmp.v1";
 /// MLDv2 机器输出契约。
 pub const mld_contract = "nz.mld.v1";
+/// TLS 握手元数据解析契约。
+pub const tls_contract = "nz.tls.v1";
+/// DNSSEC 记录解析契约。
+pub const dnssec_contract = "nz.dnssec.v1";
+/// DNS over TLS 流帧契约。
+pub const dot_contract = "nz.dot.v1";
+/// DNS over HTTPS HTTP/1.1 消息契约。
+pub const doh_contract = "nz.doh.v1";
 
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
