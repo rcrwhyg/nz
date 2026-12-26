@@ -123,6 +123,16 @@ pub const protocol = struct {
     pub const MldMessage = pkt.mld.Message;
     /// MLD Multicast Address Record。
     pub const MldAddressRecord = pkt.mld.AddressRecord;
+    /// IGMPv3/MLDv2 监听者与 Querier sans-I/O 状态机。
+    pub const multicast_machine = pkt.multicast_machine;
+    /// IGMPv3 监听者状态机。
+    pub const IgmpListener = pkt.multicast_machine.IgmpListener;
+    /// MLDv2 监听者状态机。
+    pub const MldListener = pkt.multicast_machine.MldListener;
+    /// IGMPv3 Querier 选举与周期查询状态机。
+    pub const IgmpQuerier = pkt.multicast_machine.IgmpQuerier;
+    /// MLDv2 Querier 选举与周期查询状态机。
+    pub const MldQuerier = pkt.multicast_machine.MldQuerier;
 };
 
 /// M4 确定性实验室与 PCAPNG SDK 入口。
@@ -415,4 +425,50 @@ test "m5_nz_net_sdk_igmp_mld" {
     defer mld_message.deinit(allocator);
     try std.testing.expectEqualStrings("report-v2", mld_message.typeName());
     try std.testing.expectEqual(@as(usize, 1), mld_message.report_v2.records.len);
+}
+
+test "m5_nz_net_sdk_multicast_machine" {
+    const allocator = std.testing.allocator;
+    const config: protocol.multicast_machine.Config = .{
+        .robustness_variable = 2,
+        .query_interval_ms = 10_000,
+        .query_response_interval_ms = 1_000,
+        .random_seed = 77,
+    };
+    const group = protocol.igmp.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const source = protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    var listener = try protocol.IgmpListener.init(
+        allocator,
+        protocol.igmp.Ipv4Address.unspecified(),
+        config,
+    );
+    defer listener.deinit();
+    var action = (try listener.setFilter(group, .include, &.{source}, 0)).?;
+    defer action.deinit(allocator);
+    try std.testing.expectEqual(
+        protocol.multicast_machine.ActionKind.state_change_report,
+        action.kind,
+    );
+    try std.testing.expectEqual(@as(usize, 1), listener.activeGroupCount());
+    const state = listener.groupState(group).?;
+    try std.testing.expectEqual(protocol.multicast_machine.FilterMode.include, state.mode);
+
+    const local = protocol.mld.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    var querier = try protocol.MldQuerier.init(allocator, local, config, 0);
+    var query_action = (try querier.advance(0)).?;
+    defer query_action.deinit(allocator);
+    try std.testing.expectEqual(
+        protocol.multicast_machine.ActionKind.general_query,
+        query_action.kind,
+    );
+    try std.testing.expect(try protocol.mld.checksumValid(
+        allocator,
+        query_action.message,
+        .{
+            .source = local,
+            .destination = protocol.mld.all_nodes,
+        },
+    ));
 }

@@ -7,6 +7,8 @@
 - 依赖决策：纯 Zig、零第三方依赖；sans-I/O，不打开套接字、不读取时钟
 - 范围：IGMPv3 与 MLDv2 线格式、现行标准要求的 v1/v2 兼容报文、
   RFC 9279 Extension TLV 校验、SDK 与 `nz proto igmp|mld parse|build`
+- 后续：监听者与 Querier 状态机见
+  [m5-multicast-machine.md](m5-multicast-machine.md)
 - 非目标：组员/路由器状态机、定时器、Querier 选举、MLDv1 兼容模式、
   M4 PCAPNG 聚合/回放闭环以及真实网络收发
 

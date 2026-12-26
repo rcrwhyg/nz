@@ -5,6 +5,7 @@
   线格式编解码、SDK 与 `nz proto dhcp6` 已实现，角色化语义校验已实现，
   客户端状态机/重传调度/M4 分析回放闭环已实现；IGMPv3/MLDv2 与 v1/v2
   兼容报文线格式、RFC 9279 扩展校验及 `nz proto igmp|mld` 已实现；
+  监听者过滤状态、State-Change 重传、查询响应合并与 Querier 选举已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -371,9 +372,23 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   IPv6 伪头源/目的上下文。
 - 库层覆盖精确线向量、校验和、查询版本长度判定、报告记录、未知记录、
   Extension TLV、辅助/附加数据、资源上限与确定性变异 fuzz。
-- 当前仅完成线格式层；组员/路由器状态机、计时器、Querier 选举、MLDv1
-  兼容模式与 M4 PCAPNG 聚合/回放/路径诊断留作后续单元。详细契约见
+- 该单元仅完成线格式层；监听者与 Querier 状态机见单元 5，路由器成员表、
+  MLDv1 兼容模式与 M4 PCAPNG 聚合/回放/路径诊断留作后续单元。详细契约见
   [spec/modern/m5-igmp-mld.md](../spec/modern/m5-igmp-mld.md)。
+
+**M5 单元 5 落地（IGMPv3 / MLDv2 监听者与 Querier 状态机）**
+- 新增 `nz_net.pkt.multicast_machine`，共享 IGMPv3/MLDv2 监听者状态与
+  Querier 逻辑；协议适配器只处理地址语义、校验和与线格式编码。
+- 监听者覆盖 INCLUDE/EXCLUDE 过滤状态、RFC Table 3/Table 4 状态变更、
+  Filter/Source 重传计数器合并、Robustness-1 次随机间隔重传、Query 合并
+  规则 1-5 与 Table 5 Current-State 响应。
+- Querier 覆盖 IPv4/MLD 接口 ID 选举、Other-Querier-Present Timer、
+  Startup Query 序列、周期 General Query、MLD `fe80::/64` 与 ICMPv6 伪头
+  校验和。
+- 所有时间、随机种子与待发送报文由调用方注入；`Action.message` 由调用方
+  释放。路由器成员表、Last Member Query、v1/v2/MLDv1 兼容模式与 M4 分析
+  回放留作后续单元。详细契约见
+  [spec/modern/m5-multicast-machine.md](../spec/modern/m5-multicast-machine.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

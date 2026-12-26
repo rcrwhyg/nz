@@ -1187,6 +1187,15 @@
   当前范围止于 sans-I/O 线格式；组员/路由器状态机、计时器、Querier 选举、
   MLDv1 兼容模式与 M4 聚合/回放/路径诊断留作后续单元。详见
   `spec/modern/m5-igmp-mld.md`。
+- M5 单元 5 IGMPv3/MLDv2 监听者与 Querier 状态机已实现：新增
+  `nz_net.pkt.multicast_machine`，覆盖 INCLUDE/EXCLUDE 过滤状态、
+  State-Change Report 立即发送与合并重传、General/Group/Group-and-Source
+  Query 响应调度规则、Current-State 报告，以及 Querier 选举、Startup
+  Query 与周期 General Query。调度使用调用方注入的毫秒时间与确定性种子，
+  输出完整线格式 `Action.message`；SDK 经
+  `sdk.protocol.multicast_machine` 暴露。路由器成员表、Last Member Query、
+  v1/v2/MLDv1 兼容模式与 M4 分析回放留作后续单元；详见
+  `spec/modern/m5-multicast-machine.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

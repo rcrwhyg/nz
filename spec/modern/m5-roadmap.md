@@ -9,13 +9,15 @@
 - 既有实现：M5 单元 1 DHCPv6 线格式/CLI（`cbfa12c`）保留；M5 单元 2
   DHCPv6 角色化语义校验已实现；M5 单元 3 DHCPv6 客户端状态机、重传调度与
   M4 回放闭环已实现；M5 单元 4 IGMPv3/MLDv2 线格式、RFC 9279 扩展校验与
-  `nz proto igmp|mld` 已实现。RTP/RFC 8285 线格式/CLI（`828a5da`）在
-  决策前完成，现冻结，不再扩展。
+  `nz proto igmp|mld` 已实现；M5 单元 5 监听者过滤状态、State-Change
+  重传、查询响应调度与 Querier 选举已实现。RTP/RFC 8285 线格式/CLI
+  （`828a5da`）在决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
   [reference-projects.md](reference-projects.md)、
   [m5-dhcpv6.md](m5-dhcpv6.md)、[m5-rtp.md](m5-rtp.md)、
   [m5-igmp-mld.md](m5-igmp-mld.md)、
+  [m5-multicast-machine.md](m5-multicast-machine.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -46,8 +48,10 @@
 2. **IGMP/MLD 与组播诊断**
    - IGMPv3/MLDv2 与 v1/v2 兼容报文解析/构造已完成，见
      [m5-igmp-mld.md](m5-igmp-mld.md)；
-   - 后续实现组员/路由器状态机、源过滤模式、计时器、Querier 选举与
-     MLDv1 兼容模式切换；
+   - 监听者源过滤、State-Change 重传、Query 响应合并、计时器与 Querier
+     选举已完成，见 [m5-multicast-machine.md](m5-multicast-machine.md)；
+   - 后续实现路由器成员表、Table 8/9 状态转移、Last Member Query
+     重传、v1/v2 与 MLDv1 兼容模式切换；
    - 再把查询/报告语义接入 M4 PCAPNG 聚合、确定性回放、故障注入和跨边界
      路径诊断；
    - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。

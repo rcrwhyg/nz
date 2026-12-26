@@ -229,6 +229,52 @@ pub fn decodeCode16(code: u16) u32 {
     return (mantissa | 0x1000) << @intCast(exponent + 3);
 }
 
+/// 将线性值编码为 8 位线性/指数字段。
+///
+/// 不可精确表示时选择不大于请求值的最大可表示值（RFC 9776 §8.8 建议）。
+pub fn encodeCode8(value: u32) u8 {
+    if (value < 128) return @intCast(value);
+    var best_value: u32 = 128;
+    var best_code: u8 = 0x80;
+    var exponent: u32 = 0;
+    while (exponent < 8) : (exponent += 1) {
+        var mantissa: u32 = 0;
+        while (mantissa < 16) : (mantissa += 1) {
+            const candidate = (mantissa | 0x10) << @intCast(exponent + 3);
+            if (candidate > value) break;
+            if (candidate >= best_value) {
+                best_value = candidate;
+                best_code = 0x80 | (@as(u8, @intCast(exponent)) << 4) |
+                    @as(u8, @intCast(mantissa));
+            }
+        }
+    }
+    return best_code;
+}
+
+/// 将线性值编码为 16 位线性/指数字段。
+///
+/// 不可精确表示时选择不大于请求值的最大可表示值（RFC 9777 §9.8 建议）。
+pub fn encodeCode16(value: u32) u16 {
+    if (value < 32_768) return @intCast(value);
+    var best_value: u32 = 32_768;
+    var best_code: u16 = 0x8000;
+    var exponent: u32 = 0;
+    while (exponent < 8) : (exponent += 1) {
+        var mantissa: u32 = 0;
+        while (mantissa < 4_096) : (mantissa += 1) {
+            const candidate = (mantissa | 0x1000) << @intCast(exponent + 3);
+            if (candidate > value) break;
+            if (candidate >= best_value) {
+                best_value = candidate;
+                best_code = 0x8000 | (@as(u16, @intCast(exponent)) << 12) |
+                    @as(u16, @intCast(mantissa));
+            }
+        }
+    }
+    return best_code;
+}
+
 /// 校验并解析 RFC 9279 Additional Data TLV 列表。
 ///
 /// 调用方仅在 E 位为 1 时调用。空列表、截断、长度越界、尾部残片或超限
@@ -317,6 +363,16 @@ test "multicast_membership_exponential_codes" {
     try std.testing.expectEqual(@as(u32, 32_768), decodeCode16(32_768));
     try std.testing.expectEqual(@as(u32, 32_776), decodeCode16(32_769));
     try std.testing.expectEqual(@as(u32, 8_387_584), decodeCode16(65_535));
+
+    try std.testing.expectEqual(@as(u8, 0), encodeCode8(0));
+    try std.testing.expectEqual(@as(u8, 127), encodeCode8(127));
+    try std.testing.expectEqual(@as(u8, 128), encodeCode8(128));
+    try std.testing.expectEqual(@as(u32, 992), decodeCode8(encodeCode8(1_000)));
+    try std.testing.expectEqual(@as(u8, 255), encodeCode8(100_000));
+
+    try std.testing.expectEqual(@as(u16, 10_000), encodeCode16(10_000));
+    try std.testing.expectEqual(@as(u16, 65_535), encodeCode16(8_387_584));
+    try std.testing.expectEqual(@as(u16, 65_535), encodeCode16(9_000_000));
 }
 
 test "multicast_membership_extensions_validate_and_parse" {
