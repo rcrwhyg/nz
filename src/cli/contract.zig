@@ -52,6 +52,10 @@ pub const dhcp6_contract = "nz.dhcp6.v1";
 
 /// M5 RTP 数据包与头扩展解析/构造契约名。
 pub const rtp_contract = "nz.rtp.v1";
+/// IGMPv3 机器输出契约。
+pub const igmp_contract = "nz.igmp.v1";
+/// MLDv2 机器输出契约。
+pub const mld_contract = "nz.mld.v1";
 
 /// 当前运行的 CLI 产品 profile。
 pub const Profile = enum {
@@ -480,4 +484,6 @@ test "m1_contract_version_constants" {
     try std.testing.expectEqualStrings("ephemeral", Retention.ephemeral.text());
     try std.testing.expectEqualStrings("nz.dhcp6.v1", dhcp6_contract);
     try std.testing.expectEqualStrings("nz.rtp.v1", rtp_contract);
+    try std.testing.expectEqualStrings("nz.igmp.v1", igmp_contract);
+    try std.testing.expectEqualStrings("nz.mld.v1", mld_contract);
 }

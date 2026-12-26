@@ -7,12 +7,15 @@
   `rivulet` 实现、完善并拆分为共享 Zig 库，`nz` 只做依赖决策、薄适配和
   互操作验证。
 - 既有实现：M5 单元 1 DHCPv6 线格式/CLI（`cbfa12c`）保留；M5 单元 2
-  DHCPv6 角色化语义校验已实现；RTP/RFC 8285 线格式/CLI（`828a5da`）在
+  DHCPv6 角色化语义校验已实现；M5 单元 3 DHCPv6 客户端状态机、重传调度与
+  M4 回放闭环已实现；M5 单元 4 IGMPv3/MLDv2 线格式、RFC 9279 扩展校验与
+  `nz proto igmp|mld` 已实现。RTP/RFC 8285 线格式/CLI（`828a5da`）在
   决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
   [reference-projects.md](reference-projects.md)、
   [m5-dhcpv6.md](m5-dhcpv6.md)、[m5-rtp.md](m5-rtp.md)、
+  [m5-igmp-mld.md](m5-igmp-mld.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -41,8 +44,12 @@
    - RKAP/认证验证单独等待密码学与依赖决策。
 
 2. **IGMP/MLD 与组播诊断**
-   - 报文解析/构造、成员关系与查询/报告语义；
-   - 与确定性回放、故障注入和跨边界路径诊断结合；
+   - IGMPv3/MLDv2 与 v1/v2 兼容报文解析/构造已完成，见
+     [m5-igmp-mld.md](m5-igmp-mld.md)；
+   - 后续实现组员/路由器状态机、源过滤模式、计时器、Querier 选举与
+     MLDv1 兼容模式切换；
+   - 再把查询/报告语义接入 M4 PCAPNG 聚合、确定性回放、故障注入和跨边界
+     路径诊断；
    - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。
 
 3. **通用协议接入闭环**

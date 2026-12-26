@@ -2895,7 +2895,7 @@ test "m5_cli_proto_rtp_help_and_structured_errors" {
         try run(&t_help.ctx, &.{ "proto", "help" }, &failure),
     );
     try std.testing.expect(
-        std.mem.indexOf(u8, t_help.stdoutText(), "Protocols: dhcp6, rtp") != null,
+        std.mem.indexOf(u8, t_help.stdoutText(), "Protocols: dhcp6, igmp, mld, rtp") != null,
     );
 
     const t_subhelp = try harness.TestHarness.init();
@@ -3027,5 +3027,511 @@ test "m5_cli_proto_rtp_help_and_structured_errors" {
     try std.testing.expectEqualStrings(
         "io_error",
         missing_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+test "m5_cli_proto_igmp_build_parse_json_and_wire_vector" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const output_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "query.raw" },
+    );
+    defer allocator.free(output_path);
+
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    var failure: Fail = .none;
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "igmp",
+            "build",
+            "--output",
+            output_path,
+            "--type",
+            "query-v3",
+            "--max-response-code",
+            "100",
+            "--group",
+            "239.1.1.1",
+            "--s",
+            "--qrv",
+            "3",
+            "--qqic",
+            "125",
+            "--json",
+            "--",
+            "192.0.2.1",
+            "198.51.100.2",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+    var build_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build.ctx.allocator,
+        t_build.stdoutText(),
+        .{},
+    );
+    defer build_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.igmp_contract,
+        build_json.value.object.get("contract").?.string,
+    );
+    const build_data = build_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("build", build_data.get("action").?.string);
+    try std.testing.expectEqual(@as(i64, 20), build_data.get("bytes").?.integer);
+    try std.testing.expectEqualStrings(
+        "query-v3",
+        build_data.get("message_type").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 17), build_data.get("wire_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 1762), build_data.get("checksum").?.integer);
+    try std.testing.expect(build_data.get("checksum_valid").?.bool);
+    const query = build_data.get("query").?.object;
+    try std.testing.expectEqual(
+        @as(i64, 100),
+        query.get("max_response_time_tenths").?.integer,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        query.get("sources").?.array.items.len,
+    );
+    const query_flags = query.get("flags").?.object;
+    try std.testing.expect(query_flags.get("s").?.bool);
+    try std.testing.expectEqual(@as(i64, 3), query_flags.get("qrv").?.integer);
+
+    const expected = [_]u8{
+        0x11, 0x64, 0x06, 0xE2,
+        0xEF, 0x01, 0x01, 0x01,
+        0x0B, 0x7D, 0x00, 0x02,
+        0xC0, 0x00, 0x02, 0x01,
+        0xC6, 0x33, 0x64, 0x02,
+    };
+    const wire = try std.Io.Dir.cwd().readFileAlloc(
+        t_build.ctx.io,
+        output_path,
+        allocator,
+        .limited(65_535),
+    );
+    defer allocator.free(wire);
+    try std.testing.expectEqualSlices(u8, &expected, wire);
+
+    const t_parse_json = try harness.TestHarness.init();
+    defer t_parse_json.deinit();
+    const parse_json_code = try run(
+        &t_parse_json.ctx,
+        &.{ "proto", "igmp", "parse", "--input", output_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_json_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse_json.ctx.allocator,
+        t_parse_json.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    const parse_data = parse_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings("parse", parse_data.get("action").?.string);
+    try std.testing.expect(parse_data.get("checksum_valid").?.bool);
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "proto", "igmp", "parse", "--input", output_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "IGMP query-v3 (17)") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "checksum_valid=true") != null,
+    );
+
+    const malformed_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad-igmp.raw" },
+    );
+    defer allocator.free(malformed_path);
+    try std.Io.Dir.cwd().writeFile(t_build.ctx.io, .{
+        .sub_path = malformed_path,
+        .data = &[_]u8{ 0x11, 0x64, 0, 0, 239, 1, 1, 1, 0, 125 },
+    });
+    const t_bad = try harness.TestHarness.init();
+    defer t_bad.deinit();
+    const bad_code = try run(
+        &t_bad.ctx,
+        &.{ "proto", "igmp", "parse", "--input", malformed_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_code);
+    var bad_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad.ctx.allocator,
+        t_bad.stderrText(),
+        .{},
+    );
+    defer bad_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_igmp",
+        bad_json.value.object.get("error").?.object.get("code").?.string,
+    );
+}
+
+test "m5_cli_proto_mld_build_parse_json_and_wire_vector" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const output_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "query.raw" },
+    );
+    defer allocator.free(output_path);
+
+    const t_build = try harness.TestHarness.init();
+    defer t_build.deinit();
+    var failure: Fail = .none;
+    const build_code = try run(
+        &t_build.ctx,
+        &.{
+            "proto",
+            "mld",
+            "build",
+            "--output",
+            output_path,
+            "--type",
+            "query-v2",
+            "--source",
+            "fe80::1",
+            "--destination",
+            "ff02::16",
+            "--max-response-code",
+            "10000",
+            "--multicast-address",
+            "ff3e::1234",
+            "--suppress-router-processing",
+            "--qrv",
+            "2",
+            "--qqic",
+            "125",
+            "--json",
+            "--",
+            "2001:db8::1",
+            "2001:db8::2",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), build_code);
+    var build_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_build.ctx.allocator,
+        t_build.stdoutText(),
+        .{},
+    );
+    defer build_json.deinit();
+    try std.testing.expectEqualStrings(
+        contract.mld_contract,
+        build_json.value.object.get("contract").?.string,
+    );
+    const build_data = build_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 60), build_data.get("bytes").?.integer);
+    try std.testing.expectEqualStrings(
+        "query-v2",
+        build_data.get("message_type").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 130), build_data.get("wire_type").?.integer);
+    try std.testing.expectEqual(@as(i64, 57718), build_data.get("checksum").?.integer);
+    try std.testing.expect(build_data.get("checksum_valid").?.bool);
+    const query = build_data.get("query").?.object;
+    try std.testing.expectEqual(
+        @as(i64, 10_000),
+        query.get("maximum_response_delay_ms").?.integer,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        query.get("sources").?.array.items.len,
+    );
+    const query_flags = query.get("flags").?.object;
+    try std.testing.expect(query_flags.get("s").?.bool);
+    try std.testing.expectEqual(@as(i64, 2), query_flags.get("qrv").?.integer);
+
+    const expected = [_]u8{
+        0x82, 0x00, 0xE1, 0x76, 0x27, 0x10, 0x00, 0x00,
+        0xFF, 0x3E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x12, 0x34,
+        0x0A, 0x7D, 0x00, 0x02, 0x20, 0x01, 0x0D, 0xB8,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x01, 0x20, 0x01, 0x0D, 0xB8,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x02,
+    };
+    const wire = try std.Io.Dir.cwd().readFileAlloc(
+        t_build.ctx.io,
+        output_path,
+        allocator,
+        .limited(65_535),
+    );
+    defer allocator.free(wire);
+    try std.testing.expectEqualSlices(u8, &expected, wire);
+
+    const t_parse = try harness.TestHarness.init();
+    defer t_parse.deinit();
+    const parse_code = try run(
+        &t_parse.ctx,
+        &.{
+            "proto",
+            "mld",
+            "parse",
+            "--input",
+            output_path,
+            "--source",
+            "fe80::1",
+            "--destination",
+            "ff02::16",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), parse_code);
+    var parse_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_parse.ctx.allocator,
+        t_parse.stdoutText(),
+        .{},
+    );
+    defer parse_json.deinit();
+    const parse_data = parse_json.value.object.get("data").?.object;
+    try std.testing.expect(parse_data.get("checksum_valid").?.bool);
+
+    const t_unverified = try harness.TestHarness.init();
+    defer t_unverified.deinit();
+    const unverified_code = try run(
+        &t_unverified.ctx,
+        &.{ "proto", "mld", "parse", "--input", output_path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), unverified_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_unverified.stdoutText(), "MLD query-v2 (130)") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_unverified.stdoutText(), "checksum_valid=unverified") != null,
+    );
+
+    const partial_context = try harness.TestHarness.init();
+    defer partial_context.deinit();
+    const partial_code = try run(
+        &partial_context.ctx,
+        &.{
+            "proto",
+            "mld",
+            "parse",
+            "--input",
+            output_path,
+            "--source",
+            "fe80::1",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), partial_code);
+
+    var tampered = try allocator.dupe(u8, &expected);
+    defer allocator.free(tampered);
+    tampered[30] ^= 0x01;
+    const tampered_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "tampered.raw" },
+    );
+    defer allocator.free(tampered_path);
+    try std.Io.Dir.cwd().writeFile(t_build.ctx.io, .{
+        .sub_path = tampered_path,
+        .data = tampered,
+    });
+    const t_tampered = try harness.TestHarness.init();
+    defer t_tampered.deinit();
+    const tampered_code = try run(
+        &t_tampered.ctx,
+        &.{
+            "proto",
+            "mld",
+            "parse",
+            "--input",
+            tampered_path,
+            "--source",
+            "fe80::1",
+            "--destination",
+            "ff02::16",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), tampered_code);
+    var tampered_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_tampered.ctx.allocator,
+        t_tampered.stdoutText(),
+        .{},
+    );
+    defer tampered_json.deinit();
+    try std.testing.expect(
+        !tampered_json.value.object.get("data").?.object.get("checksum_valid").?.bool,
+    );
+}
+
+test "m5_cli_proto_igmp_mld_reports_and_errors" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const igmp_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "report.raw" },
+    );
+    defer allocator.free(igmp_path);
+    const mld_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "report-v2.raw" },
+    );
+    defer allocator.free(mld_path);
+    var failure: Fail = .none;
+
+    const t_igmp = try harness.TestHarness.init();
+    defer t_igmp.deinit();
+    const igmp_code = try run(
+        &t_igmp.ctx,
+        &.{
+            "proto",
+            "igmp",
+            "build",
+            "--output",
+            igmp_path,
+            "--type",
+            "report-v3",
+            "--json",
+            "--",
+            "allow-new-sources|239.1.1.1|192.0.2.1;192.0.2.2",
+            "mode-is-exclude|239.2.2.2|",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), igmp_code);
+    var igmp_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_igmp.ctx.allocator,
+        t_igmp.stdoutText(),
+        .{},
+    );
+    defer igmp_json.deinit();
+    const igmp_data = igmp_json.value.object.get("data").?.object;
+    try std.testing.expect(igmp_data.get("checksum_valid").?.bool);
+    const igmp_records = igmp_data.get("report").?.object.get("records").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), igmp_records.len);
+    try std.testing.expectEqualStrings(
+        "allow-new-sources",
+        igmp_records[0].object.get("record_type").?.object.get("name").?.string,
+    );
+    try std.testing.expectEqual(
+        @as(usize, 2),
+        igmp_records[0].object.get("sources").?.array.items.len,
+    );
+
+    const t_bad_query = try harness.TestHarness.init();
+    defer t_bad_query.deinit();
+    const bad_query_code = try run(
+        &t_bad_query.ctx,
+        &.{
+            "proto",
+            "igmp",
+            "build",
+            "--output",
+            igmp_path,
+            "--type",
+            "query-v3",
+            "--group",
+            "0.0.0.0",
+            "--json",
+            "--",
+            "192.0.2.1",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 2), bad_query_code);
+
+    const t_mld = try harness.TestHarness.init();
+    defer t_mld.deinit();
+    const mld_code = try run(
+        &t_mld.ctx,
+        &.{
+            "proto",
+            "mld",
+            "build",
+            "--output",
+            mld_path,
+            "--type",
+            "report-v2",
+            "--source",
+            "fe80::1",
+            "--destination",
+            "ff02::16",
+            "--json",
+            "--",
+            "mode-is-include|ff3e::1|2001:db8::1",
+            "block-old-sources|ff3e::2|",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), mld_code);
+    var mld_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_mld.ctx.allocator,
+        t_mld.stdoutText(),
+        .{},
+    );
+    defer mld_json.deinit();
+    const mld_data = mld_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 64), mld_data.get("bytes").?.integer);
+    try std.testing.expect(mld_data.get("checksum_valid").?.bool);
+    const mld_records = mld_data.get("report").?.object.get("records").?.array.items;
+    try std.testing.expectEqual(@as(usize, 2), mld_records.len);
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        mld_records[0].object.get("sources").?.array.items.len,
+    );
+
+    const malformed_path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "bad-mld.raw" },
+    );
+    defer allocator.free(malformed_path);
+    var malformed_data: [26]u8 = @splat(0);
+    malformed_data[0] = 130;
+    try std.Io.Dir.cwd().writeFile(t_mld.ctx.io, .{
+        .sub_path = malformed_path,
+        .data = &malformed_data,
+    });
+    const t_bad_mld = try harness.TestHarness.init();
+    defer t_bad_mld.deinit();
+    const bad_mld_code = try run(
+        &t_bad_mld.ctx,
+        &.{ "proto", "mld", "parse", "--input", malformed_path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 1), bad_mld_code);
+    var bad_mld_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_bad_mld.ctx.allocator,
+        t_bad_mld.stderrText(),
+        .{},
+    );
+    defer bad_mld_json.deinit();
+    try std.testing.expectEqualStrings(
+        "invalid_mld",
+        bad_mld_json.value.object.get("error").?.object.get("code").?.string,
     );
 }

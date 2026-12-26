@@ -3,7 +3,8 @@
 - 状态：M0-M3 已提交并推送（M3 compat 收口 `0f83270`）；M4 已提交并推送
   （`bd3af51`，macOS 特权探针修复 `d76b021`）；M5 已启动，首个单元 DHCPv6
   线格式编解码、SDK 与 `nz proto dhcp6` 已实现，角色化语义校验已实现，
-  客户端状态机/重传调度/M4 分析回放闭环已实现；
+  客户端状态机/重传调度/M4 分析回放闭环已实现；IGMPv3/MLDv2 与 v1/v2
+  兼容报文线格式、RFC 9279 扩展校验及 `nz proto igmp|mld` 已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -359,6 +360,20 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   重传/无效/Relay；`lab.replay` 提供逐帧 DHCPv6 字段。
 - 详细契约与测试见
   [spec/modern/m5-dhcpv6-machine.md](../spec/modern/m5-dhcpv6-machine.md)。
+
+**M5 单元 4 落地（IGMPv3 / MLDv2 线格式与 CLI）**
+- `nz_net.pkt.multicast_membership` 统一记录类型、Query/Report 控制位、
+  指数时间码解码与 RFC 9279 扩展 TLV 校验；`nz_net.pkt.igmp` 与
+  `nz_net.pkt.mld` 按 RFC 9776 / STD 100 和 RFC 9777 / STD 101 实现
+  sans-I/O 编解码，并保留 IGMPv1/v2、MLDv1 兼容报文与未知类型。
+- `nz proto igmp` 与 `nz proto mld` 接入 `parse|build`，参数走 `nz-arg`，
+  输出 `nz.igmp.v1` / `nz.mld.v1` 和统一结构化错误；MLD 校验和强制使用
+  IPv6 伪头源/目的上下文。
+- 库层覆盖精确线向量、校验和、查询版本长度判定、报告记录、未知记录、
+  Extension TLV、辅助/附加数据、资源上限与确定性变异 fuzz。
+- 当前仅完成线格式层；组员/路由器状态机、计时器、Querier 选举、MLDv1
+  兼容模式与 M4 PCAPNG 聚合/回放/路径诊断留作后续单元。详细契约见
+  [spec/modern/m5-igmp-mld.md](../spec/modern/m5-igmp-mld.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

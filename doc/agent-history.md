@@ -1178,6 +1178,15 @@
   §15 确定性重传调度；M4 `lab.analyze` 聚合 DHCPv6 事务/重传/无效消息，
   `lab.replay` 输出逐帧 DHCPv6 字段。详见
   `spec/modern/m5-dhcpv6-machine.md`。
+- M5 单元 4 IGMPv3/MLDv2 线格式已实现：新增共享
+  `nz_net.pkt.multicast_membership`、`nz_net.pkt.igmp` 与
+  `nz_net.pkt.mld`，按 RFC 9776 / STD 100 与 RFC 9777 / STD 101 覆盖
+  IGMPv3/MLDv2 查询/报告、v1/v2 兼容报文、RFC 9279 Extension TLV 校验、
+  查询版本长度判定、校验和与资源上限；`nz proto igmp|mld parse|build`
+  输出 `nz.igmp.v1` / `nz.mld.v1`，SDK 经 `sdk.protocol.igmp|mld` 暴露。
+  当前范围止于 sans-I/O 线格式；组员/路由器状态机、计时器、Querier 选举、
+  MLDv1 兼容模式与 M4 聚合/回放/路径诊断留作后续单元。详见
+  `spec/modern/m5-igmp-mld.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

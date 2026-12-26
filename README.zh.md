@@ -18,7 +18,7 @@
 
 第一阶段已完成并由不可变 tag `v0.1.0` 封存，其中包括全部 224 个数字入口与旧工具 0 行协议。该 tag 中 19 个后置审计/爆破工具受 feature gate 控制，需显式使用 `-Denable-deferred-tools=true`，审计状态见 `doc/alignment-matrix.md`。
 
-现代化 M0-M4 已提交并推送，M5 正在推进。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；compat 收口已从现代产品移除 `nz compat` 与 `-Denable-compat-profile`。M4 新增 `nz_net.sys.pcapng` 与 `nz_net.lab`，提供确定性 PCAPNG 生成、故障注入、IP/TCP 流重组、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放，并通过 `nz lab scenario|analyze|filter|replay` 暴露；macOS 特权探针修复见 `d76b021`。M5 已在 `cbfa12c` 落地 RFC 9915 DHCPv6 线格式编解码，并新增角色化语义校验、sans-I/O 客户端状态机、确定性重传调度以及 M4 DHCPv6 事务分析/回放字段；早期完成的 RTP/RFC 8285 编解码现已冻结，RTC 与流媒体网络协议实现统一由 `rivulet` 共享库负责。M5 后续聚焦非 RTC 协议，以及经过依赖审批的共享库接入。M5 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/m5-roadmap.md`、`spec/modern/rivulet-requirements.md` 与 `doc/architecture-audit.md`。
+现代化 M0-M4 已提交并推送，M5 正在推进。M3 新增统一安全网关：`local`/`lab`/`privileged` 能力 profile、目标范围授权、restricted 显式启用、危险操作确认、dry-run 计划、版本化审计回执、隐私/保留策略与 API 防绕过边界；compat 收口已从现代产品移除 `nz compat` 与 `-Denable-compat-profile`。M4 新增 `nz_net.sys.pcapng` 与 `nz_net.lab`，提供确定性 PCAPNG 生成、故障注入、IP/TCP 流重组、HTTP 字段查询、过滤导出、TTL/TCP window 改写与时间轴回放，并通过 `nz lab scenario|analyze|filter|replay` 暴露；macOS 特权探针修复见 `d76b021`。M5 已在 `cbfa12c` 落地 RFC 9915 DHCPv6 线格式编解码，并新增角色化语义校验、sans-I/O 客户端状态机、确定性重传调度以及 M4 DHCPv6 事务分析/回放字段；同时提供 RFC 9776 IGMPv3 与 RFC 9777 MLDv2 线格式编解码、v1/v2 兼容报文、RFC 9279 扩展校验、SDK 导出与 `nz proto igmp|mld parse|build`，组播状态机与 M4 诊断留作后续单元。早期完成的 RTP/RFC 8285 编解码现已冻结，RTC 与流媒体网络协议实现统一由 `rivulet` 共享库负责。M5 后续聚焦非 RTC 协议，以及经过依赖审批的共享库接入。M5 完成后再进入闸 6/M6，详见 `doc/modernization.md`、`spec/modern/m5-roadmap.md`、`spec/modern/rivulet-requirements.md` 与 `doc/architecture-audit.md`。
 
 `README.md`（英文，默认）与 `README.zh.md` 必须同步更新。
 
@@ -50,6 +50,8 @@ nz lab scenario --output lab.pcapng --seed 42 --json
 nz lab analyze --input lab.pcapng --json
 nz lab filter --input lab.pcapng --output filtered.pcapng --host 10.10.0.2 --port 8080 --json
 nz lab replay --input lab.pcapng --ndjson
+nz proto igmp parse --input igmp-query.raw --json
+nz proto mld build --output mld-query.raw --type query-v2 --source fe80::1 --destination ff02::16 --json
 ```
 
 根包导出共享的 `nz` 库模块（`api`、`tool_model`、`contract`、`protocol`、`privacy`、`security`、`session`、`session_protocol`），`nz_net.sdk` 暴露确定性假后端、报文/过滤器类型、golden 字节断言与 `sdk.deterministic` 实验室入口。

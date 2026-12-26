@@ -111,6 +111,18 @@ pub const protocol = struct {
     pub const RtpPacket = pkt.rtp.DecodedPacket;
     /// RFC 8285 头扩展元素。
     pub const RtpExtensionElement = pkt.rtp.ExtensionElement;
+    /// IGMPv3 与 IGMPv1/v2 兼容报文线格式编解码（STD 100 / RFC 9776）。
+    pub const igmp = pkt.igmp;
+    /// 解码后的 IGMP 报文。
+    pub const IgmpMessage = pkt.igmp.Message;
+    /// IGMP Group Record。
+    pub const IgmpGroupRecord = pkt.igmp.GroupRecord;
+    /// MLDv2 与 MLDv1 兼容报文线格式编解码（STD 101 / RFC 9777）。
+    pub const mld = pkt.mld;
+    /// 解码后的 MLD 报文。
+    pub const MldMessage = pkt.mld.Message;
+    /// MLD Multicast Address Record。
+    pub const MldAddressRecord = pkt.mld.AddressRecord;
 };
 
 /// M4 确定性实验室与 PCAPNG SDK 入口。
@@ -346,4 +358,61 @@ test "m5_nz_net_sdk_rtp" {
     defer parsed.deinit();
     try std.testing.expectEqual(@as(usize, 2), parsed.elements.len);
     try std.testing.expectEqualStrings("mid", parsed.elements[0].data);
+}
+
+test "m5_nz_net_sdk_igmp_mld" {
+    const allocator = std.testing.allocator;
+
+    const igmp_sources = [_]protocol.igmp.Ipv4Address{
+        protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 }),
+    };
+    const igmp_wire = try protocol.igmp.encode(allocator, .{ .query_v3 = .{
+        .max_response_code = 100,
+        .group_address = protocol.igmp.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+        .control = .{ .qrv = 2 },
+        .qqic = 125,
+        .sources = &igmp_sources,
+    } }, .{});
+    defer allocator.free(igmp_wire);
+    var igmp_message: protocol.IgmpMessage = try protocol.igmp.decode(
+        allocator,
+        igmp_wire,
+        .{},
+    );
+    defer igmp_message.deinit(allocator);
+    try std.testing.expectEqualStrings("query-v3", igmp_message.typeName());
+    try std.testing.expectEqual(@as(usize, 1), igmp_message.query_v3.sources.len);
+
+    const pseudo: protocol.mld.PseudoHeader = .{
+        .source = protocol.mld.Ipv6Address.fromGroups(
+            .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+        ),
+        .destination = protocol.mld.all_mldv2_routers,
+    };
+    const mld_records = [_]protocol.MldAddressRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = protocol.mld.Ipv6Address.fromGroups(
+            .{ 0xff3e, 0, 0, 0, 0, 0, 0, 1 },
+        ),
+    }};
+    const mld_wire = try protocol.mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .report_v2 = .{ .records = &mld_records } },
+        pseudo,
+        .{},
+    );
+    defer allocator.free(mld_wire);
+    try std.testing.expect(try protocol.mld.checksumValid(
+        allocator,
+        mld_wire,
+        pseudo,
+    ));
+    var mld_message: protocol.MldMessage = try protocol.mld.decode(
+        allocator,
+        mld_wire,
+        .{},
+    );
+    defer mld_message.deinit(allocator);
+    try std.testing.expectEqualStrings("report-v2", mld_message.typeName());
+    try std.testing.expectEqual(@as(usize, 1), mld_message.report_v2.records.len);
 }
