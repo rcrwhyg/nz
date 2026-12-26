@@ -13,6 +13,8 @@
   - `lab.analyze`、CLI JSON/人类输出和 SDK 类型导出
 - 非目标：无证据拓扑推测、路由协议解析、IGMP/MLD 控制报文跨路由器转发、
   真实设备互通、跨抓包时钟同步修正
+- 外部差分：TShark 接口、MAC、TTL/hop-limit 与经典 PCAP 导出验证见
+  [m5-multicast-interop.md](m5-multicast-interop.md)
 
 ## 证据模型
 
@@ -141,7 +143,7 @@ IGMP/MLD 重传指纹新增 `interface_index`。同一消息在不同接口出�
 
 - 14 帧、2,420 字节；
 - SHA-256：
-  `696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf`；
+  `5942835545bdbb10d34b2f00814615b5dbf380b6fd943653bef95a886c055a9e`；
 - faults：`dropped=1, delayed=1, duplicated=1, reordered=1, truncated=1,
   retransmitted=1`。
 

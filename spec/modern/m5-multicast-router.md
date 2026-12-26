@@ -204,7 +204,7 @@
 - MLD 特定查询由 `mld.checksumValid` 校验 IPv6 伪头校验和。
 - 当前验证为状态机与线格式级确定性测试，不等同于真实路由器/主机互通；
   M4 PCAPNG 关联见 [m5-multicast-lab.md](m5-multicast-lab.md)，外部实现
-  差分留到后续单元。
+  差分见 [m5-multicast-interop.md](m5-multicast-interop.md)。
 
 ## 后续单元
 
@@ -216,4 +216,6 @@
    [m5-multicast-scenario.md](m5-multicast-scenario.md)。
 4. 多接口跨边界路径诊断已完成，见
    [m5-multicast-paths.md](m5-multicast-paths.md)。
-5. 后续实现 Querier 特定查询/Last Member Query 故障场景与外部实现差分。
+5. TShark 5.0.1 外部字段与经典 PCAP 回读差分已完成，见
+   [m5-multicast-interop.md](m5-multicast-interop.md)。
+6. 后续仅保留 Querier 特定查询/Last Member Query 故障场景。

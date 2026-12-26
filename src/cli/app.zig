@@ -1595,7 +1595,7 @@ test "m5_cli_lab_multicast_boundary_scenario_and_paths" {
         data.get("multicast").?.object.get("boundary_paths").?.integer,
     );
     try std.testing.expectEqualStrings(
-        "696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf",
+        "5942835545bdbb10d34b2f00814615b5dbf380b6fd943653bef95a886c055a9e",
         data.get("sha256").?.string,
     );
 

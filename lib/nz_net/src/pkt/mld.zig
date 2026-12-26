@@ -33,7 +33,7 @@ pub const all_routers: Ipv6Address = Ipv6Address.fromGroups(
 );
 /// 所有 MLDv2 路由器监听的报告目的地址（ff02::16）。
 pub const all_mldv2_routers: Ipv6Address = Ipv6Address.fromGroups(
-    .{ 0xff02, 0, 0, 0, 0, 0, 0, 16 },
+    .{ 0xff02, 0, 0, 0, 0, 0, 0, 0x16 },
 );
 
 /// Multicast Listener Query。
@@ -845,6 +845,18 @@ fn writeIpv6(
 
 fn boolText(value: bool) []const u8 {
     return if (value) "true" else "false";
+}
+
+test "mld_well_known_addresses_match_rfc_registries" {
+    try std.testing.expect(all_nodes.eql(Ipv6Address.fromGroups(
+        .{ 0xff02, 0, 0, 0, 0, 0, 0, 1 },
+    )));
+    try std.testing.expect(all_routers.eql(Ipv6Address.fromGroups(
+        .{ 0xff02, 0, 0, 0, 0, 0, 0, 2 },
+    )));
+    try std.testing.expect(all_mldv2_routers.eql(Ipv6Address.fromBytes(.{
+        0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x16,
+    })));
 }
 
 test "mld_v2_query_wire_vector_and_pseudo_checksum" {

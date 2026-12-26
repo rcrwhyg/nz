@@ -124,7 +124,7 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 `.multicast` profile 生成固定 IGMPv3/IGMPv2 与 MLDv2/MLDv1 混合序列，复用
 同一组故障参数截断、重复、延迟、丢弃冗余重传并交换相邻帧。`seed=42` 默认
 参数输出固定为 9 帧、1,460 字节，SHA-256 为
-`94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428`。
+`90bc1c92cb16211c9aea87a8d59b41b37d012875d1fb179a68a0573e7a704b58`。
 完整基线、故障语义、限额与验收见
 [m5-multicast-scenario.md](m5-multicast-scenario.md)。
 

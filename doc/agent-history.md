@@ -1231,7 +1231,7 @@
   IGMPv3/v2 与 MLDv2/v1 查询、双记录报告、基线重传与 legacy 报文，并按
   `truncate → duplicate → delay → drop → reorder` 注入故障；`drop` 仅移除
   2 条可丢基线重传，超量失败关闭。默认 `seed=42` golden 为 9 帧、1,460
-  字节、SHA-256 `94c8f737...a411428`。`nz lab scenario --profile multicast`
+  字节、SHA-256 `90bc1c92...7a704b58`。`nz lab scenario --profile multicast`
   与 SDK 导出同步，默认 TCP/HTTP golden 保持不变；详见
   `spec/modern/m5-multicast-scenario.md`。
 - M5 单元 11 组播跨边界路径诊断已实现：`lab.analyze` 对多接口组播数据报文
@@ -1239,9 +1239,16 @@
   每接口成员报告证据，并分类 `routed` / `bridged` / `inconsistent` 转移；
   新增 `multicast_paths`、6 个边界指标与 `max_multicast_paths` 上限。
   `ScenarioProfile.multicast_boundary` 生成 `lan0`/`wan0` 场景，默认
-  `seed=42` 为 14 帧、2,420 字节、SHA-256 `696cdf5d...1756fbf`，得到 4 条
+  `seed=42` 为 14 帧、2,420 字节、SHA-256 `59428355...c055a9e`，得到 4 条
   路径与 5 个缺失成员证据 hop；CLI/SDK 与 M4/M5 规格已同步。详见
   `spec/modern/m5-multicast-paths.md`。
+- M5 单元 12 组播外部差分已完成：使用本机 TShark 5.0.1 验证单接口
+  IGMPv3/v2、MLDv2/v1 与双接口边界场景的字段、校验和、接口、MAC、
+  TTL/hop-limit 和经典 PCAP 回读。差分发现 `mld.all_mldv2_routers` 十进制
+  `16` 错误并修复为 `ff02::16`，新增 RFC 地址回归测试，更新 multicast
+  场景 golden 为 `90bc1c92...704b58`、边界场景为 `59428355...c055a9e`。
+  经典 PCAP 不保留多接口归属，跨边界路径诊断要求 PCAPNG。详见
+  `spec/modern/m5-multicast-interop.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

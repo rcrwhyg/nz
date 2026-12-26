@@ -15,6 +15,8 @@
   Querier 特定查询重传场景
 - 后续：多接口跨边界路径诊断由
   [m5-multicast-paths.md](m5-multicast-paths.md) 补齐
+- 外部差分：TShark 字段与 PCAP 回读见
+  [m5-multicast-interop.md](m5-multicast-interop.md)
 
 ## Profile 模型
 
@@ -84,7 +86,7 @@ profile 的语义固定如下：
 
 - 9 帧、1,460 字节；
 - SHA-256：
-  `94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428`；
+  `90bc1c92cb16211c9aea87a8d59b41b37d012875d1fb179a68a0573e7a704b58`；
 - faults：`dropped=1, delayed=1, duplicated=1, reordered=1, truncated=1,
   retransmitted=1`；
 - M4 分析仍保留 7 个组摘要，并统计截断帧与时间轴乱序。

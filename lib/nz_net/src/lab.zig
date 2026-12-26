@@ -5264,7 +5264,7 @@ test "m5_multicast_scenario_deterministic_faults_and_analysis" {
     try std.testing.expect(!std.mem.eql(u8, first.bytes, other.bytes));
     const golden_hex = std.fmt.bytesToHex(first.sha256, .lower);
     try std.testing.expectEqualStrings(
-        "94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428",
+        "90bc1c92cb16211c9aea87a8d59b41b37d012875d1fb179a68a0573e7a704b58",
         &golden_hex,
     );
     try std.testing.expectEqual(@as(usize, 1460), first.bytes.len);
@@ -5429,7 +5429,7 @@ test "m5_multicast_boundary_paths_and_scenario" {
     try std.testing.expect(!std.mem.eql(u8, first.bytes, other.bytes));
     const golden_hex = std.fmt.bytesToHex(first.sha256, .lower);
     try std.testing.expectEqualStrings(
-        "696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf",
+        "5942835545bdbb10d34b2f00814615b5dbf380b6fd943653bef95a886c055a9e",
         &golden_hex,
     );
     try std.testing.expectEqual(@as(usize, 2420), first.bytes.len);

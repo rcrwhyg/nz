@@ -12,6 +12,7 @@
   IANA SSM 范围策略、兼容模式禁用开关与限速结构化警告已实现；
   确定性 IGMP/MLD 场景生成与故障注入已实现；
   多接口组播跨边界路径诊断与成员证据关联已实现；
+  组播 TShark 5.0.1 外部差分已完成并修复 MLDv2 路由器目的地址；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -461,7 +462,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   Report/重传事件：截断副本保留原始线上长度，重复副本追加到末尾，延迟修改
   时间戳，`drop` 只移除 2 条可丢基线重传，乱序交换相邻事件。默认 `seed=42`
   固定输出 9 帧、1,460 字节与
-  `94c8f737e1ab6f8b0f85c008c2a3404bfd8342802a4150b35b61f7c53a411428`。
+  `90bc1c92cb16211c9aea87a8d59b41b37d012875d1fb179a68a0573e7a704b58`。
 - `nz lab scenario --profile multicast` 输出 `profile` 与 `multicast` 摘要，
   生成文件可直接经 `lab analyze|filter|replay` 验证；未知 profile 返回结构化
   `invalid_arguments`。详细契约见
@@ -478,10 +479,22 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 新增 `multicast_paths`、6 个边界指标和 `max_multicast_paths` 上限；
   `ScenarioProfile.multicast_boundary` 生成 `lan0`/`wan0` 双接口场景，默认
   `seed=42` 为 14 帧、2,420 字节、SHA-256
-  `696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf`，
+  `5942835545bdbb10d34b2f00814615b5dbf380b6fd943653bef95a886c055a9e`，
   固定得到 4 条路径（2 routed、1 bridged、1 inconsistent）与 5 个缺失成员
   证据 hop。详细契约见
   [spec/modern/m5-multicast-paths.md](../spec/modern/m5-multicast-paths.md)。
+
+**M5 单元 12 落地（组播外部实现差分）**
+- 本机使用 TShark 5.0.1 对单接口 `multicast` 与双接口
+  `multicast-boundary` 场景做字段、校验和、MAC、TTL/hop-limit、接口名和
+  经典 PCAP 回读验证；tshark 不进入构建、运行时或 CI。
+- 差分发现 `mld.all_mldv2_routers` 误用十进制 `16` 生成 `ff02::10`，
+  已修复为 RFC 9777 的 `ff02::16`，新增
+  `mld_well_known_addresses_match_rfc_registries` 并更新组播场景 golden。
+- 验证确认 IGMPv3/IGMPv2、MLDv2/MLDv1 字段与校验和、`lan0`/`wan0` 接口归属
+  及 routed/bridged/inconsistent 证据一致；经典 PCAP 保存单接口字段统计，
+  但无法保留多接口归属，跨边界路径诊断仍要求 PCAPNG。详细报告见
+  [spec/modern/m5-multicast-interop.md](../spec/modern/m5-multicast-interop.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，
