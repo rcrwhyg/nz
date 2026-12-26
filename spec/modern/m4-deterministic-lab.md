@@ -128,6 +128,12 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 完整基线、故障语义、限额与验收见
 [m5-multicast-scenario.md](m5-multicast-scenario.md)。
 
+`.multicast_lmq` profile 由路由器状态机生成 IGMPv3/MLDv2 General、
+Group-Specific、Group-and-Source-Specific Query 及 LMQI/LMQC 重传，默认
+`seed=42` 为 19 帧、2,964 字节，SHA-256 为
+`b1cdd722de41bb31930b53603a112f09b36e551c1bbd1b478ec007bcc0b3aa9e`。
+完整时间线、故障与 TShark 差分见 [m5-multicast-lmq.md](m5-multicast-lmq.md)。
+
 ## 分析与查询
 
 ### IP 重组
@@ -213,7 +219,8 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
   IP 版本/地址、协议号；可见 TCP 头时附端口、序号、确认号、标志与载荷长度；
   可见 UDP 头时附端口与载荷长度，DHCPv6 帧另附消息类型、transaction-id、
   角色化校验结果与 error/warning 数；IGMP/MLD 帧附协议、类型、版本、查询/
-  报告类别、组、记录/源数量、legacy 与校验和状态。
+  报告类别、`specific`、最大响应时间、S flag、组、记录/源数量、legacy 与
+  校验和状态。
 - CLI 支持人类可读、单个 JSON（`nz.lab.replay.v1`）与 NDJSON（每帧一条
   `type="packet"` 事件）。
 
@@ -246,7 +253,7 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 
 ```bash
 nz lab scenario --output out.pcapng \
-  [--profile tcp-http|multicast|multicast-boundary] \
+  [--profile tcp-http|multicast|multicast-boundary|multicast-lmq] \
   [--seed 42] [--json]
 nz lab analyze  --input out.pcapng [--json]
 nz lab filter   --input out.pcapng --output filtered.pcapng \
@@ -265,7 +272,8 @@ nz lab replay   --input out.pcapng [--json|--ndjson]
 
 - `nz.lab.scenario.v1`：输出路径、种子、profile、帧数、字节数、SHA-256 与
   故障注入计数；`tcp-http` 带客户端/服务端地址端口，`multicast` 带固定参与者
-  与 IGMP/MLD 组数摘要，`multicast-boundary` 另带 `boundary_paths`。
+  与 IGMP/MLD 组数摘要，`multicast-boundary` 另带 `boundary_paths`，
+  `multicast-lmq` 另带 `specific_queries`。
 - `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段、
   DHCPv6 事务数组、IGMP/MLD 组摘要数组与跨接口组播证据路径。
 - `nz.lab.filter.v1`：输入/输出路径、匹配流数、匹配组数、写入/总帧数、输出
@@ -328,6 +336,8 @@ nz lab analyze --input out.pcap --json
 - [x] `m5_cli_lab_multicast_scenario_analyze_and_replay`
 - [x] `m5_multicast_boundary_paths_and_scenario`
 - [x] `m5_cli_lab_multicast_boundary_scenario_and_paths`
+- [x] `m5_multicast_lmq_scenario_deterministic_and_replay`
+- [x] `m5_cli_lab_multicast_lmq_scenario_analyze_and_replay`
 
 ## 验收命令
 

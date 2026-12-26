@@ -17,6 +17,8 @@
   [m5-multicast-paths.md](m5-multicast-paths.md) 补齐
 - 外部差分：TShark 字段与 PCAP 回读见
   [m5-multicast-interop.md](m5-multicast-interop.md)
+- 后续协议场景：Querier 特定查询与 LMQ 见
+  [m5-multicast-lmq.md](m5-multicast-lmq.md)
 
 ## Profile 模型
 

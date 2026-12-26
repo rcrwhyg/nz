@@ -1249,6 +1249,14 @@
   场景 golden 为 `90bc1c92...704b58`、边界场景为 `59428355...c055a9e`。
   经典 PCAP 不保留多接口归属，跨边界路径诊断要求 PCAPNG。详见
   `spec/modern/m5-multicast-interop.md`。
+- M5 单元 13 Querier 特定查询与 LMQ 故障场景已实现：
+  `ScenarioProfile.multicast_lmq` 用路由器状态机生成 IGMPv3/MLDv2
+  General、组特定、组-源特定查询及第二次 LMQI 重传，无故障基线 18 帧、
+  8 条特定查询；故障候选覆盖 Query/Report/重传，`drop` 最多移除 4 条第二次
+  查询。默认 `seed=42` 为 19 帧、2,964 字节、SHA-256
+  `b1cdd722...b3aa9e`。`MulticastFrameSummary` 新增 `specific`、
+  `max_response_delay_ms` 与 `suppress_router_processing`，并由 TShark 5.0.1
+  验证源列表与 1,000 ms 响应窗口；详见 `spec/modern/m5-multicast-lmq.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

@@ -299,6 +299,24 @@ test "m5_nz_net_sdk_multicast_boundary_paths" {
     try std.testing.expectEqual(@as(u64, 1), analysis.metrics.multicast_inconsistent_boundaries);
 }
 
+test "m5_nz_net_sdk_multicast_lmq" {
+    const allocator = std.testing.allocator;
+    var scenario = try deterministic.generateScenario(allocator, .{
+        .seed = 42,
+        .profile = deterministic.ScenarioProfile.multicast_lmq,
+    });
+    defer scenario.deinit(allocator);
+    try std.testing.expectEqual(
+        @as(u32, 8),
+        scenario.multicast.?.specific_queries,
+    );
+    var analysis = try deterministic.analyze(allocator, scenario.bytes, .{});
+    defer analysis.deinit();
+    try std.testing.expectEqual(@as(u64, 5), analysis.metrics.igmp_queries);
+    try std.testing.expectEqual(@as(u64, 5), analysis.metrics.mld_queries);
+    try std.testing.expectEqual(@as(usize, 6), analysis.multicast_groups.len);
+}
+
 test "m5_nz_net_sdk_dhcp6" {
     const allocator = std.testing.allocator;
     const client_duid = [_]u8{

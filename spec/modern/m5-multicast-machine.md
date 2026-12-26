@@ -245,3 +245,5 @@ while (listener.nextDeadline()) |deadline| {
    [m5-multicast-paths.md](m5-multicast-paths.md)。
 5. TShark 5.0.1 外部字段与经典 PCAP 回读差分已完成，见
    [m5-multicast-interop.md](m5-multicast-interop.md)。
+6. Querier 特定查询与 Last Member Query 确定性故障场景已完成，见
+   [m5-multicast-lmq.md](m5-multicast-lmq.md)。

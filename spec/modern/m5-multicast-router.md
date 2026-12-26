@@ -218,4 +218,6 @@
    [m5-multicast-paths.md](m5-multicast-paths.md)。
 5. TShark 5.0.1 外部字段与经典 PCAP 回读差分已完成，见
    [m5-multicast-interop.md](m5-multicast-interop.md)。
-6. 后续仅保留 Querier 特定查询/Last Member Query 故障场景。
+6. Querier 特定查询与 Last Member Query 确定性故障场景已完成，见
+   [m5-multicast-lmq.md](m5-multicast-lmq.md)。
+7. 组播 M5 功能计划已收口；后续仅保留真实主机/路由器互通与设备级验证。

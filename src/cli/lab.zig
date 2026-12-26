@@ -32,7 +32,7 @@ const scenario_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.optionalString(
         'P',
         "profile",
-        "tcp-http|multicast|multicast-boundary",
+        "tcp-http|multicast|multicast-boundary|multicast-lmq",
         "tcp-http",
     ),
     nz_arg.ArgSpec.optionalU32('d', "drop", "droppable frames to drop", 1),
@@ -164,7 +164,7 @@ fn commandScenario(
                 ctx,
                 json,
                 "invalid_arguments",
-                "scenario profile must be tcp-http, multicast or multicast-boundary",
+                "scenario profile must be tcp-http, multicast, multicast-boundary or multicast-lmq",
                 2,
             );
             const options = nz_net.lab.ScenarioOptions{
@@ -223,13 +223,22 @@ fn commandScenario(
                             },
                         );
                     },
-                    .multicast, .multicast_boundary => {
+                    .multicast, .multicast_boundary, .multicast_lmq => {
                         if (scenario.multicast) |summary| {
                             if (scenario.profile == .multicast_boundary) {
                                 try ctx.stdout.print(
                                     "multicast-boundary paths={d} igmp_groups={d} mld_groups={d}\n",
                                     .{
                                         summary.boundary_paths,
+                                        summary.igmp_groups,
+                                        summary.mld_groups,
+                                    },
+                                );
+                            } else if (scenario.profile == .multicast_lmq) {
+                                try ctx.stdout.print(
+                                    "multicast-lmq specific_queries={d} igmp_groups={d} mld_groups={d}\n",
+                                    .{
+                                        summary.specific_queries,
                                         summary.igmp_groups,
                                         summary.mld_groups,
                                     },
@@ -793,7 +802,7 @@ fn scenarioJson(
             try json.objectField("server_port");
             try json.write(scenario.server_port);
         },
-        .multicast, .multicast_boundary => {
+        .multicast, .multicast_boundary, .multicast_lmq => {
             try json.objectField("multicast");
             if (scenario.multicast) |summary| {
                 try json.beginObject();
@@ -811,6 +820,8 @@ fn scenarioJson(
                 try json.write(summary.mld_groups);
                 try json.objectField("boundary_paths");
                 try json.write(summary.boundary_paths);
+                try json.objectField("specific_queries");
+                try json.write(summary.specific_queries);
                 try json.endObject();
             } else {
                 try json.write(null);
@@ -1330,6 +1341,8 @@ fn writeFrameFields(
         try json.write(summary.type_name);
         try json.objectField("query");
         try json.write(summary.query);
+        try json.objectField("specific");
+        try json.write(summary.specific);
         try json.objectField("legacy");
         try json.write(summary.legacy);
         try json.objectField("checksum_valid");
@@ -1344,6 +1357,10 @@ fn writeFrameFields(
         try json.write(summary.record_count);
         try json.objectField("source_count");
         try json.write(summary.source_count);
+        try json.objectField("max_response_delay_ms");
+        try writeOptionalU64(json, summary.max_response_delay_ms);
+        try json.objectField("suppress_router_processing");
+        try json.write(summary.suppress_router_processing);
         try json.endObject();
     } else {
         try json.write(null);
@@ -1420,6 +1437,13 @@ fn writeReplayHuman(
         }
         if (multicast.query) {
             try ctx.stdout.writeAll(" query");
+            if (multicast.specific) try ctx.stdout.writeAll(" specific");
+            if (multicast.max_response_delay_ms) |delay_ms| {
+                try ctx.stdout.print(" max-response={d}ms", .{delay_ms});
+            }
+            if (multicast.suppress_router_processing) {
+                try ctx.stdout.writeAll(" s-flag");
+            }
         } else {
             try ctx.stdout.writeAll(" report");
         }
@@ -1467,6 +1491,9 @@ fn parseScenarioProfile(
     if (std.ascii.eqlIgnoreCase(text, "multicast-boundary")) {
         return .multicast_boundary;
     }
+    if (std.ascii.eqlIgnoreCase(text, "multicast-lmq")) {
+        return .multicast_lmq;
+    }
     return null;
 }
 
@@ -1475,6 +1502,7 @@ fn scenarioProfileName(profile: nz_net.lab.ScenarioProfile) []const u8 {
         .tcp_http => "tcp-http",
         .multicast => "multicast",
         .multicast_boundary => "multicast-boundary",
+        .multicast_lmq => "multicast-lmq",
     };
 }
 

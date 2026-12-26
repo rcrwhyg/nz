@@ -13,6 +13,7 @@
   确定性 IGMP/MLD 场景生成与故障注入已实现；
   多接口组播跨边界路径诊断与成员证据关联已实现；
   组播 TShark 5.0.1 外部差分已完成并修复 MLDv2 路由器目的地址；
+  Querier 特定查询与 Last Member Query 确定性故障场景已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -495,6 +496,19 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   及 routed/bridged/inconsistent 证据一致；经典 PCAP 保存单接口字段统计，
   但无法保留多接口归属，跨边界路径诊断仍要求 PCAPNG。详细报告见
   [spec/modern/m5-multicast-interop.md](../spec/modern/m5-multicast-interop.md)。
+
+**M5 单元 13 落地（Querier 特定查询与 LMQ 故障场景）**
+- `ScenarioProfile.multicast_lmq` 直接调用 `IgmpRouter`/`MldRouter` 生成
+  General、Group-Specific、Group-and-Source-Specific Query 与 LMQI/LMQC
+  重传；无故障基线 18 帧，含 IGMP/MLD 各 5 条 Query、4 条 Report、2 条重传。
+- 故障注入候选覆盖 Query/Report/重传，`drop` 仅移除 4 条第二次特定查询；
+  默认 `seed=42` 为 19 帧、2,964 字节、SHA-256
+  `b1cdd722de41bb31930b53603a112f09b36e551c1bbd1b478ec007bcc0b3aa9e`。
+- `MulticastFrameSummary` 新增 `specific`、`max_response_delay_ms` 与
+  `suppress_router_processing`，CLI JSON/NDJSON/人类 replay 同步暴露；
+  TShark 5.0.1 确认 8 条特定查询、1,000 ms 响应窗口与源列表。
+- 组播 M5 计划功能已收口；真实主机/路由器环境互通与设备级样本验证留作后续。
+  详细契约见 [spec/modern/m5-multicast-lmq.md](../spec/modern/m5-multicast-lmq.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

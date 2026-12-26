@@ -17,7 +17,8 @@
   兼容模式禁用开关与限速结构化警告已实现；M5 单元 10 的确定性组播场景
   生成与故障注入已实现；M5 单元 11 的多接口跨边界组播路径诊断已实现。
   M5 单元 12 的 TShark 5.0.1 外部差分修复了 MLDv2 路由器目的地址并完成
-  字段/PCAP 回读验证。RTP/RFC 8285
+  字段/PCAP 回读验证；M5 单元 13 的 Querier 特定查询/LMQ 场景与故障注入
+  已实现。RTP/RFC 8285
   线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
@@ -32,6 +33,7 @@
   [m5-multicast-scenario.md](m5-multicast-scenario.md)、
   [m5-multicast-paths.md](m5-multicast-paths.md)、
   [m5-multicast-interop.md](m5-multicast-interop.md)、
+  [m5-multicast-lmq.md](m5-multicast-lmq.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -79,7 +81,10 @@
    - TShark 5.0.1 字段、校验和、接口/TTL/MAC 与经典 PCAP 回读差分已完成，
      并修复 `ff02::16` 常量；见
      [m5-multicast-interop.md](m5-multicast-interop.md)；
-   - 后续仅保留真实主机/路由器协议栈互通与设备级样本验证；
+   - Querier 特定查询、Last Member Query 时序与故障场景已完成，见
+     [m5-multicast-lmq.md](m5-multicast-lmq.md)；
+   - 组播 M5 计划功能已收口；后续在真实主机/路由器环境做协议栈互通与设备级
+     样本验证；
    - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。
 
 3. **通用协议接入闭环**
