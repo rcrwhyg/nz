@@ -237,4 +237,6 @@ while (listener.nextDeadline()) |deadline| {
 
 1. M4 PCAPNG 聚合、协议/组过滤与 `lab replay` 回放已完成，见
    [m5-multicast-lab.md](m5-multicast-lab.md)。
-2. 后续实现带故障注入的确定性组播场景与跨边界路径诊断。
+2. SSM-aware 策略、兼容模式禁用与限速结构化警告已完成，见
+   [m5-multicast-ssm.md](m5-multicast-ssm.md)。
+3. 后续实现带故障注入的确定性组播场景与跨边界路径诊断。

@@ -9,6 +9,7 @@
   路由器成员表、Table 8/9、组/源计时器与 Last Member Query 已实现；
   IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现；
   IGMP/MLD 的 M4 PCAPNG 按组聚合、协议/组过滤与回放闭环已实现；
+  IANA SSM 范围策略、兼容模式禁用开关与限速结构化警告已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -429,9 +430,23 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   `lab.replay` 的 JSON/NDJSON 与人类输出提供逐帧 `multicast` 摘要；SDK 经
   `sdk.deterministic` 暴露组播摘要类型。
 - 组摘要与消息指纹分别受 4,096 / 65,536 默认上限约束，超限失败关闭。
-  SSM-aware 策略、兼容禁用开关、带故障注入的确定性组播场景与跨边界路径诊断
-  留作后续单元。详细契约见
+  带故障注入的确定性组播场景与跨边界路径诊断留作后续单元。详细契约见
   [spec/modern/m5-multicast-lab.md](../spec/modern/m5-multicast-lab.md)。
+
+**M5 单元 9 落地（SSM-aware 策略、兼容模式禁用与限速告警）**
+- `Config.ssm_policy` 新增 `.disabled` 与 `.iana`：启用 `.iana` 时，监听者
+  拒绝 IANA SSM 范围（IPv4 `232/8`、IPv6 `FF3x::/32`）内的本地 EXCLUDE；
+  路由器忽略该范围的 `MODE_IS_EXCLUDE` / `CHANGE_TO_EXCLUDE_MODE` 记录与
+  IGMPv1/v2、MLDv1 报告/Leave/Done，且不影响同一报告中的其他记录。
+- `Config.compatibility_mode_enabled` 默认启用；关闭后监听者与路由器忽略
+  旧版 Query/Report/Leave/Done，不切换兼容模式、不参与旧版 Querier 选举，
+  显式配置旧版 `querier_version` 在初始化时失败关闭。
+- 新增 `WarningKind`、`IgmpWarning`、`MldWarning` 与有界 `WarningQueue`：
+  覆盖 SSM 旧版消息/排除记录、兼容禁用及新旧 Query 版本告警；默认按类型每
+  1 秒最多输出一条并记录合并数，队列默认上限 64，溢出仅计数、不回滚协议
+  状态。SDK 显式导出相关策略与警告类型。
+- 后续仅剩带故障注入的确定性组播场景与跨边界路径诊断。详细契约见
+  [spec/modern/m5-multicast-ssm.md](../spec/modern/m5-multicast-ssm.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

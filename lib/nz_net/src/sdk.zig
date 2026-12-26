@@ -125,6 +125,14 @@ pub const protocol = struct {
     pub const MldAddressRecord = pkt.mld.AddressRecord;
     /// IGMPv3/MLDv2 监听者与 Querier sans-I/O 状态机。
     pub const multicast_machine = pkt.multicast_machine;
+    /// IGMP/MLD SSM 地址范围策略。
+    pub const SsmPolicy = pkt.multicast_machine.SsmPolicy;
+    /// 组播状态机结构化警告类型。
+    pub const WarningKind = pkt.multicast_machine.WarningKind;
+    /// IGMP 结构化警告。
+    pub const IgmpWarning = pkt.multicast_machine.IgmpWarning;
+    /// MLD 结构化警告。
+    pub const MldWarning = pkt.multicast_machine.MldWarning;
     /// IGMPv3 监听者状态机。
     pub const IgmpListener = pkt.multicast_machine.IgmpListener;
     /// MLDv2 监听者状态机。
@@ -575,5 +583,44 @@ test "m5_nz_net_sdk_multicast_compatibility" {
     try std.testing.expectEqual(
         std.meta.activeTag(report),
         .report_v2,
+    );
+}
+
+test "m5_nz_net_sdk_multicast_ssm" {
+    const allocator = std.testing.allocator;
+    const config: protocol.multicast_machine.Config = .{
+        .robustness_variable = 2,
+        .query_interval_ms = 10_000,
+        .query_response_interval_ms = 1_000,
+        .ssm_policy = protocol.multicast_machine.SsmPolicy.iana,
+        .compatibility_mode_enabled = false,
+    };
+    const source = protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    const ssm_group = protocol.igmp.Ipv4Address.fromBytes(.{ 232, 1, 1, 1 });
+    var listener = try protocol.IgmpListener.init(
+        allocator,
+        protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        config,
+    );
+    defer listener.deinit();
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        listener.setFilter(ssm_group, .exclude, &.{}, 0),
+    );
+    var action = (try listener.setFilter(
+        ssm_group,
+        .include,
+        &.{source},
+        0,
+    )).?;
+    defer action.deinit(allocator);
+    try listener.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, 1_000);
+    const warning: protocol.IgmpWarning = listener.nextWarning().?;
+    try std.testing.expectEqual(
+        protocol.WarningKind.compatibility_mode_disabled,
+        warning.kind,
     );
 }

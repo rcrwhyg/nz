@@ -1218,8 +1218,15 @@
   `--multicast-protocol` / `--multicast-group`，`lab analyze|replay` 与
   CLI JSON/NDJSON/人类输出提供组摘要和逐帧摘要，SDK 经
   `sdk.deterministic` 导出类型。组与指纹限额分别为 4,096 / 65,536。
-  SSM-aware 策略、兼容禁用开关、带故障注入的组播场景与跨边界路径诊断仍是
-  后续项；详见 `spec/modern/m5-multicast-lab.md`。
+  带故障注入的组播场景与跨边界路径诊断仍是后续项；详见
+  `spec/modern/m5-multicast-lab.md`。
+- M5 单元 9 SSM 策略与兼容控制已实现：`Config.ssm_policy = .iana` 按
+  IPv4 `232/8` / IPv6 `FF3x::/32` 拒绝监听者本地 EXCLUDE，并让路由器忽略
+  SSM 排除记录、旧版报告/Leave/Done，同时继续处理同报告其他记录；
+  `Config.compatibility_mode_enabled = false` 时监听者/路由器忽略旧版输入且
+  拒绝冲突的旧版 `querier_version`。新增 `WarningKind`、`IgmpWarning`、
+  `MldWarning` 与有界限速 `WarningQueue`，覆盖 SSM、兼容禁用和新旧 Query
+  版本告警，SDK 显式导出类型。详见 `spec/modern/m5-multicast-ssm.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

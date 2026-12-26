@@ -210,4 +210,6 @@
 
 1. M4 PCAPNG 按组聚合、协议/组过滤与 `lab replay` 已完成，见
    [m5-multicast-lab.md](m5-multicast-lab.md)。
-2. 后续实现 Last Member Query 故障场景、跨边界路径诊断与外部实现差分。
+2. SSM-aware 排除记录/旧版报文忽略、兼容模式禁用与查询版本告警已完成，
+   见 [m5-multicast-ssm.md](m5-multicast-ssm.md)。
+3. 后续实现 Last Member Query 故障场景、跨边界路径诊断与外部实现差分。

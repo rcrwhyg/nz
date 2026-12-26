@@ -188,4 +188,5 @@
 
 1. M4 PCAPNG 组播聚合、版本标记、过滤与回放已完成，见
    [m5-multicast-lab.md](m5-multicast-lab.md)。
-2. SSM-aware 地址范围忽略策略、可选兼容模式禁用开关与速率限制告警。
+2. SSM-aware 地址范围忽略策略、可选兼容模式禁用开关与限速结构化告警已
+   完成，见 [m5-multicast-ssm.md](m5-multicast-ssm.md)。

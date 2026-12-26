@@ -87,6 +87,7 @@ fn MulticastRouter(comptime Adapter: type) type {
         groups: std.ArrayList(GroupEntry) = .empty,
         outgoing: std.ArrayList(Action) = .empty,
         outgoing_deadline_ms: ?u64 = null,
+        warnings: machine.WarningQueue(Address),
 
         /// 初始化路由器状态机与嵌入 Querier。
         pub fn init(
@@ -101,6 +102,7 @@ fn MulticastRouter(comptime Adapter: type) type {
                 .local_address = local_address,
                 .config = config,
                 .querier = querier,
+                .warnings = machine.WarningQueue(Address).init(allocator, config),
             };
         }
 
@@ -110,6 +112,7 @@ fn MulticastRouter(comptime Adapter: type) type {
             self.outgoing.deinit(self.allocator);
             for (self.groups.items) |*entry| entry.deinit(self.allocator);
             self.groups.deinit(self.allocator);
+            self.warnings.deinit();
         }
 
         /// 本地路由器地址。
@@ -130,6 +133,21 @@ fn MulticastRouter(comptime Adapter: type) type {
         /// 尚未被 `advance` 取走的动作数量。
         pub fn pendingActionCount(self: *const @This()) usize {
             return self.outgoing.items.len;
+        }
+
+        /// 取下一条结构化警告；没有时返回 null。
+        pub fn nextWarning(self: *@This()) ?machine.Warning(Address) {
+            return self.warnings.next();
+        }
+
+        /// 尚未取走的结构化警告数量。
+        pub fn pendingWarningCount(self: *const @This()) usize {
+            return self.warnings.pendingCount();
+        }
+
+        /// 因警告队列达到限额而丢弃的警告数量。
+        pub fn droppedWarningCount(self: *const @This()) u64 {
+            return self.warnings.dropped;
         }
 
         /// 查询路由器组记录。
@@ -182,6 +200,15 @@ fn MulticastRouter(comptime Adapter: type) type {
             now_ms: u64,
         ) err.Error!void {
             try self.querier.onQuery(query, source_address, now_ms);
+            if (self.config.querier_version) |configured| {
+                if (configured != Adapter.currentVersion()) {
+                    self.warnings.record(
+                        .newer_version_query,
+                        query.group,
+                        now_ms,
+                    );
+                }
+            }
             const group = query.group orelse return;
             if (query.suppress_router_processing) return;
             const index = self.findGroupIndex(group) orelse return;
@@ -214,9 +241,40 @@ fn MulticastRouter(comptime Adapter: type) type {
             source_address: Address,
             now_ms: u64,
         ) err.Error!void {
+            if (!Adapter.isValidQuerierSource(source_address)) {
+                return err.Error.InvalidParameter;
+            }
+            if (query.group) |group| {
+                if (!Adapter.isValidGroup(group)) {
+                    return err.Error.InvalidParameter;
+                }
+            }
+            if (!self.config.compatibility_mode_enabled) {
+                self.warnings.record(
+                    .compatibility_mode_disabled,
+                    query.group,
+                    now_ms,
+                );
+                return;
+            }
             try self.querier.onLegacyQuery(query, source_address, now_ms);
-            const group = query.group orelse return;
-            if (!Adapter.isValidGroup(group)) return err.Error.InvalidParameter;
+            const group = query.group orelse {
+                const configured = self.config.querier_version orelse
+                    Adapter.currentVersion();
+                if (compatibilityVersionOrder(query.version) <
+                    compatibilityVersionOrder(configured))
+                {
+                    self.warnings.record(.older_version_query, null, now_ms);
+                } else if (compatibilityVersionOrder(query.version) >
+                    compatibilityVersionOrder(configured))
+                {
+                    self.warnings.record(.newer_version_query, null, now_ms);
+                }
+                return;
+            };
+            if (Adapter.isSsmGroup(self.config, group)) {
+                self.warnings.record(.ssm_legacy_query, group, now_ms);
+            }
             const index = self.findGroupIndex(group) orelse return;
             const entry = &self.groups.items[index];
             if (entry.compat_mode != query.version) return;
@@ -239,6 +297,25 @@ fn MulticastRouter(comptime Adapter: type) type {
             now_ms: u64,
         ) err.Error!void {
             if (Adapter.legacyReportEvent(report)) |legacy| {
+                if (!Adapter.isValidGroup(legacy.group)) {
+                    return err.Error.InvalidParameter;
+                }
+                if (!self.config.compatibility_mode_enabled) {
+                    self.warnings.record(
+                        .compatibility_mode_disabled,
+                        legacy.group,
+                        now_ms,
+                    );
+                    return;
+                }
+                if (Adapter.isSsmGroup(self.config, legacy.group)) {
+                    self.warnings.record(
+                        .ssm_legacy_message,
+                        legacy.group,
+                        now_ms,
+                    );
+                    return;
+                }
                 try self.applyLegacyReport(legacy, now_ms);
                 return;
             }
@@ -350,6 +427,17 @@ fn MulticastRouter(comptime Adapter: type) type {
             }
             if (!Adapter.isValidGroup(record.multicast_address)) {
                 return err.Error.InvalidParameter;
+            }
+            if (Adapter.isSsmGroup(self.config, record.multicast_address) and
+                (record.record_type == .mode_is_exclude or
+                    record.record_type == .change_to_exclude_mode))
+            {
+                self.warnings.record(
+                    .ssm_exclude_record,
+                    record.multicast_address,
+                    now_ms,
+                );
+                return;
             }
             const compatibility = if (self.findGroupIndex(
                 record.multicast_address,
@@ -1102,6 +1190,14 @@ fn MulticastRouter(comptime Adapter: type) type {
 }
 
 const Ordering = enum { less, equal, greater };
+
+fn compatibilityVersionOrder(version: machine.CompatibilityVersion) u2 {
+    return switch (version) {
+        .v1 => 1,
+        .v2 => 2,
+        .v3 => 3,
+    };
+}
 
 fn minDeadline(a: ?u64, b: ?u64) ?u64 {
     if (a == null) return b;
@@ -2243,4 +2339,291 @@ test "multicast_router_legacy_queries_lower_group_timers" {
         @as(?u64, 3_000),
         mld_router.groupView(mld_group).?.filter_deadline_ms,
     );
+}
+
+test "multicast_router_ssm_policy_ignores_exclude_records_and_legacy_messages" {
+    const allocator = std.testing.allocator;
+    const local_v4 = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const source_v4 = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    const ssm_v4 = Ip.Ipv4Address.fromBytes(.{ 232, 1, 1, 1 });
+    const asm_v4 = Ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    var config_v4 = routerTestConfig(2);
+    config_v4.ssm_policy = .iana;
+    var igmp_router = try IgmpRouter.init(allocator, local_v4, config_v4, 0);
+    defer igmp_router.deinit();
+    try consumeInitialIgmpGeneralQuery(&igmp_router, allocator);
+
+    const v4_records = [_]igmp.GroupRecord{
+        .{
+            .record_type = .mode_is_exclude,
+            .multicast_address = ssm_v4,
+        },
+        .{
+            .record_type = .mode_is_include,
+            .multicast_address = asm_v4,
+            .sources = &.{source_v4},
+        },
+    };
+    try applyIgmpRouterMessageForTest(
+        &igmp_router,
+        allocator,
+        .{ .report_v3 = .{ .records = &v4_records } },
+        10,
+    );
+    try std.testing.expect(igmp_router.groupView(ssm_v4) == null);
+    try std.testing.expect(igmp_router.groupView(asm_v4) != null);
+    {
+        const warning = igmp_router.nextWarning().?;
+        try std.testing.expectEqual(machine.WarningKind.ssm_exclude_record, warning.kind);
+        try std.testing.expect(warning.group.?.eql(ssm_v4));
+    }
+
+    try applyIgmpRouterReportForTest(
+        &igmp_router,
+        allocator,
+        ssm_v4,
+        .mode_is_include,
+        &.{source_v4},
+        20,
+    );
+    var igmp_view = igmp_router.groupView(ssm_v4).?;
+    try std.testing.expectEqual(FilterMode.include, igmp_view.mode);
+    try std.testing.expectEqual(@as(usize, 1), igmp_view.sources.len);
+
+    try applyIgmpRouterMessageForTest(
+        &igmp_router,
+        allocator,
+        .{ .report_v2 = .{ .group_address = ssm_v4 } },
+        5_000,
+    );
+    igmp_view = igmp_router.groupView(ssm_v4).?;
+    try std.testing.expectEqual(machine.CompatibilityVersion.v3, igmp_view.compat_mode);
+    try std.testing.expect(igmp_view.older_v2_present_deadline_ms == null);
+    try std.testing.expectEqual(
+        machine.WarningKind.ssm_legacy_message,
+        igmp_router.nextWarning().?.kind,
+    );
+
+    try applyIgmpRouterMessageForTest(
+        &igmp_router,
+        allocator,
+        .{ .leave_v2 = .{ .group_address = ssm_v4 } },
+        6_000,
+    );
+    try std.testing.expectEqual(@as(usize, 0), igmp_router.pendingActionCount());
+    try std.testing.expect(igmp_router.groupView(ssm_v4) != null);
+    try std.testing.expectEqual(
+        machine.WarningKind.ssm_legacy_message,
+        igmp_router.nextWarning().?.kind,
+    );
+
+    try applyIgmpRouterReportForTest(
+        &igmp_router,
+        allocator,
+        ssm_v4,
+        .change_to_exclude_mode,
+        &.{},
+        7_000,
+    );
+    igmp_view = igmp_router.groupView(ssm_v4).?;
+    try std.testing.expectEqual(FilterMode.include, igmp_view.mode);
+    try std.testing.expectEqual(@as(usize, 1), igmp_view.sources.len);
+    try std.testing.expectEqual(
+        machine.WarningKind.ssm_exclude_record,
+        igmp_router.nextWarning().?.kind,
+    );
+
+    const local_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    const host_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const source_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+    );
+    const ssm_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    var config_v6 = routerTestConfig(2);
+    config_v6.ssm_policy = .iana;
+    var mld_router = try MldRouter.init(allocator, local_v6, config_v6, 0);
+    defer mld_router.deinit();
+    try consumeInitialMldGeneralQuery(&mld_router, allocator);
+
+    try applyMldRouterReportForTest(
+        &mld_router,
+        allocator,
+        host_v6,
+        ssm_v6,
+        .mode_is_exclude,
+        &.{},
+        10,
+    );
+    try std.testing.expect(mld_router.groupView(ssm_v6) == null);
+    try std.testing.expectEqual(
+        machine.WarningKind.ssm_exclude_record,
+        mld_router.nextWarning().?.kind,
+    );
+    try applyMldRouterReportForTest(
+        &mld_router,
+        allocator,
+        host_v6,
+        ssm_v6,
+        .mode_is_include,
+        &.{source_v6},
+        20,
+    );
+    try applyMldRouterMessageForTest(
+        &mld_router,
+        allocator,
+        host_v6,
+        ssm_v6,
+        .{ .report_v1 = .{ .multicast_address = ssm_v6 } },
+        5_000,
+    );
+    const mld_view = mld_router.groupView(ssm_v6).?;
+    try std.testing.expectEqual(machine.CompatibilityVersion.v2, mld_view.compat_mode);
+    try std.testing.expect(mld_view.older_v1_present_deadline_ms == null);
+    try std.testing.expectEqual(
+        machine.WarningKind.ssm_legacy_message,
+        mld_router.nextWarning().?.kind,
+    );
+}
+
+test "multicast_router_compatibility_disable_ignores_legacy_inputs" {
+    const allocator = std.testing.allocator;
+    const local = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const group = Ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const source = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    var config = routerTestConfig(2);
+    config.compatibility_mode_enabled = false;
+    var router = try IgmpRouter.init(allocator, local, config, 0);
+    defer router.deinit();
+    try consumeInitialIgmpGeneralQuery(&router, allocator);
+    try std.testing.expect(router.isQuerier());
+
+    try router.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, source, 1_000);
+    try std.testing.expect(router.isQuerier());
+    try std.testing.expectEqual(@as(?u64, 25_000), router.nextDeadline());
+    {
+        const warning = router.nextWarning().?;
+        try std.testing.expectEqual(
+            machine.WarningKind.compatibility_mode_disabled,
+            warning.kind,
+        );
+    }
+
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .report_v2 = .{ .group_address = group } },
+        2_000,
+    );
+    try std.testing.expect(router.groupView(group) == null);
+    try std.testing.expectEqual(
+        machine.WarningKind.compatibility_mode_disabled,
+        router.nextWarning().?.kind,
+    );
+
+    try applyIgmpRouterReportForTest(
+        &router,
+        allocator,
+        group,
+        .mode_is_include,
+        &.{source},
+        3_000,
+    );
+    const view = router.groupView(group).?;
+    try std.testing.expectEqual(FilterMode.include, view.mode);
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v3,
+        view.compat_mode,
+    );
+
+    const local_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+    );
+    const host_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const group_v6 = Ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    var config_v6 = routerTestConfig(2);
+    config_v6.compatibility_mode_enabled = false;
+    var mld_router = try MldRouter.init(allocator, local_v6, config_v6, 0);
+    defer mld_router.deinit();
+    try consumeInitialMldGeneralQuery(&mld_router, allocator);
+    try applyMldRouterMessageForTest(
+        &mld_router,
+        allocator,
+        host_v6,
+        group_v6,
+        .{ .report_v1 = .{ .multicast_address = group_v6 } },
+        2_000,
+    );
+    try std.testing.expect(mld_router.groupView(group_v6) == null);
+    try std.testing.expect(mld_router.isQuerier());
+    try std.testing.expectEqual(
+        machine.WarningKind.compatibility_mode_disabled,
+        mld_router.nextWarning().?.kind,
+    );
+}
+
+test "multicast_router_query_version_warnings_are_rate_limited" {
+    const allocator = std.testing.allocator;
+    const local = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    var old_config = routerTestConfig(2);
+    old_config.querier_version = .v1;
+    var old_router = try IgmpRouter.init(allocator, local, old_config, 0);
+    defer old_router.deinit();
+    try consumeInitialIgmpGeneralQuery(&old_router, allocator);
+
+    try old_router.onQuery(.{
+        .max_response_delay_ms = 1_000,
+    }, Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 }), 1_000);
+    try old_router.onQuery(.{
+        .max_response_delay_ms = 1_000,
+    }, Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 }), 1_500);
+    try old_router.onQuery(.{
+        .max_response_delay_ms = 1_000,
+    }, Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 }), 2_000);
+    {
+        const first = old_router.nextWarning().?;
+        try std.testing.expectEqual(
+            machine.WarningKind.newer_version_query,
+            first.kind,
+        );
+        try std.testing.expectEqual(@as(u32, 0), first.suppressed_before);
+    }
+    {
+        const second = old_router.nextWarning().?;
+        try std.testing.expectEqual(
+            machine.WarningKind.newer_version_query,
+            second.kind,
+        );
+        try std.testing.expectEqual(@as(u32, 1), second.suppressed_before);
+    }
+
+    var current_router = try IgmpRouter.init(
+        allocator,
+        local,
+        routerTestConfig(2),
+        0,
+    );
+    defer current_router.deinit();
+    try consumeInitialIgmpGeneralQuery(&current_router, allocator);
+    try current_router.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 }), 5_000);
+    try std.testing.expectEqual(
+        machine.WarningKind.older_version_query,
+        current_router.nextWarning().?.kind,
+    );
+    try std.testing.expect(!current_router.isQuerier());
 }

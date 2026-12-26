@@ -32,6 +32,46 @@ pub const CompatibilityVersion = enum {
     v3,
 };
 
+/// SSM 地址范围策略。
+pub const SsmPolicy = enum {
+    /// 不启用 SSM 特例，保持传统 IGMP/MLD 行为。
+    disabled,
+    /// 使用 IANA 分配的 SSM 范围：IPv4 `232.0.0.0/8`、IPv6 `FF3x::/32`。
+    iana,
+};
+
+/// 状态机输出的结构化警告类型。
+pub const WarningKind = enum(u8) {
+    /// 收到 SSM 范围内或会影响 SSM 组的旧版 Query。
+    ssm_legacy_query = 0,
+    /// 路由器忽略 SSM 范围内的排除模式记录。
+    ssm_exclude_record = 1,
+    /// SSM 范围内仍产生了旧版兼容报文。
+    ssm_legacy_message = 2,
+    /// 兼容模式已禁用，旧版输入被忽略。
+    compatibility_mode_disabled = 3,
+    /// 路由器收到低于当前兼容版本的 Query。
+    older_version_query = 4,
+    /// 路由器配置为旧版本时收到更高版本的 Query。
+    newer_version_query = 5,
+};
+
+const warning_kind_count = 6;
+
+/// 状态机生成的结构化警告；不承担日志输出和持久化。
+pub fn Warning(comptime Address: type) type {
+    return struct {
+        kind: WarningKind,
+        group: ?Address,
+        timestamp_ms: u64,
+        /// 本警告之前因限速被合并的同类警告数量。
+        suppressed_before: u32,
+    };
+}
+
+pub const IgmpWarning = Warning(Ipv4Address);
+pub const MldWarning = Warning(Ipv6Address);
+
 /// 状态机输出动作类型。
 pub const ActionKind = enum {
     state_change_report,
@@ -63,6 +103,8 @@ pub const MachineLimits = struct {
     max_sources_per_group: usize = 2_048,
     /// 单组待重传源计数器上限。
     max_pending_source_counters: usize = 2_048,
+    /// 尚未被调用方取走的结构化警告上限。
+    max_pending_warnings: usize = 64,
 };
 
 /// RFC 9776 §8 / RFC 9777 §9 的共享计时配置（毫秒）。
@@ -81,6 +123,12 @@ pub const Config = struct {
     startup_query_count: ?u8 = null,
     /// 显式配置的 Querier 兼容版本；null 时使用协议当前版本。
     querier_version: ?CompatibilityVersion = null,
+    /// SSM 地址范围策略；默认关闭以保持既有行为。
+    ssm_policy: SsmPolicy = .disabled,
+    /// 是否允许因旧版 Query/Report 回退到兼容模式。
+    compatibility_mode_enabled: bool = true,
+    /// 同类结构化警告的最小输出间隔；默认 1 秒。
+    warning_interval_ms: u64 = 1_000,
     /// Last Member / Listener Query Count；null 时等于 Robustness Variable。
     last_member_query_count: ?u8 = null,
     /// 确定性随机种子。
@@ -99,6 +147,7 @@ pub const Config = struct {
         {
             return err.Error.InvalidParameter;
         }
+        if (self.warning_interval_ms == 0) return err.Error.InvalidParameter;
         if (self.startup_query_count) |count| {
             if (count == 0) return err.Error.InvalidParameter;
         }
@@ -166,6 +215,73 @@ pub const Config = struct {
             @intCast(total);
     }
 };
+
+/// 跨 listener/router 使用的有界警告队列；按警告类型限速并合并重复事件。
+pub fn WarningQueue(comptime Address: type) type {
+    return struct {
+        allocator: std.mem.Allocator,
+        interval_ms: u64,
+        max_entries: usize,
+        entries: std.ArrayList(Warning(Address)) = .empty,
+        last_emitted_ms: [warning_kind_count]?u64 = @splat(null),
+        suppressed: [warning_kind_count]u32 = @splat(0),
+        dropped: u64 = 0,
+
+        pub fn init(allocator: std.mem.Allocator, config: Config) @This() {
+            return .{
+                .allocator = allocator,
+                .interval_ms = config.warning_interval_ms,
+                .max_entries = config.limits.max_pending_warnings,
+            };
+        }
+
+        pub fn deinit(self: *@This()) void {
+            self.entries.deinit(self.allocator);
+        }
+
+        pub fn record(
+            self: *@This(),
+            kind: WarningKind,
+            group: ?Address,
+            now_ms: u64,
+        ) void {
+            const index: usize = @intCast(@backingInt(kind));
+            if (self.last_emitted_ms[index]) |last| {
+                if (now_ms >= last and
+                    now_ms - last < self.interval_ms)
+                {
+                    self.suppressed[index] +|= 1;
+                    return;
+                }
+            }
+            const suppressed_before = self.suppressed[index];
+            self.suppressed[index] = 0;
+            self.last_emitted_ms[index] = now_ms;
+            if (self.entries.items.len >= self.max_entries) {
+                self.dropped +|= 1;
+                return;
+            }
+            self.entries.append(self.allocator, .{
+                .kind = kind,
+                .group = group,
+                .timestamp_ms = now_ms,
+                .suppressed_before = suppressed_before,
+            }) catch {
+                self.dropped +|= 1;
+                return;
+            };
+        }
+
+        pub fn next(self: *@This()) ?Warning(Address) {
+            if (self.entries.items.len == 0) return null;
+            return self.entries.orderedRemove(0);
+        }
+
+        pub fn pendingCount(self: *const @This()) usize {
+            return self.entries.items.len;
+        }
+    };
+}
 
 /// 从 Query 报文提取的状态机输入。
 ///
@@ -385,6 +501,14 @@ pub const IgmpAdapter = struct {
         return !address.eql(Ipv4Address.unspecified()) and !isMulticast(address);
     }
 
+    pub fn isSsmAddress(address: Address) bool {
+        return address.octets[0] == 232;
+    }
+
+    pub fn isSsmGroup(config: Config, address: Address) bool {
+        return config.ssm_policy == .iana and isSsmAddress(address);
+    }
+
     fn isValidListenerSource(address: Address) bool {
         return address.eql(Ipv4Address.unspecified()) or isValidSource(address);
     }
@@ -398,6 +522,11 @@ pub const IgmpAdapter = struct {
     }
 
     pub fn validateConfig(config: Config) bool {
+        if (!config.compatibility_mode_enabled) {
+            if (config.querier_version) |version| {
+                if (version != currentVersion()) return false;
+            }
+        }
         const tenths = config.query_response_interval_ms / 100;
         const last_tenths = config.last_member_query_interval_ms / 100;
         const version = config.querier_version orelse currentVersion();
@@ -715,6 +844,17 @@ pub const MldAdapter = struct {
         return !address.eql(Ipv6Address.zero()) and !isMulticast(address);
     }
 
+    pub fn isSsmAddress(address: Address) bool {
+        return address.octets[0] == 0xFF and
+            (address.octets[1] & 0xF0) == 0x30 and
+            address.octets[2] == 0 and
+            address.octets[3] == 0;
+    }
+
+    pub fn isSsmGroup(config: Config, address: Address) bool {
+        return config.ssm_policy == .iana and isSsmAddress(address);
+    }
+
     fn isLinkLocal10(address: Address) bool {
         return address.octets[0] == 0xFE and
             (address.octets[1] & 0xC0) == 0x80;
@@ -737,6 +877,11 @@ pub const MldAdapter = struct {
     }
 
     pub fn validateConfig(config: Config) bool {
+        if (!config.compatibility_mode_enabled) {
+            if (config.querier_version) |version| {
+                if (version != currentVersion()) return false;
+            }
+        }
         const version = config.querier_version orelse currentVersion();
         return switch (version) {
             .v1 => config.query_response_interval_ms <= 65_535 and
@@ -1090,6 +1235,7 @@ fn MulticastListener(comptime Adapter: type) type {
         older_v2_querier_deadline_ms: ?u64 = null,
         outgoing: std.ArrayList(Action) = .empty,
         outgoing_deadline_ms: ?u64 = null,
+        warnings: WarningQueue(Address),
 
         /// 初始化监听者；随机延迟种子来自 config。
         pub fn init(
@@ -1108,6 +1254,7 @@ fn MulticastListener(comptime Adapter: type) type {
                 .config = config,
                 .rng_state = config.random_seed,
                 .compat_mode = Adapter.currentVersion(),
+                .warnings = WarningQueue(Address).init(allocator, config),
             };
         }
 
@@ -1117,6 +1264,7 @@ fn MulticastListener(comptime Adapter: type) type {
             self.outgoing.deinit(self.allocator);
             for (self.groups.items) |*entry| entry.deinit(self.allocator);
             self.groups.deinit(self.allocator);
+            self.warnings.deinit();
         }
 
         /// 当前接口兼容模式。
@@ -1127,6 +1275,21 @@ fn MulticastListener(comptime Adapter: type) type {
         /// 尚未被 `advance` 取走的动作数量。
         pub fn pendingActionCount(self: *const @This()) usize {
             return self.outgoing.items.len;
+        }
+
+        /// 取下一条结构化警告；没有时返回 null。
+        pub fn nextWarning(self: *@This()) ?Warning(Address) {
+            return self.warnings.next();
+        }
+
+        /// 尚未取走的结构化警告数量。
+        pub fn pendingWarningCount(self: *const @This()) usize {
+            return self.warnings.pendingCount();
+        }
+
+        /// 因警告队列达到限额而丢弃的警告数量。
+        pub fn droppedWarningCount(self: *const @This()) u64 {
+            return self.warnings.dropped;
         }
 
         /// 本地接口地址。
@@ -1183,6 +1346,9 @@ fn MulticastListener(comptime Adapter: type) type {
             now_ms: u64,
         ) err.Error!?Action {
             if (!Adapter.isValidGroup(group)) return err.Error.InvalidParameter;
+            if (mode == .exclude and Adapter.isSsmGroup(self.config, group)) {
+                return err.Error.InvalidParameter;
+            }
             var incoming = try self.normalizeSources(raw_sources);
             defer incoming.deinit(self.allocator);
 
@@ -1352,6 +1518,9 @@ fn MulticastListener(comptime Adapter: type) type {
             sources: []const Address,
             now_ms: u64,
         ) err.Error!?Action {
+            if (Adapter.isSsmGroup(self.config, group)) {
+                self.warnings.record(.ssm_legacy_message, group, now_ms);
+            }
             if (target_present) {
                 if (existing_index) |index| {
                     var replacement: std.ArrayList(Address) = .empty;
@@ -1438,6 +1607,32 @@ fn MulticastListener(comptime Adapter: type) type {
             query: Adapter.LegacyQuery,
             now_ms: u64,
         ) err.Error!void {
+            if (query.group) |group| {
+                if (!Adapter.isMulticast(group)) {
+                    return err.Error.InvalidParameter;
+                }
+            }
+            if (!self.config.compatibility_mode_enabled) {
+                self.warnings.record(
+                    .compatibility_mode_disabled,
+                    query.group,
+                    now_ms,
+                );
+                return;
+            }
+            if (self.config.ssm_policy == .iana) {
+                const affects_ssm_group = if (query.group) |group|
+                    Adapter.isSsmGroup(self.config, group)
+                else
+                    self.hasActiveSsmGroup();
+                if (affects_ssm_group) {
+                    self.warnings.record(
+                        .ssm_legacy_query,
+                        query.group,
+                        now_ms,
+                    );
+                }
+            }
             if (query.group == null) {
                 const interval = Adapter.olderVersionQuerierPresentIntervalMs(
                     self.config,
@@ -1781,6 +1976,17 @@ fn MulticastListener(comptime Adapter: type) type {
                 }
                 index += 1;
             }
+        }
+
+        fn hasActiveSsmGroup(self: *const @This()) bool {
+            for (self.groups.items) |*entry| {
+                if (entry.active() and
+                    Adapter.isSsmGroup(self.config, entry.address))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         fn emitStateChange(
@@ -3848,6 +4054,242 @@ test "multicast_querier_legacy_general_query_versions" {
             allocator,
             Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 }),
             bad_mld,
+            0,
+        ),
+    );
+}
+
+test "multicast_ssm_policy_rejects_host_exclude_and_warns" {
+    const allocator = std.testing.allocator;
+    const source_v4 = Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    const ssm_v4 = Ipv4Address.fromBytes(.{ 232, 1, 2, 3 });
+    var igmp_config = testConfig(2, 10_000, 1_000, 31);
+    igmp_config.ssm_policy = .iana;
+    var igmp_listener = try IgmpListener.init(
+        allocator,
+        Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        igmp_config,
+    );
+    defer igmp_listener.deinit();
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        igmp_listener.setFilter(ssm_v4, .exclude, &.{}, 0),
+    );
+    {
+        var action = (try igmp_listener.setFilter(
+            ssm_v4,
+            .include,
+            &.{source_v4},
+            0,
+        )).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(
+            ActionKind.state_change_report,
+            action.kind,
+        );
+        var message = try igmp.decode(allocator, action.message, .{});
+        defer message.deinit(allocator);
+        switch (message) {
+            .report_v3 => |report| {
+                try std.testing.expectEqual(@as(usize, 1), report.records.len);
+                try std.testing.expectEqual(
+                    RecordType.allow_new_sources,
+                    report.records[0].record_type,
+                );
+                try std.testing.expect(report.records[0].multicast_address.eql(
+                    ssm_v4,
+                ));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try igmp_listener.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, 2_000);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        igmp_listener.currentCompatibilityMode(),
+    );
+    {
+        const warning = igmp_listener.nextWarning().?;
+        try std.testing.expectEqual(WarningKind.ssm_legacy_query, warning.kind);
+        try std.testing.expect(warning.group == null);
+        try std.testing.expectEqual(@as(u32, 0), warning.suppressed_before);
+    }
+    try igmp_listener.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, 2_500);
+    try std.testing.expectEqual(@as(usize, 0), igmp_listener.pendingWarningCount());
+    try igmp_listener.onLegacyQuery(.{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    }, 3_001);
+    {
+        const warning = igmp_listener.nextWarning().?;
+        try std.testing.expectEqual(WarningKind.ssm_legacy_query, warning.kind);
+        try std.testing.expectEqual(@as(u32, 1), warning.suppressed_before);
+    }
+    {
+        var action = (try igmp_listener.setFilter(
+            ssm_v4,
+            .include,
+            &.{},
+            4_000,
+        )).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.leave_report, action.kind);
+    }
+    {
+        const warning = igmp_listener.nextWarning().?;
+        try std.testing.expectEqual(WarningKind.ssm_legacy_message, warning.kind);
+        try std.testing.expect(warning.group.?.eql(ssm_v4));
+    }
+
+    const source_v6 = Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+    );
+    const ssm_v6 = Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    const non_ssm_v6 = Ipv6Address.fromGroups(
+        .{ 0xff3e, 1, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    var mld_config = testConfig(2, 10_000, 1_000, 32);
+    mld_config.ssm_policy = .iana;
+    var mld_listener = try MldListener.init(
+        allocator,
+        Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 }),
+        mld_config,
+    );
+    defer mld_listener.deinit();
+    {
+        var action = (try mld_listener.setFilter(
+            non_ssm_v6,
+            .exclude,
+            &.{},
+            0,
+        )).?;
+        action.deinit(allocator);
+    }
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        mld_listener.setFilter(ssm_v6, .exclude, &.{}, 0),
+    );
+    {
+        var action = (try mld_listener.setFilter(
+            ssm_v6,
+            .include,
+            &.{source_v6},
+            0,
+        )).?;
+        action.deinit(allocator);
+    }
+}
+
+test "multicast_compatibility_disable_and_warning_limits" {
+    const allocator = std.testing.allocator;
+    const defaults: Config = .{};
+    try std.testing.expectEqual(SsmPolicy.disabled, defaults.ssm_policy);
+    try std.testing.expect(defaults.compatibility_mode_enabled);
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        (Config{
+            .warning_interval_ms = 0,
+        }).validate(),
+    );
+
+    var config = testConfig(2, 10_000, 1_000, 33);
+    config.compatibility_mode_enabled = false;
+    config.limits.max_pending_warnings = 2;
+    var listener = try IgmpListener.init(
+        allocator,
+        Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        config,
+    );
+    defer listener.deinit();
+
+    const legacy_query: IgmpLegacyQueryEvent = .{
+        .version = .v2,
+        .max_response_delay_ms = 1_000,
+    };
+    try listener.onLegacyQuery(legacy_query, 0);
+    try listener.onLegacyQuery(legacy_query, 500);
+    try listener.onLegacyQuery(legacy_query, 1_000);
+    try listener.onLegacyQuery(legacy_query, 2_000);
+    try listener.onLegacyQuery(legacy_query, 3_000);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v3,
+        listener.currentCompatibilityMode(),
+    );
+    try std.testing.expectEqual(@as(?u64, null), listener.nextDeadline());
+    try std.testing.expectEqual(@as(usize, 2), listener.pendingWarningCount());
+    try std.testing.expectEqual(@as(u64, 2), listener.droppedWarningCount());
+    {
+        const first = listener.nextWarning().?;
+        try std.testing.expectEqual(
+            WarningKind.compatibility_mode_disabled,
+            first.kind,
+        );
+        try std.testing.expectEqual(@as(u64, 0), first.timestamp_ms);
+        try std.testing.expectEqual(@as(u32, 0), first.suppressed_before);
+    }
+    {
+        const second = listener.nextWarning().?;
+        try std.testing.expectEqual(
+            WarningKind.compatibility_mode_disabled,
+            second.kind,
+        );
+        try std.testing.expectEqual(@as(u64, 1_000), second.timestamp_ms);
+        try std.testing.expectEqual(@as(u32, 1), second.suppressed_before);
+    }
+    try std.testing.expect(listener.nextWarning() == null);
+
+    var mld_config = testConfig(2, 10_000, 1_000, 34);
+    mld_config.compatibility_mode_enabled = false;
+    var mld_listener = try MldListener.init(
+        allocator,
+        Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 }),
+        mld_config,
+    );
+    defer mld_listener.deinit();
+    try mld_listener.onLegacyQuery(.{
+        .version = .v1,
+        .max_response_delay_ms = 1_000,
+    }, 0);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        mld_listener.currentCompatibilityMode(),
+    );
+    try std.testing.expectEqual(@as(?u64, null), mld_listener.nextDeadline());
+    try std.testing.expectEqual(
+        WarningKind.compatibility_mode_disabled,
+        mld_listener.nextWarning().?.kind,
+    );
+
+    var invalid_igmp = testConfig(2, 10_000, 1_000, 35);
+    invalid_igmp.compatibility_mode_enabled = false;
+    invalid_igmp.querier_version = .v2;
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        IgmpQuerier.init(
+            allocator,
+            Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+            invalid_igmp,
+            0,
+        ),
+    );
+    var invalid_mld = testConfig(2, 10_000, 1_000, 36);
+    invalid_mld.compatibility_mode_enabled = false;
+    invalid_mld.querier_version = .v1;
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        MldQuerier.init(
+            allocator,
+            Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 }),
+            invalid_mld,
             0,
         ),
     );
