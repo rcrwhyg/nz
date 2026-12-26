@@ -1218,7 +1218,7 @@
   `--multicast-protocol` / `--multicast-group`，`lab analyze|replay` 与
   CLI JSON/NDJSON/人类输出提供组摘要和逐帧摘要，SDK 经
   `sdk.deterministic` 导出类型。组与指纹限额分别为 4,096 / 65,536。
-  带故障注入的组播场景由单元 10 补齐，跨边界路径诊断仍是后续项；详见
+  带故障注入的组播场景由单元 10 补齐，跨边界路径诊断由单元 11 补齐；详见
   `spec/modern/m5-multicast-lab.md`。
 - M5 单元 9 SSM 策略与兼容控制已实现：`Config.ssm_policy = .iana` 按
   IPv4 `232/8` / IPv6 `FF3x::/32` 拒绝监听者本地 EXCLUDE，并让路由器忽略
@@ -1234,6 +1234,14 @@
   字节、SHA-256 `94c8f737...a411428`。`nz lab scenario --profile multicast`
   与 SDK 导出同步，默认 TCP/HTTP golden 保持不变；详见
   `spec/modern/m5-multicast-scenario.md`。
+- M5 单元 11 组播跨边界路径诊断已实现：`lab.analyze` 对多接口组播数据报文
+  按协议/源/组/上层载荷摘要形成证据路径，记录接口、TTL/hop-limit、MAC 与
+  每接口成员报告证据，并分类 `routed` / `bridged` / `inconsistent` 转移；
+  新增 `multicast_paths`、6 个边界指标与 `max_multicast_paths` 上限。
+  `ScenarioProfile.multicast_boundary` 生成 `lan0`/`wan0` 场景，默认
+  `seed=42` 为 14 帧、2,420 字节、SHA-256 `696cdf5d...1756fbf`，得到 4 条
+  路径与 5 个缺失成员证据 hop；CLI/SDK 与 M4/M5 规格已同步。详见
+  `spec/modern/m5-multicast-paths.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

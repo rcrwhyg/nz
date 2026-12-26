@@ -15,7 +15,8 @@
   IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现；M5 单元 8 的 M4
   IGMP/MLD 聚合、过滤与回放闭环已实现；M5 单元 9 的 SSM-aware 策略、
   兼容模式禁用开关与限速结构化警告已实现；M5 单元 10 的确定性组播场景
-  生成与故障注入已实现。RTP/RFC 8285
+  生成与故障注入已实现；M5 单元 11 的多接口跨边界组播路径诊断已实现。
+  RTP/RFC 8285
   线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
@@ -28,6 +29,7 @@
   [m5-multicast-ssm.md](m5-multicast-ssm.md)、
   [m5-multicast-lab.md](m5-multicast-lab.md)、
   [m5-multicast-scenario.md](m5-multicast-scenario.md)、
+  [m5-multicast-paths.md](m5-multicast-paths.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -70,7 +72,9 @@
      完成，见 [m5-multicast-ssm.md](m5-multicast-ssm.md)；
    - 带故障注入的确定性 IGMP/MLD 场景已完成，见
      [m5-multicast-scenario.md](m5-multicast-scenario.md)；
-   - 继续实现跨边界路径诊断与外部实现差分；
+   - 多接口跨边界路径诊断、边界分类与成员证据关联已完成，见
+     [m5-multicast-paths.md](m5-multicast-paths.md)；
+   - 后续以外部抓包/抓包工具差分和真实环境互通验证收口；
    - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。
 
 3. **通用协议接入闭环**

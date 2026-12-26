@@ -20,6 +20,7 @@
 | [m5-multicast-ssm.md](m5-multicast-ssm.md) | SSM-aware 策略、兼容模式禁用开关与限速结构化警告 | implemented |
 | [m5-multicast-lab.md](m5-multicast-lab.md) | IGMP/MLD 的 M4 PCAPNG 按组聚合、过滤、回放与 CLI | implemented |
 | [m5-multicast-scenario.md](m5-multicast-scenario.md) | 确定性 IGMP/MLD 场景生成、故障注入与 CLI profile | implemented |
+| [m5-multicast-paths.md](m5-multicast-paths.md) | 多接口组播边界路径诊断、成员证据关联与边界场景 | implemented |
 | [m5-rtp.md](m5-rtp.md) | RTP 数据包、RFC 8285 头扩展、padding、SDK 与 `nz proto rtp` | frozen（范围调整前实现） |
 | [m5-roadmap.md](m5-roadmap.md) | M5 活动队列、依赖门、已暂停 RTC/流媒体范围 | active |
 | [rivulet-requirements.md](rivulet-requirements.md) | 给 `rivulet` 的共享库能力、拆库、API、测试与发布需求 | active |

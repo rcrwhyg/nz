@@ -29,7 +29,12 @@ const replay_usage =
 const scenario_specs = [_]nz_arg.ArgSpec{
     nz_arg.ArgSpec.requiredString('o', "output", "output PCAPNG file"),
     nz_arg.ArgSpec.optionalString('s', "seed", "deterministic random seed", "1"),
-    nz_arg.ArgSpec.optionalString('P', "profile", "tcp-http|multicast", "tcp-http"),
+    nz_arg.ArgSpec.optionalString(
+        'P',
+        "profile",
+        "tcp-http|multicast|multicast-boundary",
+        "tcp-http",
+    ),
     nz_arg.ArgSpec.optionalU32('d', "drop", "droppable frames to drop", 1),
     nz_arg.ArgSpec.optionalU32('D', "delay-ms", "delay injected into one frame", 25),
     nz_arg.ArgSpec.optionalU32('u', "duplicate", "selected frame copies to duplicate", 1),
@@ -159,7 +164,7 @@ fn commandScenario(
                 ctx,
                 json,
                 "invalid_arguments",
-                "scenario profile must be tcp-http or multicast",
+                "scenario profile must be tcp-http, multicast or multicast-boundary",
                 2,
             );
             const options = nz_net.lab.ScenarioOptions{
@@ -218,12 +223,23 @@ fn commandScenario(
                             },
                         );
                     },
-                    .multicast => {
+                    .multicast, .multicast_boundary => {
                         if (scenario.multicast) |summary| {
-                            try ctx.stdout.print(
-                                "multicast igmp_groups={d} mld_groups={d}\n",
-                                .{ summary.igmp_groups, summary.mld_groups },
-                            );
+                            if (scenario.profile == .multicast_boundary) {
+                                try ctx.stdout.print(
+                                    "multicast-boundary paths={d} igmp_groups={d} mld_groups={d}\n",
+                                    .{
+                                        summary.boundary_paths,
+                                        summary.igmp_groups,
+                                        summary.mld_groups,
+                                    },
+                                );
+                            } else {
+                                try ctx.stdout.print(
+                                    "multicast igmp_groups={d} mld_groups={d}\n",
+                                    .{ summary.igmp_groups, summary.mld_groups },
+                                );
+                            }
                         }
                     },
                 }
@@ -349,6 +365,34 @@ fn commandAnalyze(
                             if (group_summary.saw_v2) "2" else "",
                             if (group_summary.saw_v3) "3" else "",
                             querier_text,
+                        },
+                    );
+                }
+                for (analysis.multicast_paths) |path| {
+                    const source_text = try path.source.textAlloc(ctx.allocator);
+                    const group_text = try path.group.textAlloc(ctx.allocator);
+                    var routed: usize = 0;
+                    var bridged: usize = 0;
+                    var inconsistent: usize = 0;
+                    for (path.transitions) |transition| {
+                        switch (transition.kind) {
+                            .routed => routed += 1,
+                            .bridged => bridged += 1,
+                            .inconsistent => inconsistent += 1,
+                        }
+                    }
+                    try ctx.stdout.print(
+                        "multicast-path source={s} group={s} protocol={d} hops={d} boundaries={d} routed={d} bridged={d} inconsistent={d} missing_membership={d}\n",
+                        .{
+                            source_text,
+                            group_text,
+                            path.transport_protocol,
+                            path.hops.len,
+                            path.transitions.len,
+                            routed,
+                            bridged,
+                            inconsistent,
+                            path.missing_membership_hops,
                         },
                     );
                 }
@@ -749,7 +793,7 @@ fn scenarioJson(
             try json.objectField("server_port");
             try json.write(scenario.server_port);
         },
-        .multicast => {
+        .multicast, .multicast_boundary => {
             try json.objectField("multicast");
             if (scenario.multicast) |summary| {
                 try json.beginObject();
@@ -765,6 +809,8 @@ fn scenarioJson(
                 try json.write(summary.igmp_groups);
                 try json.objectField("mld_groups");
                 try json.write(summary.mld_groups);
+                try json.objectField("boundary_paths");
+                try json.write(summary.boundary_paths);
                 try json.endObject();
             } else {
                 try json.write(null);
@@ -982,6 +1028,65 @@ fn analysisJson(
         try json.endObject();
     }
     try json.endArray();
+    try json.objectField("multicast_paths");
+    try json.beginArray();
+    for (analysis.multicast_paths) |path| {
+        try json.beginObject();
+        try json.objectField("source");
+        try writeIp(&json, path.source, ctx.allocator);
+        try json.objectField("group");
+        try writeIp(&json, path.group, ctx.allocator);
+        try json.objectField("transport_protocol");
+        try json.write(path.transport_protocol);
+        try json.objectField("missing_membership_hops");
+        try json.write(path.missing_membership_hops);
+        try json.objectField("hops");
+        try json.beginArray();
+        for (path.hops) |hop| {
+            try json.beginObject();
+            try json.objectField("interface_index");
+            try json.write(hop.interface_index);
+            try json.objectField("interface_name");
+            try writeOptionalString(&json, hop.interface_name);
+            try json.objectField("frame");
+            try json.write(hop.frame_index);
+            try json.objectField("timestamp_ns");
+            try json.write(hop.timestamp_ns);
+            try json.objectField("ttl");
+            try json.write(hop.ttl);
+            try json.objectField("source_mac");
+            try writeOptionalMac(&json, hop.source_mac);
+            try json.objectField("destination_mac");
+            try writeOptionalMac(&json, hop.destination_mac);
+            try json.objectField("membership_observed");
+            try json.write(hop.membership_observed);
+            try json.endObject();
+        }
+        try json.endArray();
+        try json.objectField("transitions");
+        try json.beginArray();
+        for (path.transitions) |transition| {
+            try json.beginObject();
+            try json.objectField("from_hop");
+            try json.write(transition.from_hop);
+            try json.objectField("to_hop");
+            try json.write(transition.to_hop);
+            try json.objectField("kind");
+            try json.write(multicastPathTransitionName(transition.kind));
+            try json.objectField("ttl_before");
+            try json.write(transition.ttl_before);
+            try json.objectField("ttl_after");
+            try json.write(transition.ttl_after);
+            try json.objectField("source_mac_changed");
+            try writeOptionalBool(&json, transition.source_mac_changed);
+            try json.objectField("timestamp_delta_ns");
+            try json.write(transition.timestamp_delta_ns);
+            try json.endObject();
+        }
+        try json.endArray();
+        try json.endObject();
+    }
+    try json.endArray();
     try json.endObject();
     try json.endObject();
     return out.toOwnedSlice();
@@ -1050,6 +1155,18 @@ fn writeAnalysisMetrics(json: *std.json.Stringify, metrics: nz_net.lab.Metrics) 
     try json.write(metrics.mld_retransmissions);
     try json.objectField("multicast_group_count");
     try json.write(metrics.multicast_group_count);
+    try json.objectField("multicast_path_count");
+    try json.write(metrics.multicast_path_count);
+    try json.objectField("multicast_boundary_count");
+    try json.write(metrics.multicast_boundary_count);
+    try json.objectField("multicast_routed_boundaries");
+    try json.write(metrics.multicast_routed_boundaries);
+    try json.objectField("multicast_bridged_boundaries");
+    try json.write(metrics.multicast_bridged_boundaries);
+    try json.objectField("multicast_inconsistent_boundaries");
+    try json.write(metrics.multicast_inconsistent_boundaries);
+    try json.objectField("multicast_missing_membership_hops");
+    try json.write(metrics.multicast_missing_membership_hops);
 }
 
 fn filterJson(
@@ -1347,6 +1464,9 @@ fn parseScenarioProfile(
 ) ?nz_net.lab.ScenarioProfile {
     if (std.ascii.eqlIgnoreCase(text, "tcp-http")) return .tcp_http;
     if (std.ascii.eqlIgnoreCase(text, "multicast")) return .multicast;
+    if (std.ascii.eqlIgnoreCase(text, "multicast-boundary")) {
+        return .multicast_boundary;
+    }
     return null;
 }
 
@@ -1354,6 +1474,7 @@ fn scenarioProfileName(profile: nz_net.lab.ScenarioProfile) []const u8 {
     return switch (profile) {
         .tcp_http => "tcp-http",
         .multicast => "multicast",
+        .multicast_boundary => "multicast-boundary",
     };
 }
 
@@ -1387,4 +1508,46 @@ fn writeOptionalU8(json: *std.json.Stringify, value: ?u8) !void {
     } else {
         try json.write(null);
     }
+}
+
+fn writeOptionalBool(json: *std.json.Stringify, value: ?bool) !void {
+    if (value) |present| {
+        try json.write(present);
+    } else {
+        try json.write(null);
+    }
+}
+
+fn writeOptionalMac(
+    json: *std.json.Stringify,
+    mac: ?nz_net.net.ethernet.EthernetAddress,
+) !void {
+    if (mac) |address| {
+        var buffer: [17]u8 = undefined;
+        const text = std.fmt.bufPrint(
+            &buffer,
+            "{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}:{x:0>2}",
+            .{
+                address.octets[0],
+                address.octets[1],
+                address.octets[2],
+                address.octets[3],
+                address.octets[4],
+                address.octets[5],
+            },
+        ) catch unreachable;
+        try json.write(text);
+    } else {
+        try json.write(null);
+    }
+}
+
+fn multicastPathTransitionName(
+    kind: nz_net.lab.MulticastPathTransitionKind,
+) []const u8 {
+    return switch (kind) {
+        .routed => "routed",
+        .bridged => "bridged",
+        .inconsistent => "inconsistent",
+    };
 }

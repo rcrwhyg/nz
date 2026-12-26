@@ -23,6 +23,7 @@ const dhcp6 = @import("pkt/dhcp6.zig");
 const dhcp6_validation = @import("pkt/dhcp6_validation.zig");
 const igmp = @import("pkt/igmp.zig");
 const mld = @import("pkt/mld.zig");
+const membership_pkt = @import("pkt/multicast_membership.zig");
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
@@ -37,6 +38,7 @@ pub const Limits = struct {
     max_dhcp6_exchanges: usize = 1024,
     max_multicast_groups: usize = 4096,
     max_multicast_fingerprints: usize = 65_536,
+    max_multicast_paths: usize = 4096,
     max_stream_bytes: usize = 4 << 20,
     max_ip_groups: usize = 4096,
     max_ip_fragments_per_group: usize = 128,
@@ -94,6 +96,7 @@ pub const ScenarioOptions = struct {
 pub const ScenarioProfile = enum {
     tcp_http,
     multicast,
+    multicast_boundary,
 };
 
 /// 组播场景的固定参与者和组范围摘要。
@@ -104,6 +107,7 @@ pub const MulticastScenarioSummary = struct {
     ipv6_querier: ip.Ipv6Address,
     igmp_groups: u32,
     mld_groups: u32,
+    boundary_paths: u32 = 0,
 };
 
 /// 生成结果；`bytes` 由调用方释放。
@@ -241,6 +245,46 @@ pub const MulticastGroupSummary = struct {
     last_timestamp_ns: u64 = 0,
 };
 
+/// 同一报文跨接口观测时的边界转移类型。
+pub const MulticastPathTransitionKind = enum {
+    routed,
+    bridged,
+    inconsistent,
+};
+
+/// 组播数据报文在一个抓包接口上的观测。
+pub const MulticastPathHop = struct {
+    interface_index: usize,
+    interface_name: ?[]const u8,
+    frame_index: usize,
+    timestamp_ns: u64,
+    ttl: u8,
+    source_mac: ?ethernet.EthernetAddress,
+    destination_mac: ?ethernet.EthernetAddress,
+    membership_observed: bool,
+};
+
+/// 相邻观测之间的边界转移判定。
+pub const MulticastPathTransition = struct {
+    from_hop: usize,
+    to_hop: usize,
+    kind: MulticastPathTransitionKind,
+    ttl_before: u8,
+    ttl_after: u8,
+    source_mac_changed: ?bool,
+    timestamp_delta_ns: u64,
+};
+
+/// 同一组播数据报文跨接口观测形成的证据路径。
+pub const MulticastPathSummary = struct {
+    source: ip.IpAddress,
+    group: ip.IpAddress,
+    transport_protocol: u8,
+    hops: []MulticastPathHop,
+    transitions: []MulticastPathTransition,
+    missing_membership_hops: u32,
+};
+
 /// 全捕获分析指标。
 pub const Metrics = struct {
     total_frames: u64 = 0,
@@ -274,6 +318,12 @@ pub const Metrics = struct {
     mld_invalid_messages: u64 = 0,
     mld_retransmissions: u64 = 0,
     multicast_group_count: u64 = 0,
+    multicast_path_count: u64 = 0,
+    multicast_boundary_count: u64 = 0,
+    multicast_routed_boundaries: u64 = 0,
+    multicast_bridged_boundaries: u64 = 0,
+    multicast_inconsistent_boundaries: u64 = 0,
+    multicast_missing_membership_hops: u64 = 0,
 };
 
 /// PCAPNG 分析结果；`deinit` 释放全部内部内存。
@@ -283,6 +333,7 @@ pub const Analysis = struct {
     flows: []FlowSummary,
     dhcp6_exchanges: []Dhcp6ExchangeSummary,
     multicast_groups: []MulticastGroupSummary,
+    multicast_paths: []MulticastPathSummary,
     metrics: Metrics,
 
     /// 释放捕获与分析内存。
@@ -378,6 +429,10 @@ pub fn generateScenario(
     return switch (options.profile) {
         .tcp_http => generateTcpHttpScenario(allocator, options),
         .multicast => generateMulticastScenario(allocator, options),
+        .multicast_boundary => generateMulticastBoundaryScenario(
+            allocator,
+            options,
+        ),
     };
 }
 
@@ -856,6 +911,7 @@ fn generateMulticastScenario(
 
     var builder = MulticastScenarioBuilder{ .allocator = scratch };
     try builder.appendIgmp(
+        0,
         ipv4_querier,
         igmp.all_systems,
         querier_mac,
@@ -866,6 +922,7 @@ fn generateMulticastScenario(
         false,
     );
     try builder.appendIgmp(
+        0,
         ipv4_host,
         igmp.all_igmpv3_routers,
         host_mac,
@@ -876,6 +933,7 @@ fn generateMulticastScenario(
         false,
     );
     try builder.appendIgmp(
+        0,
         ipv4_host,
         igmp.all_igmpv3_routers,
         host_mac,
@@ -886,6 +944,7 @@ fn generateMulticastScenario(
         true,
     );
     try builder.appendIgmp(
+        0,
         ipv4_legacy_host,
         ipv4_legacy_group,
         legacy_host_mac,
@@ -896,6 +955,7 @@ fn generateMulticastScenario(
         false,
     );
     try builder.appendMld(
+        0,
         ipv6_querier,
         mld.all_nodes,
         querier_mac,
@@ -906,6 +966,7 @@ fn generateMulticastScenario(
         false,
     );
     try builder.appendMld(
+        0,
         ipv6_host,
         mld.all_mldv2_routers,
         host_mac,
@@ -916,6 +977,7 @@ fn generateMulticastScenario(
         false,
     );
     try builder.appendMld(
+        0,
         ipv6_host,
         mld.all_mldv2_routers,
         host_mac,
@@ -926,6 +988,7 @@ fn generateMulticastScenario(
         true,
     );
     try builder.appendMld(
+        0,
         ipv6_legacy_host,
         ipv6_legacy_group,
         legacy_host_mac,
@@ -936,135 +999,13 @@ fn generateMulticastScenario(
         false,
     );
 
-    var truncated_applied: u32 = 0;
-    for (0..options.truncate) |_| {
-        const candidate_count = multicastCandidateCount(
-            builder.events.items,
-            true,
-        );
-        if (candidate_count == 0) break;
-        const source_index = multicastCandidateIndex(
-            builder.events.items,
-            @intCast(rng.next() % candidate_count),
-            true,
-        );
-        const source = builder.events.items[source_index];
-        if (source.captured_length <= 16) continue;
-        const truncated_length = @max(@as(usize, 14), source.captured_length / 2);
-        if (truncated_length >= source.captured_length) continue;
-        const inserted = Event{
-            .frame = source.frame,
-            .captured_length = truncated_length,
-            .timestamp_ns = source.timestamp_ns -| 1_000_000,
-            .original_length = @intCast(source.captured_length),
-            .comment = "nz-lab:fault=truncate",
-            .tag = .truncated_copy,
-            .droppable = false,
-            .can_truncate = false,
-        };
-        builder.events.insert(scratch, source_index, inserted) catch
-            return err.Error.OutOfMemory;
-        truncated_applied += 1;
-        if (builder.events.items.len > options.limits.max_frames) {
-            return err.Error.InvalidParameter;
-        }
-    }
-
-    var duplicated_applied: u32 = 0;
-    for (0..options.duplicate) |_| {
-        const candidate_count = multicastCandidateCount(
-            builder.events.items,
-            false,
-        );
-        if (candidate_count == 0) break;
-        const source_index = multicastCandidateIndex(
-            builder.events.items,
-            @intCast(rng.next() % candidate_count),
-            false,
-        );
-        const source = builder.events.items[source_index];
-        builder.events.append(scratch, .{
-            .frame = source.frame,
-            .captured_length = source.captured_length,
-            .timestamp_ns = source.timestamp_ns + 3_000_000,
-            .original_length = source.original_length,
-            .comment = "nz-lab:fault=duplicate",
-            .tag = .duplicate,
-            .droppable = false,
-            .can_truncate = false,
-        }) catch return err.Error.OutOfMemory;
-        duplicated_applied += 1;
-        if (builder.events.items.len > options.limits.max_frames) {
-            return err.Error.InvalidParameter;
-        }
-    }
-
-    var delayed_count: u32 = 0;
-    const delay_candidates = multicastCandidateCount(
-        builder.events.items,
+    const faults = try applyMulticastFaults(
+        scratch,
+        &builder.events,
+        &rng,
+        options,
         false,
     );
-    if (options.delay_ms > 0 and delay_candidates > 0) {
-        const target_index = multicastCandidateIndex(
-            builder.events.items,
-            @intCast(rng.next() % delay_candidates),
-            false,
-        );
-        const delay_ns: u64 = @as(u64, options.delay_ms) * std.time.ns_per_ms;
-        builder.events.items[target_index].timestamp_ns +|= delay_ns;
-        if (builder.events.items[target_index].comment == null) {
-            builder.events.items[target_index].comment = "nz-lab:fault=delay";
-        }
-        delayed_count = 1;
-    }
-
-    var dropped_count: u32 = 0;
-    for (0..options.drop) |_| {
-        var found: ?usize = null;
-        var index = builder.events.items.len;
-        while (index > 0) {
-            index -= 1;
-            if (builder.events.items[index].droppable) {
-                found = index;
-                break;
-            }
-        }
-        const drop_index = found orelse return err.Error.InvalidParameter;
-        _ = builder.events.orderedRemove(drop_index);
-        dropped_count += 1;
-    }
-
-    var reordered_count: u32 = 0;
-    if (builder.events.items.len >= 3) {
-        for (0..options.reorder) |_| {
-            const span = builder.events.items.len - 2;
-            const offset: usize = @intCast(rng.next() % span);
-            var index = 1 + offset;
-            var attempts: usize = 0;
-            while (attempts < span) : (attempts += 1) {
-                const left = builder.events.items[index];
-                const right = builder.events.items[index + 1];
-                if (left.timestamp_ns != right.timestamp_ns) {
-                    std.mem.swap(
-                        Event,
-                        &builder.events.items[index],
-                        &builder.events.items[index + 1],
-                    );
-                    reordered_count += 1;
-                    break;
-                }
-                index = 1 + ((index - 1 + 1) % span);
-            }
-        }
-    }
-
-    if (builder.events.items.len > options.limits.max_frames) {
-        return err.Error.InvalidParameter;
-    }
-    var retransmitted: u32 = 0;
-    for (builder.events.items) |event| {
-        if (event.tag == .retransmission) retransmitted += 1;
-    }
 
     const bytes = try writeScenarioCapture(
         allocator,
@@ -1091,14 +1032,318 @@ fn generateMulticastScenario(
             .mld_groups = 2,
         },
         .frames = @intCast(builder.events.items.len),
-        .faults = .{
-            .dropped = dropped_count,
-            .delayed = delayed_count,
-            .duplicated = duplicated_applied,
-            .reordered = reordered_count,
-            .truncated = truncated_applied,
-            .retransmitted = retransmitted,
+        .faults = faults,
+    };
+}
+
+fn generateMulticastBoundaryScenario(
+    allocator: std.mem.Allocator,
+    options: ScenarioOptions,
+) err.Error!Scenario {
+    if (options.limits.max_frames == 0) return err.Error.InvalidParameter;
+    const max_frames_u64 = std.math.cast(u64, options.limits.max_frames) orelse
+        std.math.maxInt(u64);
+    if (@as(u64, options.truncate) > max_frames_u64 or
+        @as(u64, options.duplicate) > max_frames_u64 or
+        @as(u64, options.reorder) > max_frames_u64)
+    {
+        return err.Error.InvalidParameter;
+    }
+
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+    var rng = SplitMix64.init(options.seed);
+
+    const ipv4_report_host = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const ipv4_egress_host = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 });
+    const ipv4_source_a = ip.Ipv4Address.fromBytes(.{ 10, 0, 0, 2 });
+    const ipv4_source_b = ip.Ipv4Address.fromBytes(.{ 10, 0, 0, 3 });
+    const ipv4_source_c = ip.Ipv4Address.fromBytes(.{ 10, 0, 0, 4 });
+    const ipv4_group_a = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const ipv4_group_b = ip.Ipv4Address.fromBytes(.{ 239, 2, 2, 2 });
+    const ipv4_group_c = ip.Ipv4Address.fromBytes(.{ 239, 3, 3, 3 });
+    const ipv6_host = ip.Ipv6Address.fromGroups(
+        .{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 },
+    );
+    const ipv6_source = ip.Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x10 },
+    );
+    const ipv6_group = ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    const host_a_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x11 },
+    );
+    const host_b_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x12 },
+    );
+    const host_c_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x13 },
+    );
+    const host_d_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x14 },
+    );
+    const router_egress_mac = ethernet.EthernetAddress.fromBytes(
+        .{ 0x02, 0, 0, 0, 0, 0x99 },
+    );
+
+    const igmp_sources_a = [_]ip.Ipv4Address{ipv4_source_a};
+    const igmp_records = [_]igmp.GroupRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = ipv4_group_a,
+        .sources = &igmp_sources_a,
+    }};
+    const igmp_report = try igmp.encode(scratch, .{ .report_v3 = .{
+        .records = &igmp_records,
+    } }, .{});
+    const mld_sources = [_]ip.Ipv6Address{ipv6_source};
+    const mld_records = [_]mld.AddressRecord{.{
+        .record_type = .mode_is_include,
+        .multicast_address = ipv6_group,
+        .sources = &mld_sources,
+    }};
+    const mld_report = try mld.encodeWithIpv6Pseudo(
+        scratch,
+        .{ .report_v2 = .{ .records = &mld_records } },
+        .{
+            .source = ipv6_host,
+            .destination = mld.all_mldv2_routers,
         },
+        .{},
+    );
+
+    var builder = MulticastScenarioBuilder{ .allocator = scratch };
+    try builder.appendIgmp(
+        0,
+        ipv4_report_host,
+        igmp.all_igmpv3_routers,
+        host_a_mac,
+        igmp_report,
+        0,
+        .report,
+        "nz-lab:multicast=boundary-igmp-membership-ingress",
+        false,
+    );
+    try builder.appendIgmp(
+        1,
+        ipv4_egress_host,
+        igmp.all_igmpv3_routers,
+        host_b_mac,
+        igmp_report,
+        2 * std.time.ns_per_ms,
+        .report,
+        "nz-lab:multicast=boundary-igmp-membership-egress",
+        false,
+    );
+
+    try builder.appendIpv4Data(
+        0,
+        3_100,
+        ipv4_source_a,
+        ipv4_group_a,
+        host_a_mac,
+        ipv4MulticastMac(ipv4_group_a),
+        16,
+        5_000,
+        5_380,
+        "nz-boundary-ipv4-routed",
+        10 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-ipv4-ingress",
+        false,
+    );
+    try builder.appendIpv4Data(
+        1,
+        3_100,
+        ipv4_source_a,
+        ipv4_group_a,
+        router_egress_mac,
+        ipv4MulticastMac(ipv4_group_a),
+        15,
+        5_000,
+        5_380,
+        "nz-boundary-ipv4-routed",
+        15 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-ipv4-egress",
+        false,
+    );
+    try builder.appendIpv4Data(
+        0,
+        3_100,
+        ipv4_source_a,
+        ipv4_group_a,
+        host_a_mac,
+        ipv4MulticastMac(ipv4_group_a),
+        16,
+        5_000,
+        5_380,
+        "nz-boundary-ipv4-routed",
+        16 * std.time.ns_per_ms,
+        .retransmission,
+        "nz-lab:multicast=boundary-capture-duplicate-ingress",
+        true,
+    );
+    try builder.appendIpv4Data(
+        1,
+        3_100,
+        ipv4_source_a,
+        ipv4_group_a,
+        router_egress_mac,
+        ipv4MulticastMac(ipv4_group_a),
+        15,
+        5_000,
+        5_380,
+        "nz-boundary-ipv4-routed",
+        17 * std.time.ns_per_ms,
+        .retransmission,
+        "nz-lab:multicast=boundary-capture-duplicate-egress",
+        true,
+    );
+
+    try builder.appendMld(
+        0,
+        ipv6_host,
+        mld.all_mldv2_routers,
+        host_b_mac,
+        mld_report,
+        20 * std.time.ns_per_ms,
+        .report,
+        "nz-lab:multicast=boundary-mld-membership-ingress",
+        false,
+    );
+    try builder.appendIpv6Data(
+        0,
+        ipv6_source,
+        ipv6_group,
+        host_b_mac,
+        ipv6MulticastMac(ipv6_group),
+        64,
+        6_000,
+        5_380,
+        "nz-boundary-ipv6-routed",
+        30 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-ipv6-ingress",
+        false,
+    );
+    try builder.appendIpv6Data(
+        1,
+        ipv6_source,
+        ipv6_group,
+        router_egress_mac,
+        ipv6MulticastMac(ipv6_group),
+        63,
+        6_000,
+        5_380,
+        "nz-boundary-ipv6-routed",
+        35 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-ipv6-egress",
+        false,
+    );
+
+    try builder.appendIpv4Data(
+        0,
+        3_101,
+        ipv4_source_b,
+        ipv4_group_b,
+        host_c_mac,
+        ipv4MulticastMac(ipv4_group_b),
+        8,
+        5_001,
+        5_380,
+        "nz-boundary-ipv4-bridged",
+        40 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-bridged-ingress",
+        false,
+    );
+    try builder.appendIpv4Data(
+        1,
+        3_101,
+        ipv4_source_b,
+        ipv4_group_b,
+        host_c_mac,
+        ipv4MulticastMac(ipv4_group_b),
+        8,
+        5_001,
+        5_380,
+        "nz-boundary-ipv4-bridged",
+        44 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-bridged-egress",
+        false,
+    );
+    try builder.appendIpv4Data(
+        0,
+        3_102,
+        ipv4_source_c,
+        ipv4_group_c,
+        host_d_mac,
+        ipv4MulticastMac(ipv4_group_c),
+        4,
+        5_002,
+        5_380,
+        "nz-boundary-ipv4-inconsistent",
+        50 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-inconsistent-ingress",
+        false,
+    );
+    try builder.appendIpv4Data(
+        1,
+        3_102,
+        ipv4_source_c,
+        ipv4_group_c,
+        router_egress_mac,
+        ipv4MulticastMac(ipv4_group_c),
+        4,
+        5_002,
+        5_380,
+        "nz-boundary-ipv4-inconsistent",
+        54 * std.time.ns_per_ms,
+        .data,
+        "nz-lab:multicast=boundary-inconsistent-egress",
+        false,
+    );
+
+    const faults = try applyMulticastFaults(
+        scratch,
+        &builder.events,
+        &rng,
+        options,
+        true,
+    );
+    const bytes = try writeMulticastBoundaryCapture(
+        allocator,
+        options.limits,
+        builder.events.items,
+    );
+    errdefer allocator.free(bytes);
+    return .{
+        .bytes = bytes,
+        .sha256 = sha256(bytes),
+        .seed = options.seed,
+        .profile = .multicast_boundary,
+        .client_ip = ipv4_report_host,
+        .server_ip = ipv4_source_a,
+        .client_port = 0,
+        .server_port = 0,
+        .multicast = .{
+            .ipv4_host = ipv4_report_host,
+            .ipv4_querier = ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 }),
+            .ipv6_host = ipv6_host,
+            .ipv6_querier = ip.Ipv6Address.fromGroups(
+                .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+            ),
+            .igmp_groups = 3,
+            .mld_groups = 1,
+            .boundary_paths = 4,
+        },
+        .frames = @intCast(builder.events.items.len),
+        .faults = faults,
     };
 }
 
@@ -1109,6 +1354,7 @@ const MulticastScenarioBuilder = struct {
 
     fn appendIgmp(
         self: *@This(),
+        interface_id: u32,
         source: ip.Ipv4Address,
         destination: ip.Ipv4Address,
         source_mac: ethernet.EthernetAddress,
@@ -1139,11 +1385,19 @@ const MulticastScenarioBuilder = struct {
             .source = source_mac,
             .ether_type = .ipv4,
         }).encodeWithPayload(self.allocator, ip_bytes);
-        try self.append(frame, timestamp_ns, tag, comment, droppable);
+        try self.append(
+            interface_id,
+            frame,
+            timestamp_ns,
+            tag,
+            comment,
+            droppable,
+        );
     }
 
     fn appendMld(
         self: *@This(),
+        interface_id: u32,
         source: ip.Ipv6Address,
         destination: ip.Ipv6Address,
         source_mac: ethernet.EthernetAddress,
@@ -1167,11 +1421,130 @@ const MulticastScenarioBuilder = struct {
             .source = source_mac,
             .ether_type = .ipv6,
         }).encodeWithPayload(self.allocator, ip_bytes);
-        try self.append(frame, timestamp_ns, tag, comment, droppable);
+        try self.append(
+            interface_id,
+            frame,
+            timestamp_ns,
+            tag,
+            comment,
+            droppable,
+        );
+    }
+
+    fn appendIpv4Data(
+        self: *@This(),
+        interface_id: u32,
+        identification: u16,
+        source: ip.Ipv4Address,
+        destination: ip.Ipv4Address,
+        source_mac: ethernet.EthernetAddress,
+        destination_mac: ethernet.EthernetAddress,
+        ttl: u8,
+        source_port: u16,
+        destination_port: u16,
+        payload: []const u8,
+        timestamp_ns: u64,
+        tag: EventTag,
+        comment: []const u8,
+        droppable: bool,
+    ) err.Error!void {
+        const udp_bytes = try (udp_pkt.UdpDatagram{
+            .source_port = source_port,
+            .destination_port = destination_port,
+            .length = null,
+            .checksum = null,
+            .payload = payload,
+        }).encodeWithIpv4Pseudo(
+            self.allocator,
+            source,
+            destination,
+            .udp,
+        );
+        const ip_bytes = try (ipv4.Ipv4Packet{
+            .type_of_service = 0,
+            .identification = identification,
+            .dont_fragment = true,
+            .more_fragments = false,
+            .fragment_offset = 0,
+            .time_to_live = ttl,
+            .protocol = .udp,
+            .header_checksum = null,
+            .source = source,
+            .destination = destination,
+            .options = &.{},
+            .total_length = null,
+            .internet_header_length = null,
+        }).encodeWithPayload(self.allocator, udp_bytes);
+        const frame = try (ethernet_pkt.EthernetFrame{
+            .destination = destination_mac,
+            .source = source_mac,
+            .ether_type = .ipv4,
+        }).encodeWithPayload(self.allocator, ip_bytes);
+        try self.append(
+            interface_id,
+            frame,
+            timestamp_ns,
+            tag,
+            comment,
+            droppable,
+        );
+    }
+
+    fn appendIpv6Data(
+        self: *@This(),
+        interface_id: u32,
+        source: ip.Ipv6Address,
+        destination: ip.Ipv6Address,
+        source_mac: ethernet.EthernetAddress,
+        destination_mac: ethernet.EthernetAddress,
+        hop_limit: u8,
+        source_port: u16,
+        destination_port: u16,
+        payload: []const u8,
+        timestamp_ns: u64,
+        tag: EventTag,
+        comment: []const u8,
+        droppable: bool,
+    ) err.Error!void {
+        const udp_bytes = try (udp_pkt.UdpDatagram{
+            .source_port = source_port,
+            .destination_port = destination_port,
+            .length = null,
+            .checksum = null,
+            .payload = payload,
+        }).encodeWithIpv6Pseudo(
+            self.allocator,
+            source,
+            destination,
+            17,
+        );
+        const ip_bytes = try (ipv6.Ipv6Packet{
+            .traffic_class = 0,
+            .flow_label = 0,
+            .next_header = 17,
+            .hop_limit = hop_limit,
+            .source = source,
+            .destination = destination,
+            .payload = udp_bytes,
+        }).encode(self.allocator);
+        const frame = try (ethernet_pkt.EthernetFrame{
+            .destination = destination_mac,
+            .source = source_mac,
+            .ether_type = .ipv6,
+        }).encodeWithPayload(self.allocator, ip_bytes);
+        try self.append(
+            interface_id,
+            frame,
+            timestamp_ns,
+            tag,
+            comment,
+            droppable,
+        );
     }
 
     fn append(
         self: *@This(),
+        interface_id: u32,
         frame: []const u8,
         timestamp_ns: u64,
         tag: EventTag,
@@ -1182,10 +1555,13 @@ const MulticastScenarioBuilder = struct {
             .frame = frame,
             .captured_length = frame.len,
             .timestamp_ns = timestamp_ns,
+            .interface_id = interface_id,
             .comment = comment,
             .tag = tag,
             .droppable = droppable,
-            .can_truncate = tag == .report or tag == .retransmission,
+            .can_truncate = tag == .report or
+                tag == .retransmission or
+                tag == .data,
         }) catch return err.Error.OutOfMemory;
     }
 };
@@ -1193,10 +1569,11 @@ const MulticastScenarioBuilder = struct {
 fn multicastCandidateCount(
     events: []const Event,
     truncatable_only: bool,
+    include_data: bool,
 ) usize {
     var count: usize = 0;
     for (events) |event| {
-        if (event.tag != .report and event.tag != .retransmission) continue;
+        if (!isMulticastFaultCandidate(event, include_data)) continue;
         if (truncatable_only and !event.can_truncate) continue;
         count += 1;
     }
@@ -1207,15 +1584,176 @@ fn multicastCandidateIndex(
     events: []const Event,
     wanted: usize,
     truncatable_only: bool,
+    include_data: bool,
 ) usize {
     var seen: usize = 0;
     for (events, 0..) |event, index| {
-        if (event.tag != .report and event.tag != .retransmission) continue;
+        if (!isMulticastFaultCandidate(event, include_data)) continue;
         if (truncatable_only and !event.can_truncate) continue;
         if (seen == wanted) return index;
         seen += 1;
     }
     return 0;
+}
+
+fn isMulticastFaultCandidate(event: Event, include_data: bool) bool {
+    return event.tag == .report or
+        event.tag == .retransmission or
+        (include_data and event.tag == .data);
+}
+
+fn applyMulticastFaults(
+    allocator: std.mem.Allocator,
+    events: *std.ArrayList(Event),
+    rng: *SplitMix64,
+    options: ScenarioOptions,
+    include_data: bool,
+) err.Error!FaultSummary {
+    var truncated_applied: u32 = 0;
+    for (0..options.truncate) |_| {
+        const candidate_count = multicastCandidateCount(
+            events.items,
+            true,
+            include_data,
+        );
+        if (candidate_count == 0) break;
+        const source_index = multicastCandidateIndex(
+            events.items,
+            @intCast(rng.next() % candidate_count),
+            true,
+            include_data,
+        );
+        const source = events.items[source_index];
+        if (source.captured_length <= 16) continue;
+        const truncated_length = @max(@as(usize, 14), source.captured_length / 2);
+        if (truncated_length >= source.captured_length) continue;
+        const inserted = Event{
+            .frame = source.frame,
+            .captured_length = truncated_length,
+            .timestamp_ns = source.timestamp_ns -| 1_000_000,
+            .interface_id = source.interface_id,
+            .original_length = @intCast(source.captured_length),
+            .comment = "nz-lab:fault=truncate",
+            .tag = .truncated_copy,
+            .droppable = false,
+            .can_truncate = false,
+        };
+        events.insert(allocator, source_index, inserted) catch
+            return err.Error.OutOfMemory;
+        truncated_applied += 1;
+        if (events.items.len > options.limits.max_frames) {
+            return err.Error.InvalidParameter;
+        }
+    }
+
+    var duplicated_applied: u32 = 0;
+    for (0..options.duplicate) |_| {
+        const candidate_count = multicastCandidateCount(
+            events.items,
+            false,
+            include_data,
+        );
+        if (candidate_count == 0) break;
+        const source_index = multicastCandidateIndex(
+            events.items,
+            @intCast(rng.next() % candidate_count),
+            false,
+            include_data,
+        );
+        const source = events.items[source_index];
+        events.append(allocator, .{
+            .frame = source.frame,
+            .captured_length = source.captured_length,
+            .timestamp_ns = source.timestamp_ns + 3_000_000,
+            .interface_id = source.interface_id,
+            .original_length = source.original_length,
+            .comment = "nz-lab:fault=duplicate",
+            .tag = .duplicate,
+            .droppable = false,
+            .can_truncate = false,
+        }) catch return err.Error.OutOfMemory;
+        duplicated_applied += 1;
+        if (events.items.len > options.limits.max_frames) {
+            return err.Error.InvalidParameter;
+        }
+    }
+
+    var delayed_count: u32 = 0;
+    const delay_candidates = multicastCandidateCount(
+        events.items,
+        false,
+        include_data,
+    );
+    if (options.delay_ms > 0 and delay_candidates > 0) {
+        const target_index = multicastCandidateIndex(
+            events.items,
+            @intCast(rng.next() % delay_candidates),
+            false,
+            include_data,
+        );
+        const delay_ns: u64 = @as(u64, options.delay_ms) * std.time.ns_per_ms;
+        events.items[target_index].timestamp_ns +|= delay_ns;
+        if (events.items[target_index].comment == null) {
+            events.items[target_index].comment = "nz-lab:fault=delay";
+        }
+        delayed_count = 1;
+    }
+
+    var dropped_count: u32 = 0;
+    for (0..options.drop) |_| {
+        var found: ?usize = null;
+        var index = events.items.len;
+        while (index > 0) {
+            index -= 1;
+            if (events.items[index].droppable) {
+                found = index;
+                break;
+            }
+        }
+        const drop_index = found orelse return err.Error.InvalidParameter;
+        _ = events.orderedRemove(drop_index);
+        dropped_count += 1;
+    }
+
+    var reordered_count: u32 = 0;
+    if (events.items.len >= 3) {
+        for (0..options.reorder) |_| {
+            const span = events.items.len - 2;
+            const offset: usize = @intCast(rng.next() % span);
+            var index = 1 + offset;
+            var attempts: usize = 0;
+            while (attempts < span) : (attempts += 1) {
+                const left = events.items[index];
+                const right = events.items[index + 1];
+                if (left.timestamp_ns != right.timestamp_ns) {
+                    std.mem.swap(
+                        Event,
+                        &events.items[index],
+                        &events.items[index + 1],
+                    );
+                    reordered_count += 1;
+                    break;
+                }
+                index = 1 + ((index - 1 + 1) % span);
+            }
+        }
+    }
+
+    if (events.items.len > options.limits.max_frames) {
+        return err.Error.InvalidParameter;
+    }
+    var retransmitted: u32 = 0;
+    for (events.items) |event| {
+        if (event.tag == .retransmission) retransmitted += 1;
+    }
+    return .{
+        .dropped = dropped_count,
+        .delayed = delayed_count,
+        .duplicated = duplicated_applied,
+        .reordered = reordered_count,
+        .truncated = truncated_applied,
+        .retransmitted = retransmitted,
+    };
 }
 
 fn ipv4MulticastMac(address: ip.Ipv4Address) ethernet.EthernetAddress {
@@ -1258,6 +1796,7 @@ const Event = struct {
     frame: []const u8,
     captured_length: usize,
     timestamp_ns: u64,
+    interface_id: u32 = 0,
     original_length: ?u32 = null,
     comment: ?[]const u8 = null,
     tag: EventTag,
@@ -1444,7 +1983,48 @@ fn writeScenarioCapture(
     });
     for (events) |event| {
         try capture_builder.writePacket(.{
-            .interface_id = 0,
+            .interface_id = event.interface_id,
+            .timestamp = base_timestamp_ns + event.timestamp_ns,
+            .data = event.frame[0..event.captured_length],
+            .original_length = event.original_length,
+            .comment = event.comment,
+        });
+    }
+    return capture_builder.finish();
+}
+
+fn writeMulticastBoundaryCapture(
+    allocator: std.mem.Allocator,
+    limits: Limits,
+    events: []const Event,
+) err.Error![]u8 {
+    var capture_builder = pcapng.Builder.init(allocator, limits.pcapngLimits());
+    defer capture_builder.deinit();
+    _ = try capture_builder.writeSection(.{
+        .comment = "nz deterministic multicast boundary lab scenario",
+        .hardware = "nz deterministic lab",
+        .os = "portable",
+        .user_application = "nz lab",
+    });
+    _ = try capture_builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65535,
+        .name = "lan0",
+        .description = "boundary ingress synthetic link",
+        .os = "nz-lab",
+        .timestamp_resolution = .nanoseconds(),
+    });
+    _ = try capture_builder.writeInterface(.{
+        .link_type = .ethernet,
+        .snap_length = 65535,
+        .name = "wan0",
+        .description = "boundary egress synthetic link",
+        .os = "nz-lab",
+        .timestamp_resolution = .nanoseconds(),
+    });
+    for (events) |event| {
+        try capture_builder.writePacket(.{
+            .interface_id = event.interface_id,
             .timestamp = base_timestamp_ns + event.timestamp_ns,
             .data = event.frame[0..event.captured_length],
             .original_length = event.original_length,
@@ -1538,6 +2118,7 @@ fn analyzeOwnedCapture(
         .flows = data.flows,
         .dhcp6_exchanges = data.dhcp6_exchanges,
         .multicast_groups = data.multicast_groups,
+        .multicast_paths = data.multicast_paths,
         .metrics = data.metrics,
     };
 }
@@ -1546,6 +2127,7 @@ const AnalysisData = struct {
     flows: []FlowSummary,
     dhcp6_exchanges: []Dhcp6ExchangeSummary,
     multicast_groups: []MulticastGroupSummary,
+    multicast_paths: []MulticastPathSummary,
     metrics: Metrics,
 };
 
@@ -1647,6 +2229,33 @@ const MulticastGroupBuild = struct {
 
 const MulticastFingerprintKey = struct {
     digest: [32]u8,
+    interface_index: usize,
+};
+
+const MulticastMembershipKey = struct {
+    interface_index: usize,
+    group: MulticastGroupKey,
+};
+
+const MulticastPathKey = struct {
+    digest: [32]u8,
+};
+
+const MulticastPathHopBuild = struct {
+    interface_index: usize,
+    interface_name: ?[]const u8,
+    frame_index: usize,
+    timestamp_ns: u64,
+    ttl: u8,
+    source_mac: ?ethernet.EthernetAddress,
+    destination_mac: ?ethernet.EthernetAddress,
+};
+
+const MulticastPathBuild = struct {
+    source: ip.IpAddress,
+    group: ip.IpAddress,
+    transport_protocol: u8,
+    hops: std.ArrayList(MulticastPathHopBuild) = .empty,
 };
 
 const Endpoint = struct {
@@ -1761,6 +2370,12 @@ const AnalysisContext = struct {
         MulticastFingerprintKey,
         void,
     ),
+    multicast_membership: *std.AutoHashMapUnmanaged(
+        MulticastMembershipKey,
+        void,
+    ),
+    multicast_paths: *std.ArrayList(MulticastPathBuild),
+    multicast_path_map: *std.AutoHashMapUnmanaged(MulticastPathKey, usize),
     metrics: *Metrics,
 
     fn ingestPacket(
@@ -1835,6 +2450,7 @@ const AnalysisContext = struct {
         dlt: conv.Dlt,
         timestamp_ns: u64,
         frame_index: usize,
+        interface_index: usize,
     ) err.Error!void {
         const ip_bytes = extractIpBytes(dlt, frame) orelse return;
         if (ip_bytes.len == 0) return;
@@ -1847,6 +2463,7 @@ const AnalysisContext = struct {
                 .{ .v4 = decoded.packet.source },
                 timestamp_ns,
                 frame_index,
+                interface_index,
             );
         } else if (version == 6) {
             const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return;
@@ -1867,8 +2484,97 @@ const AnalysisContext = struct {
                 decoded.packet.destination,
                 timestamp_ns,
                 frame_index,
+                interface_index,
             );
         }
+    }
+
+    fn ingestMulticastPathPacket(
+        self: *AnalysisContext,
+        frame: []const u8,
+        dlt: conv.Dlt,
+        timestamp_ns: u64,
+        frame_index: usize,
+        interface_index: usize,
+        interface_name: ?[]const u8,
+    ) err.Error!void {
+        const ip_bytes = extractIpBytes(dlt, frame) orelse return;
+        if (ip_bytes.len == 0) return;
+        const version = ip_bytes[0] >> 4;
+        var source: ip.IpAddress = undefined;
+        var group: ip.IpAddress = undefined;
+        var transport_protocol: u8 = undefined;
+        var ttl: u8 = undefined;
+        var upper_payload: []const u8 = undefined;
+
+        if (version == 4) {
+            const decoded = ipv4.Ipv4Packet.decode(ip_bytes) catch return;
+            if (!isIpv4Multicast(decoded.packet.destination)) return;
+            const protocol = decoded.packet.resolvedProtocol().asU8();
+            if (protocol == 2) return;
+            source = .{ .v4 = decoded.packet.source };
+            group = .{ .v4 = decoded.packet.destination };
+            transport_protocol = protocol;
+            ttl = decoded.packet.time_to_live;
+            upper_payload = decoded.payload;
+        } else if (version == 6) {
+            const decoded = ipv6.Ipv6Packet.decode(ip_bytes) catch return;
+            if (!isIpv6Multicast(decoded.packet.destination)) return;
+            const scan = ipv6.scanExtensions(
+                decoded.packet.next_header,
+                decoded.packet.payload,
+            ) catch return;
+            if (scan.has_fragment_header or scan.next_protocol == 58) return;
+            source = .{ .v6 = decoded.packet.source };
+            group = .{ .v6 = decoded.packet.destination };
+            transport_protocol = scan.next_protocol;
+            ttl = decoded.packet.hop_limit;
+            upper_payload = decoded.packet.payload[scan.payload_offset..];
+        } else {
+            return;
+        }
+
+        const digest = multicastPathDigest(
+            version,
+            transport_protocol,
+            source,
+            group,
+            upper_payload,
+        );
+        const key: MulticastPathKey = .{ .digest = digest };
+        const gop = self.multicast_path_map.getOrPut(
+            self.allocator,
+            key,
+        ) catch return err.Error.OutOfMemory;
+        if (!gop.found_existing) {
+            if (self.multicast_paths.items.len >=
+                self.limits.max_multicast_paths)
+            {
+                _ = self.multicast_path_map.remove(key);
+                return err.Error.InvalidParameter;
+            }
+            const index = self.multicast_paths.items.len;
+            self.multicast_paths.append(self.allocator, .{
+                .source = source,
+                .group = group,
+                .transport_protocol = transport_protocol,
+            }) catch return err.Error.OutOfMemory;
+            gop.value_ptr.* = index;
+        }
+        const path = &self.multicast_paths.items[gop.value_ptr.*];
+        for (path.hops.items) |hop| {
+            if (hop.interface_index == interface_index) return;
+        }
+        const macs = extractEthernetMacs(dlt, frame);
+        path.hops.append(self.allocator, .{
+            .interface_index = interface_index,
+            .interface_name = interface_name,
+            .frame_index = frame_index,
+            .timestamp_ns = timestamp_ns,
+            .ttl = ttl,
+            .source_mac = if (macs) |value| value.source else null,
+            .destination_mac = if (macs) |value| value.destination else null,
+        }) catch return err.Error.OutOfMemory;
     }
 
     fn ingestIgmp(
@@ -1877,6 +2583,7 @@ const AnalysisContext = struct {
         source: ip.IpAddress,
         timestamp_ns: u64,
         frame_index: usize,
+        interface_index: usize,
     ) err.Error!void {
         self.metrics.igmp_messages += 1;
         var packet = igmp.decode(self.allocator, payload, .{}) catch {
@@ -1892,7 +2599,12 @@ const AnalysisContext = struct {
         const legacy = version != null and version.? < 3;
         if (legacy) self.metrics.igmp_legacy_messages += 1;
         const retransmission = if (checksum_valid)
-            try self.markMulticastFingerprint(.igmp, source, payload)
+            try self.markMulticastFingerprint(
+                .igmp,
+                source,
+                payload,
+                interface_index,
+            )
         else
             false;
         if (retransmission) self.metrics.igmp_retransmissions += 1;
@@ -1948,6 +2660,7 @@ const AnalysisContext = struct {
                     version,
                     timestamp_ns,
                     frame_index,
+                    interface_index,
                     std.meta.activeTag(packet) == .leave_v2,
                     checksum_valid,
                     retransmission,
@@ -1972,6 +2685,18 @@ const AnalysisContext = struct {
                     {
                         group.change_records += 1;
                     }
+                    if (checksum_valid and
+                        recordTypeProvidesMembership(
+                            record.record_type,
+                            record.sources.len,
+                        ))
+                    {
+                        try self.markMulticastMembership(
+                            interface_index,
+                            .igmp,
+                            .{ .v4 = record.multicast_address },
+                        );
+                    }
                     if (!checksum_valid) group.invalid_messages += 1;
                     if (retransmission) group.retransmissions += 1;
                 }
@@ -1987,6 +2712,7 @@ const AnalysisContext = struct {
         destination: ip.Ipv6Address,
         timestamp_ns: u64,
         frame_index: usize,
+        interface_index: usize,
     ) err.Error!void {
         self.metrics.mld_messages += 1;
         var packet = mld.decode(self.allocator, payload, .{}) catch {
@@ -2010,6 +2736,7 @@ const AnalysisContext = struct {
                 .mld,
                 .{ .v6 = source },
                 payload,
+                interface_index,
             )
         else
             false;
@@ -2066,6 +2793,7 @@ const AnalysisContext = struct {
                     version,
                     timestamp_ns,
                     frame_index,
+                    interface_index,
                     std.meta.activeTag(packet) == .done_v1,
                     checksum_valid,
                     retransmission,
@@ -2089,6 +2817,18 @@ const AnalysisContext = struct {
                         record.record_type.isSourceListChange())
                     {
                         group.change_records += 1;
+                    }
+                    if (checksum_valid and
+                        recordTypeProvidesMembership(
+                            record.record_type,
+                            record.sources.len,
+                        ))
+                    {
+                        try self.markMulticastMembership(
+                            interface_index,
+                            .mld,
+                            .{ .v6 = record.multicast_address },
+                        );
                     }
                     if (!checksum_valid) group.invalid_messages += 1;
                     if (retransmission) group.retransmissions += 1;
@@ -2153,6 +2893,7 @@ const AnalysisContext = struct {
         protocol: MulticastProtocol,
         source: ip.IpAddress,
         payload: []const u8,
+        interface_index: usize,
     ) err.Error!bool {
         var hasher = Sha256.init(.{});
         const protocol_tag = [_]u8{
@@ -2166,7 +2907,10 @@ const AnalysisContext = struct {
         hasher.update(payload);
         var digest: [32]u8 = undefined;
         hasher.final(&digest);
-        const key: MulticastFingerprintKey = .{ .digest = digest };
+        const key: MulticastFingerprintKey = .{
+            .digest = digest,
+            .interface_index = interface_index,
+        };
         if (self.multicast_fingerprints.contains(key)) return true;
         if (self.multicast_fingerprints.count() >=
             self.limits.max_multicast_fingerprints)
@@ -2179,6 +2923,22 @@ const AnalysisContext = struct {
             {},
         ) catch return err.Error.OutOfMemory;
         return false;
+    }
+
+    fn markMulticastMembership(
+        self: *AnalysisContext,
+        interface_index: usize,
+        protocol: MulticastProtocol,
+        address: ip.IpAddress,
+    ) err.Error!void {
+        self.multicast_membership.put(
+            self.allocator,
+            .{
+                .interface_index = interface_index,
+                .group = MulticastGroupKey.fromIpAddress(protocol, address),
+            },
+            {},
+        ) catch return err.Error.OutOfMemory;
     }
 
     fn recordMulticastQuery(
@@ -2214,6 +2974,7 @@ const AnalysisContext = struct {
         version: ?u8,
         timestamp_ns: u64,
         frame_index: usize,
+        interface_index: usize,
         leave: bool,
         checksum_valid: bool,
         retransmission: bool,
@@ -2231,6 +2992,13 @@ const AnalysisContext = struct {
             group.change_records += 1;
         } else {
             group.current_state_records += 1;
+            if (checksum_valid) {
+                try self.markMulticastMembership(
+                    interface_index,
+                    protocol,
+                    address,
+                );
+            }
         }
         if (!checksum_valid) group.invalid_messages += 1;
         if (retransmission) group.retransmissions += 1;
@@ -2430,6 +3198,17 @@ fn analyzeCapture(
         void,
     ) = .empty;
     defer multicast_fingerprints.deinit(allocator);
+    var multicast_membership: std.AutoHashMapUnmanaged(
+        MulticastMembershipKey,
+        void,
+    ) = .empty;
+    defer multicast_membership.deinit(allocator);
+    var multicast_path_builds: std.ArrayList(MulticastPathBuild) = .empty;
+    var multicast_path_map: std.AutoHashMapUnmanaged(
+        MulticastPathKey,
+        usize,
+    ) = .empty;
+    defer multicast_path_map.deinit(allocator);
     var context = AnalysisContext{
         .allocator = allocator,
         .limits = limits,
@@ -2440,12 +3219,16 @@ fn analyzeCapture(
         .multicast_groups = &multicast_group_builds,
         .multicast_map = &multicast_group_map,
         .multicast_fingerprints = &multicast_fingerprints,
+        .multicast_membership = &multicast_membership,
+        .multicast_paths = &multicast_path_builds,
+        .multicast_path_map = &multicast_path_map,
         .metrics = &metrics,
     };
 
     for (capture.packets, 0..) |packet, packet_index| {
         if (packet.data.len > limits.max_frame_bytes) return err.Error.InvalidParameter;
-        if (packet.original_length > packet.data.len) metrics.truncated_frames += 1;
+        const truncated = packet.original_length > packet.data.len;
+        if (truncated) metrics.truncated_frames += 1;
         const timestamp = capture.timestampNanoseconds(packet) orelse
             std.math.maxInt(u64);
         const interface = capture.interfaceForPacket(packet);
@@ -2477,7 +3260,18 @@ fn analyzeCapture(
                     dlt,
                     timestamp,
                     packet_index,
+                    packet.interface_index,
                 );
+                if (!truncated) {
+                    try context.ingestMulticastPathPacket(
+                        packet.data,
+                        dlt,
+                        timestamp,
+                        packet_index,
+                        packet.interface_index,
+                        interface.name,
+                    );
+                }
             },
             .packet => |assembled| {
                 metrics.reassembled_ip_packets += 1;
@@ -2493,7 +3287,18 @@ fn analyzeCapture(
                     dlt,
                     timestamp,
                     packet_index,
+                    packet.interface_index,
                 );
+                if (!truncated) {
+                    try context.ingestMulticastPathPacket(
+                        assembled,
+                        dlt,
+                        timestamp,
+                        packet_index,
+                        packet.interface_index,
+                        interface.name,
+                    );
+                }
             },
             .pending => {},
             .rejected => metrics.rejected_ip_fragments += 1,
@@ -2567,12 +3372,149 @@ fn analyzeCapture(
         };
     }
     metrics.multicast_group_count = @intCast(multicast_summaries.len);
+
+    var multicast_path_count: usize = 0;
+    for (multicast_path_builds.items) |*build| {
+        if (build.hops.items.len >= 2) multicast_path_count += 1;
+    }
+    const multicast_path_summaries = allocator.alloc(
+        MulticastPathSummary,
+        multicast_path_count,
+    ) catch return err.Error.OutOfMemory;
+    var summary_index: usize = 0;
+    for (multicast_path_builds.items) |*build| {
+        if (build.hops.items.len < 2) continue;
+        std.mem.sort(
+            MulticastPathHopBuild,
+            build.hops.items,
+            {},
+            multicastPathHopLessThan,
+        );
+        const membership_protocol: MulticastProtocol = switch (build.group) {
+            .v4 => .igmp,
+            .v6 => .mld,
+        };
+        const membership_group = MulticastGroupKey.fromIpAddress(
+            membership_protocol,
+            build.group,
+        );
+        const hops = allocator.alloc(
+            MulticastPathHop,
+            build.hops.items.len,
+        ) catch return err.Error.OutOfMemory;
+        var missing_membership_hops: u32 = 0;
+        for (build.hops.items, 0..) |hop, hop_index| {
+            const membership_observed = multicast_membership.contains(.{
+                .interface_index = hop.interface_index,
+                .group = membership_group,
+            });
+            if (!membership_observed) {
+                missing_membership_hops += 1;
+                metrics.multicast_missing_membership_hops += 1;
+            }
+            hops[hop_index] = .{
+                .interface_index = hop.interface_index,
+                .interface_name = hop.interface_name,
+                .frame_index = hop.frame_index,
+                .timestamp_ns = hop.timestamp_ns,
+                .ttl = hop.ttl,
+                .source_mac = hop.source_mac,
+                .destination_mac = hop.destination_mac,
+                .membership_observed = membership_observed,
+            };
+        }
+        const transition_count = build.hops.items.len - 1;
+        const transitions = allocator.alloc(
+            MulticastPathTransition,
+            transition_count,
+        ) catch return err.Error.OutOfMemory;
+        for (0..transition_count) |transition_index| {
+            const before = build.hops.items[transition_index];
+            const after = build.hops.items[transition_index + 1];
+            const source_mac_changed = optionalMacChanged(
+                before.source_mac,
+                after.source_mac,
+            );
+            const kind = classifyMulticastBoundary(
+                before.ttl,
+                after.ttl,
+                source_mac_changed,
+            );
+            transitions[transition_index] = .{
+                .from_hop = transition_index,
+                .to_hop = transition_index + 1,
+                .kind = kind,
+                .ttl_before = before.ttl,
+                .ttl_after = after.ttl,
+                .source_mac_changed = source_mac_changed,
+                .timestamp_delta_ns = after.timestamp_ns -| before.timestamp_ns,
+            };
+            metrics.multicast_boundary_count += 1;
+            switch (kind) {
+                .routed => metrics.multicast_routed_boundaries += 1,
+                .bridged => metrics.multicast_bridged_boundaries += 1,
+                .inconsistent => metrics.multicast_inconsistent_boundaries += 1,
+            }
+        }
+        multicast_path_summaries[summary_index] = .{
+            .source = build.source,
+            .group = build.group,
+            .transport_protocol = build.transport_protocol,
+            .hops = hops,
+            .transitions = transitions,
+            .missing_membership_hops = missing_membership_hops,
+        };
+        summary_index += 1;
+    }
+    metrics.multicast_path_count = @intCast(multicast_path_summaries.len);
     return .{
         .flows = summaries,
         .dhcp6_exchanges = dhcp6_summaries,
         .multicast_groups = multicast_summaries,
+        .multicast_paths = multicast_path_summaries,
         .metrics = metrics,
     };
+}
+
+fn multicastPathHopLessThan(
+    _: void,
+    left: MulticastPathHopBuild,
+    right: MulticastPathHopBuild,
+) bool {
+    if (left.timestamp_ns != right.timestamp_ns) {
+        return left.timestamp_ns < right.timestamp_ns;
+    }
+    return left.frame_index < right.frame_index;
+}
+
+fn optionalMacChanged(
+    before: ?ethernet.EthernetAddress,
+    after: ?ethernet.EthernetAddress,
+) ?bool {
+    if (before == null or after == null) return null;
+    return !before.?.eql(after.?);
+}
+
+fn classifyMulticastBoundary(
+    before_ttl: u8,
+    after_ttl: u8,
+    source_mac_changed: ?bool,
+) MulticastPathTransitionKind {
+    if (before_ttl > 0 and after_ttl == before_ttl - 1) {
+        if (source_mac_changed) |changed| {
+            if (changed) return .routed;
+        } else {
+            return .routed;
+        }
+    }
+    if (after_ttl == before_ttl) {
+        if (source_mac_changed) |changed| {
+            if (!changed) return .bridged;
+        } else {
+            return .bridged;
+        }
+    }
+    return .inconsistent;
 }
 
 const BuiltStream = struct {
@@ -2938,6 +3880,66 @@ fn extractIpBytes(dlt: conv.Dlt, frame: []const u8) ?[]const u8 {
         },
         else => null,
     };
+}
+
+const EthernetMacs = struct {
+    source: ethernet.EthernetAddress,
+    destination: ethernet.EthernetAddress,
+};
+
+fn extractEthernetMacs(dlt: conv.Dlt, frame: []const u8) ?EthernetMacs {
+    if (dlt != .ether) return null;
+    const decoded = ethernet_pkt.EthernetFrame.decode(frame) catch return null;
+    return .{
+        .source = decoded.frame.source,
+        .destination = decoded.frame.destination,
+    };
+}
+
+fn isIpv4Multicast(address: ip.Ipv4Address) bool {
+    return (address.octets[0] & 0xF0) == 0xE0;
+}
+
+fn isIpv6Multicast(address: ip.Ipv6Address) bool {
+    return address.octets[0] == 0xFF;
+}
+
+fn recordTypeProvidesMembership(
+    record_type: membership_pkt.RecordType,
+    source_count: usize,
+) bool {
+    return switch (record_type) {
+        .mode_is_include,
+        .allow_new_sources,
+        .change_to_include_mode,
+        => source_count != 0,
+        .mode_is_exclude, .change_to_exclude_mode => true,
+        .block_old_sources, .other => false,
+    };
+}
+
+fn multicastPathDigest(
+    version: u8,
+    protocol: u8,
+    source: ip.IpAddress,
+    group: ip.IpAddress,
+    payload: []const u8,
+) [32]u8 {
+    var hasher = Sha256.init(.{});
+    const prefix = [_]u8{ version, protocol };
+    hasher.update(&prefix);
+    switch (source) {
+        .v4 => |value| hasher.update(&value.octets),
+        .v6 => |value| hasher.update(&value.octets),
+    }
+    switch (group) {
+        .v4 => |value| hasher.update(&value.octets),
+        .v6 => |value| hasher.update(&value.octets),
+    }
+    hasher.update(payload);
+    var digest: [32]u8 = undefined;
+    hasher.final(&digest);
+    return digest;
 }
 
 fn isIpFragmentFrame(dlt: conv.Dlt, frame: []const u8) bool {
@@ -4303,6 +5305,144 @@ test "m5_multicast_scenario_deterministic_faults_and_analysis" {
             .limits = .{ .max_frames = 7 },
         }),
     );
+}
+
+test "m5_multicast_boundary_paths_and_scenario" {
+    const allocator = std.testing.allocator;
+    const baseline_options: ScenarioOptions = .{
+        .seed = 42,
+        .profile = .multicast_boundary,
+        .drop = 0,
+        .delay_ms = 0,
+        .duplicate = 0,
+        .reorder = 0,
+        .truncate = 0,
+    };
+    var baseline = try generateScenario(allocator, baseline_options);
+    defer baseline.deinit(allocator);
+    try std.testing.expectEqual(
+        ScenarioProfile.multicast_boundary,
+        baseline.profile,
+    );
+    try std.testing.expectEqual(@as(u32, 13), baseline.frames);
+    try std.testing.expectEqual(@as(u32, 4), baseline.multicast.?.boundary_paths);
+
+    var baseline_analysis = try analyze(allocator, baseline.bytes, .{});
+    defer baseline_analysis.deinit();
+    try std.testing.expectEqual(@as(usize, 4), baseline_analysis.multicast_paths.len);
+    try std.testing.expectEqual(@as(u64, 4), baseline_analysis.metrics.multicast_path_count);
+    try std.testing.expectEqual(@as(u64, 4), baseline_analysis.metrics.multicast_boundary_count);
+    try std.testing.expectEqual(@as(u64, 2), baseline_analysis.metrics.multicast_routed_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.multicast_bridged_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), baseline_analysis.metrics.multicast_inconsistent_boundaries);
+    try std.testing.expectEqual(@as(u64, 5), baseline_analysis.metrics.multicast_missing_membership_hops);
+
+    var routed_v4_found = false;
+    var routed_v6_found = false;
+    var bridged_found = false;
+    var inconsistent_found = false;
+    for (baseline_analysis.multicast_paths) |path| {
+        try std.testing.expectEqual(@as(usize, 2), path.hops.len);
+        try std.testing.expectEqual(@as(usize, 1), path.transitions.len);
+        try std.testing.expectEqual(@as(usize, 0), path.hops[0].interface_index);
+        try std.testing.expectEqual(@as(usize, 1), path.hops[1].interface_index);
+        try std.testing.expectEqualStrings("lan0", path.hops[0].interface_name.?);
+        try std.testing.expectEqualStrings("wan0", path.hops[1].interface_name.?);
+        const transition = path.transitions[0];
+        if (path.group.eql(.{
+            .v4 = ip.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 }),
+        })) {
+            routed_v4_found = true;
+            try std.testing.expectEqual(
+                MulticastPathTransitionKind.routed,
+                transition.kind,
+            );
+            try std.testing.expectEqual(@as(u8, 16), transition.ttl_before);
+            try std.testing.expectEqual(@as(u8, 15), transition.ttl_after);
+            try std.testing.expectEqual(@as(?bool, true), transition.source_mac_changed);
+            try std.testing.expect(path.hops[0].membership_observed);
+            try std.testing.expect(path.hops[1].membership_observed);
+            try std.testing.expectEqual(@as(u32, 0), path.missing_membership_hops);
+        } else if (path.group.eql(.{
+            .v6 = ip.Ipv6Address.fromGroups(
+                .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+            ),
+        })) {
+            routed_v6_found = true;
+            try std.testing.expectEqual(
+                MulticastPathTransitionKind.routed,
+                transition.kind,
+            );
+            try std.testing.expect(path.hops[0].membership_observed);
+            try std.testing.expect(!path.hops[1].membership_observed);
+            try std.testing.expectEqual(@as(u32, 1), path.missing_membership_hops);
+        } else if (path.group.eql(.{
+            .v4 = ip.Ipv4Address.fromBytes(.{ 239, 2, 2, 2 }),
+        })) {
+            bridged_found = true;
+            try std.testing.expectEqual(
+                MulticastPathTransitionKind.bridged,
+                transition.kind,
+            );
+            try std.testing.expectEqual(@as(?bool, false), transition.source_mac_changed);
+            try std.testing.expectEqual(@as(u8, 8), transition.ttl_before);
+            try std.testing.expectEqual(@as(u8, 8), transition.ttl_after);
+        } else if (path.group.eql(.{
+            .v4 = ip.Ipv4Address.fromBytes(.{ 239, 3, 3, 3 }),
+        })) {
+            inconsistent_found = true;
+            try std.testing.expectEqual(
+                MulticastPathTransitionKind.inconsistent,
+                transition.kind,
+            );
+            try std.testing.expectEqual(@as(?bool, true), transition.source_mac_changed);
+            try std.testing.expectEqual(@as(u8, 4), transition.ttl_before);
+            try std.testing.expectEqual(@as(u8, 4), transition.ttl_after);
+        }
+    }
+    try std.testing.expect(routed_v4_found);
+    try std.testing.expect(routed_v6_found);
+    try std.testing.expect(bridged_found);
+    try std.testing.expect(inconsistent_found);
+
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        analyze(allocator, baseline.bytes, .{ .max_multicast_paths = 1 }),
+    );
+
+    var first = try generateScenario(allocator, .{
+        .seed = 42,
+        .profile = .multicast_boundary,
+    });
+    defer first.deinit(allocator);
+    var second = try generateScenario(allocator, .{
+        .seed = 42,
+        .profile = .multicast_boundary,
+    });
+    defer second.deinit(allocator);
+    var other = try generateScenario(allocator, .{
+        .seed = 43,
+        .profile = .multicast_boundary,
+    });
+    defer other.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, first.bytes, second.bytes);
+    try std.testing.expect(!std.mem.eql(u8, first.bytes, other.bytes));
+    const golden_hex = std.fmt.bytesToHex(first.sha256, .lower);
+    try std.testing.expectEqualStrings(
+        "696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf",
+        &golden_hex,
+    );
+    try std.testing.expectEqual(@as(usize, 2420), first.bytes.len);
+    try std.testing.expectEqual(@as(u32, 14), first.frames);
+    try std.testing.expectEqual(@as(u32, 1), first.faults.retransmitted);
+
+    var fault_analysis = try analyze(allocator, first.bytes, .{});
+    defer fault_analysis.deinit();
+    try std.testing.expect(fault_analysis.metrics.truncated_frames >= 1);
+    try std.testing.expectEqual(@as(usize, 4), fault_analysis.multicast_paths.len);
+    try std.testing.expectEqual(@as(u64, 2), fault_analysis.metrics.multicast_routed_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), fault_analysis.metrics.multicast_bridged_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), fault_analysis.metrics.multicast_inconsistent_boundaries);
 }
 
 test "m4_filter_export_rewrite_and_resource_limits" {

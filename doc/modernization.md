@@ -11,6 +11,7 @@
   IGMP/MLD 的 M4 PCAPNG 按组聚合、协议/组过滤与回放闭环已实现；
   IANA SSM 范围策略、兼容模式禁用开关与限速结构化警告已实现；
   确定性 IGMP/MLD 场景生成与故障注入已实现；
+  多接口组播跨边界路径诊断与成员证据关联已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -431,7 +432,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   `lab.replay` 的 JSON/NDJSON 与人类输出提供逐帧 `multicast` 摘要；SDK 经
   `sdk.deterministic` 暴露组播摘要类型。
 - 组摘要与消息指纹分别受 4,096 / 65,536 默认上限约束，超限失败关闭。
-  带故障注入的确定性组播场景由单元 10 补齐；跨边界路径诊断仍未实现。详细契约见
+  带故障注入的确定性组播场景由单元 10 补齐；跨边界路径诊断由单元 11 补齐。详细契约见
   [spec/modern/m5-multicast-lab.md](../spec/modern/m5-multicast-lab.md)。
 
 **M5 单元 9 落地（SSM-aware 策略、兼容模式禁用与限速告警）**
@@ -446,7 +447,7 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   覆盖 SSM 旧版消息/排除记录、兼容禁用及新旧 Query 版本告警；默认按类型每
   1 秒最多输出一条并记录合并数，队列默认上限 64，溢出仅计数、不回滚协议
   状态。SDK 显式导出相关策略与警告类型。
-- 后续仅剩跨边界路径诊断。详细契约见
+- 跨边界路径诊断由单元 11 补齐。详细契约见
   [spec/modern/m5-multicast-ssm.md](../spec/modern/m5-multicast-ssm.md)。
 
 **M5 单元 10 落地（确定性组播场景与故障注入）**
@@ -465,6 +466,22 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   生成文件可直接经 `lab analyze|filter|replay` 验证；未知 profile 返回结构化
   `invalid_arguments`。详细契约见
   [spec/modern/m5-multicast-scenario.md](../spec/modern/m5-multicast-scenario.md)。
+
+**M5 单元 11 落地（组播跨边界路径诊断）**
+- `lab.analyze` 对多接口捕获中的组播数据报文按
+  `version || upper-protocol || source || group || upper-payload` 建立跨接口
+  证据路径；同一接口重复观测不增加 hop，IGMP/MLD 链路控制报文不参与转发
+  路径关联。
+- Hops 按时间与原始帧排序，记录接口、TTL/hop-limit、MAC 与成员报告证据；
+  相邻 hops 分类为 `routed` / `bridged` / `inconsistent`，缺失成员证据的
+  hop 单独计数但不断言为泄漏。
+- 新增 `multicast_paths`、6 个边界指标和 `max_multicast_paths` 上限；
+  `ScenarioProfile.multicast_boundary` 生成 `lan0`/`wan0` 双接口场景，默认
+  `seed=42` 为 14 帧、2,420 字节、SHA-256
+  `696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf`，
+  固定得到 4 条路径（2 routed、1 bridged、1 inconsistent）与 5 个缺失成员
+  证据 hop。详细契约见
+  [spec/modern/m5-multicast-paths.md](../spec/modern/m5-multicast-paths.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

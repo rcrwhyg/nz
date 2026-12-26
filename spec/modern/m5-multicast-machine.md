@@ -241,4 +241,5 @@ while (listener.nextDeadline()) |deadline| {
    [m5-multicast-ssm.md](m5-multicast-ssm.md)。
 3. 带故障注入的确定性组播场景已完成，见
    [m5-multicast-scenario.md](m5-multicast-scenario.md)。
-4. 后续实现跨边界路径诊断。
+4. 多接口跨边界路径诊断已完成，见
+   [m5-multicast-paths.md](m5-multicast-paths.md)。

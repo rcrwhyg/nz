@@ -191,6 +191,21 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
   `max_multicast_groups` 与 `max_multicast_fingerprints` 限制并在超限时失败关闭。
   详细契约见 [m5-multicast-lab.md](m5-multicast-lab.md)。
 
+### 组播跨边界路径诊断
+
+- 对多接口抓包中的组播数据报文建立证据路径：按
+  `SHA-256(version || upper-protocol || source || group || upper-payload)`
+  跨接口关联，同一接口重复观测不增加 hop；IGMP/MLD 链路控制报文不跨路由器
+  转发，不作为路径数据参与关联。
+- Hops 按时间和原始帧序号排序，记录接口、TTL/hop-limit、源/目的 MAC 与该接口
+  是否存在校验和有效的 IGMP/MLD 报告证据。
+- 相邻 hops 分类为 `routed`（TTL 减 1 且源 MAC 改变或不可比较）、`bridged`
+  （TTL 不变且源 MAC 不变或不可比较）或 `inconsistent`（其他证据组合）。
+- 输出只包含跨至少 2 个接口的 `multicast_paths`，并提供路径数、三类边界数、
+  缺失成员证据 hop 数等指标；`max_multicast_paths` 默认 4,096，超限失败关闭。
+- `ScenarioProfile.multicast_boundary` 生成 `lan0`/`wan0` 双接口确定性场景；
+  详细契约见 [m5-multicast-paths.md](m5-multicast-paths.md)。
+
 ## 时间轴回放
 
 - `lab.timeline` 按纳秒时间戳升序排序，时间戳相同按原始帧索引稳定排序。
@@ -217,6 +232,7 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 | DHCPv6 事务数量 | 1024 | —（库） | 新事务出现时拒绝 |
 | 组播组摘要数量 | 4,096 | —（库） | 新组出现时拒绝 |
 | 组播消息指纹数量 | 65,536 | —（库） | 新指纹出现时拒绝 |
+| 组播路径数量 | 4,096 | —（库） | 新路径出现时拒绝 |
 | 单方向流字节 | 4 MiB | `--max-flow-bytes` | TCP 重组拒绝 |
 | IP 分组 / 单组分片 | 4096 / 128 | —（库） | 重组器拒绝 |
 | IP 分片缓存 | 16 MiB | `--max-cache-bytes` | 重组器拒绝 |
@@ -229,7 +245,8 @@ CI 的 Linux/macOS 矩阵都断言 `seed=42` 默认场景为 2104 字节且 SHA-
 ### 子命令
 
 ```bash
-nz lab scenario --output out.pcapng [--profile tcp-http|multicast] \
+nz lab scenario --output out.pcapng \
+  [--profile tcp-http|multicast|multicast-boundary] \
   [--seed 42] [--json]
 nz lab analyze  --input out.pcapng [--json]
 nz lab filter   --input out.pcapng --output filtered.pcapng \
@@ -248,9 +265,9 @@ nz lab replay   --input out.pcapng [--json|--ndjson]
 
 - `nz.lab.scenario.v1`：输出路径、种子、profile、帧数、字节数、SHA-256 与
   故障注入计数；`tcp-http` 带客户端/服务端地址端口，`multicast` 带固定参与者
-  与 IGMP/MLD 组数摘要。
+  与 IGMP/MLD 组数摘要，`multicast-boundary` 另带 `boundary_paths`。
 - `nz.lab.analysis.v1`：全局指标、流数组、双向握手与 HTTP 查询字段、
-  DHCPv6 事务数组以及 IGMP/MLD 组摘要数组。
+  DHCPv6 事务数组、IGMP/MLD 组摘要数组与跨接口组播证据路径。
 - `nz.lab.filter.v1`：输入/输出路径、匹配流数、匹配组数、写入/总帧数、输出
   字节数。
 - `nz.lab.replay.v1`：单对象 `data.packets` 或 NDJSON 逐帧 `type="packet"`；
@@ -309,6 +326,8 @@ nz lab analyze --input out.pcap --json
 - [x] `m5_cli_lab_multicast_analyze_filter_and_replay`
 - [x] `m5_multicast_scenario_deterministic_faults_and_analysis`
 - [x] `m5_cli_lab_multicast_scenario_analyze_and_replay`
+- [x] `m5_multicast_boundary_paths_and_scenario`
+- [x] `m5_cli_lab_multicast_boundary_scenario_and_paths`
 
 ## 验收命令
 

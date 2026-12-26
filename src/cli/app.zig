@@ -1548,6 +1548,111 @@ test "m5_cli_lab_multicast_scenario_analyze_and_replay" {
     );
 }
 
+test "m5_cli_lab_multicast_boundary_scenario_and_paths" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const allocator = std.testing.allocator;
+    const path = try std.fs.path.join(
+        allocator,
+        &.{ ".zig-cache", "tmp", &temp.sub_path, "multicast-boundary.pcapng" },
+    );
+    defer allocator.free(path);
+    var failure: Fail = .none;
+
+    const t = try harness.TestHarness.init();
+    defer t.deinit();
+    const scenario_code = try run(
+        &t.ctx,
+        &.{
+            "lab",
+            "scenario",
+            "--profile",
+            "multicast-boundary",
+            "--output",
+            path,
+            "--seed",
+            "42",
+            "--json",
+        },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), scenario_code);
+    var scenario_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t.ctx.allocator,
+        t.stdoutText(),
+        .{},
+    );
+    defer scenario_json.deinit();
+    const data = scenario_json.value.object.get("data").?.object;
+    try std.testing.expectEqualStrings(
+        "multicast-boundary",
+        data.get("profile").?.string,
+    );
+    try std.testing.expectEqual(@as(i64, 14), data.get("frames").?.integer);
+    try std.testing.expectEqual(
+        @as(i64, 4),
+        data.get("multicast").?.object.get("boundary_paths").?.integer,
+    );
+    try std.testing.expectEqualStrings(
+        "696cdf5dbc05988d3e60abbff03acac227d9780b4ab5f52d895e34d371756fbf",
+        data.get("sha256").?.string,
+    );
+
+    const t_analyze = try harness.TestHarness.init();
+    defer t_analyze.deinit();
+    const analyze_code = try run(
+        &t_analyze.ctx,
+        &.{ "lab", "analyze", "--input", path, "--json" },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), analyze_code);
+    var analysis_json = try std.json.parseFromSlice(
+        std.json.Value,
+        t_analyze.ctx.allocator,
+        t_analyze.stdoutText(),
+        .{},
+    );
+    defer analysis_json.deinit();
+    const analysis = analysis_json.value.object.get("data").?.object;
+    try std.testing.expectEqual(@as(i64, 4), analysis.get("multicast_path_count").?.integer);
+    try std.testing.expectEqual(@as(i64, 4), analysis.get("multicast_boundary_count").?.integer);
+    try std.testing.expectEqual(@as(i64, 2), analysis.get("multicast_routed_boundaries").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analysis.get("multicast_bridged_boundaries").?.integer);
+    try std.testing.expectEqual(@as(i64, 1), analysis.get("multicast_inconsistent_boundaries").?.integer);
+    try std.testing.expectEqual(@as(i64, 5), analysis.get("multicast_missing_membership_hops").?.integer);
+    const paths = analysis.get("multicast_paths").?.array.items;
+    try std.testing.expectEqual(@as(usize, 4), paths.len);
+    var routed: usize = 0;
+    var bridged: usize = 0;
+    var inconsistent: usize = 0;
+    for (paths) |path_value| {
+        const transition = path_value.object.get("transitions").?.array.items[0].object;
+        const kind = transition.get("kind").?.string;
+        if (std.mem.eql(u8, kind, "routed")) routed += 1;
+        if (std.mem.eql(u8, kind, "bridged")) bridged += 1;
+        if (std.mem.eql(u8, kind, "inconsistent")) inconsistent += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 2), routed);
+    try std.testing.expectEqual(@as(usize, 1), bridged);
+    try std.testing.expectEqual(@as(usize, 1), inconsistent);
+
+    const t_human = try harness.TestHarness.init();
+    defer t_human.deinit();
+    const human_code = try run(
+        &t_human.ctx,
+        &.{ "lab", "analyze", "--input", path },
+        &failure,
+    );
+    try std.testing.expectEqual(@as(i32, 0), human_code);
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "multicast-path source=10.0.0.2") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, t_human.stdoutText(), "routed=1 bridged=0 inconsistent=0") != null,
+    );
+}
+
 test "m4_cli_lab_help_and_structured_errors" {
     const t = try harness.TestHarness.init();
     defer t.deinit();

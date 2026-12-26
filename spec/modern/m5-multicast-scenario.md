@@ -13,6 +13,8 @@
   - 与 M4 `lab analyze|filter|replay` 共用同一 PCAPNG 契约。
 - 非目标：真实网卡收发、任意用户提供报文脚本、跨边界路径拓扑推导、
   Querier 特定查询重传场景
+- 后续：多接口跨边界路径诊断由
+  [m5-multicast-paths.md](m5-multicast-paths.md) 补齐
 
 ## Profile 模型
 
@@ -132,4 +134,4 @@ nz lab scenario --output OUT [--profile tcp-http|multicast]
 - 确定性测试覆盖无故障基线、默认故障 golden、seed 差异、丢包上限和帧数
   上限。
 - 测试为合成 PCAPNG 与分析器闭环，不包含真实组播网卡、路由器互通或跨边界
-  路径诊断。
+  路径诊断；边界诊断由 M5 单元 11 单独验收。

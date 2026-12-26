@@ -214,5 +214,6 @@
    见 [m5-multicast-ssm.md](m5-multicast-ssm.md)。
 3. 确定性 IGMP/MLD 场景与故障注入已完成，见
    [m5-multicast-scenario.md](m5-multicast-scenario.md)。
-4. 后续实现 Querier 特定查询/Last Member Query 故障场景、跨边界路径诊断与
-   外部实现差分。
+4. 多接口跨边界路径诊断已完成，见
+   [m5-multicast-paths.md](m5-multicast-paths.md)。
+5. 后续实现 Querier 特定查询/Last Member Query 故障场景与外部实现差分。

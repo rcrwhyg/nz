@@ -175,6 +175,14 @@ pub const deterministic = struct {
     pub const MulticastFrameSummary = lab.MulticastFrameSummary;
     /// M4 的 IGMP/MLD 按组聚合摘要。
     pub const MulticastGroupSummary = lab.MulticastGroupSummary;
+    /// 组播跨边界路径转移类型。
+    pub const MulticastPathTransitionKind = lab.MulticastPathTransitionKind;
+    /// 组播路径在单个接口上的观测。
+    pub const MulticastPathHop = lab.MulticastPathHop;
+    /// 组播路径相邻观测之间的边界转移。
+    pub const MulticastPathTransition = lab.MulticastPathTransition;
+    /// 组播跨边界证据路径。
+    pub const MulticastPathSummary = lab.MulticastPathSummary;
     /// 解码后的 PCAPNG 抓包。
     pub const PcapngCapture = pcapng.Capture;
     /// 小端 PCAPNG 构造器。
@@ -273,6 +281,22 @@ test "m5_nz_net_sdk_multicast_scenario" {
     defer analysis.deinit();
     try std.testing.expectEqual(@as(usize, 7), analysis.multicast_groups.len);
     try std.testing.expectEqual(@as(usize, 0), analysis.flows.len);
+}
+
+test "m5_nz_net_sdk_multicast_boundary_paths" {
+    const allocator = std.testing.allocator;
+    var scenario = try deterministic.generateScenario(allocator, .{
+        .seed = 42,
+        .profile = deterministic.ScenarioProfile.multicast_boundary,
+    });
+    defer scenario.deinit(allocator);
+    var analysis = try deterministic.analyze(allocator, scenario.bytes, .{});
+    defer analysis.deinit();
+    const paths: []const deterministic.MulticastPathSummary = analysis.multicast_paths;
+    try std.testing.expectEqual(@as(usize, 4), paths.len);
+    try std.testing.expectEqual(@as(u64, 2), analysis.metrics.multicast_routed_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.multicast_bridged_boundaries);
+    try std.testing.expectEqual(@as(u64, 1), analysis.metrics.multicast_inconsistent_boundaries);
 }
 
 test "m5_nz_net_sdk_dhcp6" {
