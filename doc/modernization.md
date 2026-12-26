@@ -7,6 +7,7 @@
   兼容报文线格式、RFC 9279 扩展校验及 `nz proto igmp|mld` 已实现；
   监听者过滤状态、State-Change 重传、查询响应合并与 Querier 选举已实现；
   路由器成员表、Table 8/9、组/源计时器与 Last Member Query 已实现；
+  IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -401,6 +402,19 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
 - 当前不含 v1/v2/MLDv1 兼容模式、SSM-aware 策略开关与 M4 PCAPNG 聚合/
   回放。详细契约见
   [spec/modern/m5-multicast-router.md](../spec/modern/m5-multicast-router.md)。
+
+**M5 单元 7 落地（IGMPv1/v2 与 MLDv1 兼容模式）**
+- 监听者新增 Host Compatibility Mode、Older-Version-Querier Present
+  Timer、兼容模式切换取消待发 Timer，以及旧版 General/Group 查询响应和
+  IGMPv1/v2 Report/Leave、MLDv1 Report/Done 状态变更。
+- 路由器新增每组 Compatibility Mode 与 Older-Host Present Timer，自动
+  识别旧版 Report/Leave/Done 并翻译为 `IS_EX({})` / `TO_IN({})`；按
+  IGMPv1/v2、MLDv1 规则忽略 BLOCK/TO_IN 或清空 TO_EX 源列表。
+- `Config.querier_version` 支持显式 IGMPv1/v2 与 MLDv1 General Query 编码；
+  接收旧版 General Query 参与选举但不自动改变管理员配置。
+- 当前不含 SSM-aware 策略开关、速率限制告警与 M4 PCAPNG 聚合/回放。
+  详细契约见
+  [spec/modern/m5-multicast-compatibility.md](../spec/modern/m5-multicast-compatibility.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

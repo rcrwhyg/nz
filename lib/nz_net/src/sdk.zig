@@ -528,3 +528,46 @@ test "m5_nz_net_sdk_multicast_router" {
         query_action.kind,
     );
 }
+
+test "m5_nz_net_sdk_multicast_compatibility" {
+    const allocator = std.testing.allocator;
+    const config: protocol.multicast_machine.Config = .{
+        .robustness_variable = 2,
+        .query_interval_ms = 10_000,
+        .query_response_interval_ms = 1_000,
+    };
+    const group = protocol.igmp.Ipv4Address.fromBytes(.{ 239, 1, 5, 1 });
+    const source = protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    var listener = try protocol.IgmpListener.init(
+        allocator,
+        protocol.igmp.Ipv4Address.unspecified(),
+        config,
+    );
+    defer listener.deinit();
+    var join_action = (try listener.setFilter(group, .include, &.{source}, 0)).?;
+    defer join_action.deinit(allocator);
+
+    const query_wire = try protocol.igmp.encode(allocator, .{ .query_v2 = .{
+        .code = 10,
+        .group_address = protocol.igmp.Ipv4Address.unspecified(),
+    } }, .{});
+    defer allocator.free(query_wire);
+    var query = try protocol.igmp.decode(allocator, query_wire, .{});
+    defer query.deinit(allocator);
+    try listener.onLegacyQuery(
+        protocol.multicast_machine.legacyQueryFromIgmp(query).?,
+        1_000,
+    );
+    try std.testing.expectEqual(
+        protocol.multicast_machine.CompatibilityVersion.v2,
+        listener.currentCompatibilityMode(),
+    );
+    var response = (try listener.advance(listener.nextDeadline().?)).?;
+    defer response.deinit(allocator);
+    var report = try protocol.igmp.decode(allocator, response.message, .{});
+    defer report.deinit(allocator);
+    try std.testing.expectEqual(
+        std.meta.activeTag(report),
+        .report_v2,
+    );
+}

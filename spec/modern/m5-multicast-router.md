@@ -207,7 +207,6 @@
 
 ## 后续单元
 
-1. IGMPv1/v2、MLDv1 兼容模式切换与旧报文翻译。
-2. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、Querier
+1. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、Querier
    变化和 Last Member Query；接入 `lab analyze|replay`、故障注入与跨边界
    路径诊断。

@@ -53,6 +53,9 @@ fn MulticastRouter(comptime Adapter: type) type {
         group_query_remaining: u8 = 0,
         source_queries: std.ArrayList(PendingSourceQuery) = .empty,
         query_deadline_ms: ?u64 = null,
+        compat_mode: machine.CompatibilityVersion = Adapter.currentVersion(),
+        older_v1_present_deadline_ms: ?u64 = null,
+        older_v2_present_deadline_ms: ?u64 = null,
 
         fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
             self.sources.deinit(allocator);
@@ -72,6 +75,9 @@ fn MulticastRouter(comptime Adapter: type) type {
             group_query_remaining: u8,
             pending_source_queries: usize,
             query_deadline_ms: ?u64,
+            compat_mode: machine.CompatibilityVersion,
+            older_v1_present_deadline_ms: ?u64,
+            older_v2_present_deadline_ms: ?u64,
         };
 
         allocator: std.mem.Allocator,
@@ -140,6 +146,9 @@ fn MulticastRouter(comptime Adapter: type) type {
                 .group_query_remaining = entry.group_query_remaining,
                 .pending_source_queries = activePendingSourceQueries(entry),
                 .query_deadline_ms = entry.query_deadline_ms,
+                .compat_mode = entry.compat_mode,
+                .older_v1_present_deadline_ms = entry.older_v1_present_deadline_ms,
+                .older_v2_present_deadline_ms = entry.older_v2_present_deadline_ms,
             };
         }
 
@@ -153,6 +162,8 @@ fn MulticastRouter(comptime Adapter: type) type {
             for (self.groups.items) |*entry| {
                 best = minDeadline(best, entry.filter_deadline_ms);
                 best = minDeadline(best, entry.query_deadline_ms);
+                best = minDeadline(best, entry.older_v1_present_deadline_ms);
+                best = minDeadline(best, entry.older_v2_present_deadline_ms);
                 for (entry.sources.items) |source| {
                     best = minDeadline(best, source.deadline_ms);
                 }
@@ -196,6 +207,29 @@ fn MulticastRouter(comptime Adapter: type) type {
             }
         }
 
+        /// 处理旧版 Query；General Query 参与选举，特定查询按兼容模式同步计时器。
+        pub fn onLegacyQuery(
+            self: *@This(),
+            query: Adapter.LegacyQuery,
+            source_address: Address,
+            now_ms: u64,
+        ) err.Error!void {
+            try self.querier.onLegacyQuery(query, source_address, now_ms);
+            const group = query.group orelse return;
+            if (!Adapter.isValidGroup(group)) return err.Error.InvalidParameter;
+            const index = self.findGroupIndex(group) orelse return;
+            const entry = &self.groups.items[index];
+            if (entry.compat_mode != query.version) return;
+            if (entry.mode != .exclude or entry.filter_deadline_ms == null) return;
+            const count = self.config.effectiveLastMemberQueryCount();
+            const legacy_lmqt = now_ms +|
+                query.max_response_delay_ms * @as(u64, count);
+            entry.filter_deadline_ms = @min(
+                entry.filter_deadline_ms.?,
+                legacy_lmqt,
+            );
+        }
+
         /// 处理一条已解码的 v3/v2 Report。
         ///
         /// 可能立即生成特定查询动作，调用方随后通过 `advance` 逐条取出。
@@ -204,6 +238,10 @@ fn MulticastRouter(comptime Adapter: type) type {
             report: ReportMessage,
             now_ms: u64,
         ) err.Error!void {
+            if (Adapter.legacyReportEvent(report)) |legacy| {
+                try self.applyLegacyReport(legacy, now_ms);
+                return;
+            }
             const count = Adapter.reportRecordCount(report);
             var index: usize = 0;
             while (index < count) : (index += 1) {
@@ -223,6 +261,7 @@ fn MulticastRouter(comptime Adapter: type) type {
             if (self.outgoing.items.len != 0) return self.popOutgoing();
 
             while (true) {
+                self.expireGroupCompatibilityTimers(now_ms);
                 self.expireMembershipTimers(now_ms);
                 if (self.outgoing.items.len != 0) return self.popOutgoing();
 
@@ -248,6 +287,57 @@ fn MulticastRouter(comptime Adapter: type) type {
             record: ReportRecord,
             now_ms: u64,
         ) err.Error!void {
+            return self.applyReportRecordInternal(record, now_ms, false);
+        }
+
+        fn applyLegacyReport(
+            self: *@This(),
+            legacy: Adapter.LegacyReport,
+            now_ms: u64,
+        ) err.Error!void {
+            if (!Adapter.isValidGroup(legacy.group)) {
+                return err.Error.InvalidParameter;
+            }
+
+            if (legacy.kind == .report) {
+                const index = try self.getOrCreateGroup(legacy.group);
+                const entry = &self.groups.items[index];
+                refreshGroupCompatibility(entry, now_ms);
+                const interval = self.config.olderHostPresentIntervalMs();
+                switch (legacy.version) {
+                    .v1 => entry.older_v1_present_deadline_ms = now_ms +| interval,
+                    .v2 => entry.older_v2_present_deadline_ms = now_ms +| interval,
+                    .v3 => return err.Error.InvalidParameter,
+                }
+                refreshGroupCompatibility(entry, now_ms);
+                try self.applyReportRecordInternal(.{
+                    .record_type = .mode_is_exclude,
+                    .multicast_address = legacy.group,
+                    .sources = &.{},
+                }, now_ms, true);
+                return;
+            }
+
+            const index = self.findGroupIndex(legacy.group) orelse return;
+            const entry = &self.groups.items[index];
+            refreshGroupCompatibility(entry, now_ms);
+            if (!Adapter.legacyLeaveAllowed(
+                entry.compat_mode,
+                legacy.version,
+            )) return;
+            try self.applyReportRecordInternal(.{
+                .record_type = .change_to_include_mode,
+                .multicast_address = legacy.group,
+                .sources = &.{},
+            }, now_ms, true);
+        }
+
+        fn applyReportRecordInternal(
+            self: *@This(),
+            record: ReportRecord,
+            now_ms: u64,
+            bypass_compatibility: bool,
+        ) err.Error!void {
             switch (record.record_type) {
                 .mode_is_include,
                 .mode_is_exclude,
@@ -261,7 +351,25 @@ fn MulticastRouter(comptime Adapter: type) type {
             if (!Adapter.isValidGroup(record.multicast_address)) {
                 return err.Error.InvalidParameter;
             }
-            var sources = try self.normalizeSources(record.sources);
+            const compatibility = if (self.findGroupIndex(
+                record.multicast_address,
+            )) |index|
+                self.groups.items[index].compat_mode
+            else
+                Adapter.currentVersion();
+            const disposition = if (bypass_compatibility)
+                machine.RecordDisposition.process
+            else
+                Adapter.compatibilityRecordDisposition(
+                    compatibility,
+                    record.record_type,
+                );
+            if (disposition == .ignore) return;
+
+            var sources = if (disposition == .clear_sources)
+                @as(std.ArrayList(Address), .empty)
+            else
+                try self.normalizeSources(record.sources);
             defer sources.deinit(self.allocator);
             const group = record.multicast_address;
             const gmi_deadline = now_ms +| self.config.groupMembershipIntervalMs();
@@ -552,6 +660,7 @@ fn MulticastRouter(comptime Adapter: type) type {
 
             const lmqt_deadline = now_ms +| self.config.lastMemberQueryTimeMs();
             const lmqi_ms = self.config.last_member_query_interval_ms;
+            const query_version = Adapter.specificQueryVersion(entry.compat_mode);
             var built: [3]Action = undefined;
             var built_len: usize = 0;
             errdefer {
@@ -567,6 +676,7 @@ fn MulticastRouter(comptime Adapter: type) type {
                     self.allocator,
                     self.local_address,
                     self.config,
+                    query_version,
                     entry.address,
                     &.{},
                     lmqi_ms,
@@ -610,6 +720,7 @@ fn MulticastRouter(comptime Adapter: type) type {
                     self.allocator,
                     self.local_address,
                     self.config,
+                    query_version,
                     entry.address,
                     hot_sources.items,
                     lmqi_ms,
@@ -626,6 +737,7 @@ fn MulticastRouter(comptime Adapter: type) type {
                     self.allocator,
                     self.local_address,
                     self.config,
+                    query_version,
                     entry.address,
                     cold_sources.items,
                     lmqi_ms,
@@ -665,6 +777,32 @@ fn MulticastRouter(comptime Adapter: type) type {
                 entry.query_deadline_ms = now_ms +| lmqi_ms;
             } else {
                 entry.query_deadline_ms = null;
+            }
+        }
+
+        fn refreshGroupCompatibility(
+            entry: *GroupEntry,
+            now_ms: u64,
+        ) void {
+            if (entry.older_v1_present_deadline_ms) |deadline| {
+                if (deadline <= now_ms) entry.older_v1_present_deadline_ms = null;
+            }
+            if (entry.older_v2_present_deadline_ms) |deadline| {
+                if (deadline <= now_ms) entry.older_v2_present_deadline_ms = null;
+            }
+            entry.compat_mode = Adapter.compatibilityModeFromDeadlines(
+                entry.older_v1_present_deadline_ms,
+                entry.older_v2_present_deadline_ms,
+                now_ms,
+            );
+        }
+
+        fn expireGroupCompatibilityTimers(
+            self: *@This(),
+            now_ms: u64,
+        ) void {
+            for (self.groups.items) |*entry| {
+                refreshGroupCompatibility(entry, now_ms);
             }
         }
 
@@ -1022,6 +1160,19 @@ fn applyIgmpRouterReportForTest(
     try router.onReport(decoded, now_ms);
 }
 
+fn applyIgmpRouterMessageForTest(
+    router: *IgmpRouter,
+    allocator: std.mem.Allocator,
+    message: igmp.Message,
+    now_ms: u64,
+) err.Error!void {
+    const wire = try igmp.encode(allocator, message, .{});
+    defer allocator.free(wire);
+    var decoded = try igmp.decode(allocator, wire, .{});
+    defer decoded.deinit(allocator);
+    try router.onReport(decoded, now_ms);
+}
+
 fn applyMldRouterReportForTest(
     router: *MldRouter,
     allocator: std.mem.Allocator,
@@ -1042,6 +1193,29 @@ fn applyMldRouterReportForTest(
         .{
             .source = host_source,
             .destination = mld.all_mldv2_routers,
+        },
+        .{},
+    );
+    defer allocator.free(wire);
+    var decoded = try mld.decode(allocator, wire, .{});
+    defer decoded.deinit(allocator);
+    try router.onReport(decoded, now_ms);
+}
+
+fn applyMldRouterMessageForTest(
+    router: *MldRouter,
+    allocator: std.mem.Allocator,
+    host_source: Ip.Ipv6Address,
+    destination: Ip.Ipv6Address,
+    message: mld.Message,
+    now_ms: u64,
+) err.Error!void {
+    const wire = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        message,
+        .{
+            .source = host_source,
+            .destination = destination,
         },
         .{},
     );
@@ -1733,5 +1907,340 @@ test "multicast_router_rejects_invalid_reports_and_enforces_group_limit" {
             &.{},
             2,
         ),
+    );
+}
+
+test "multicast_router_igmp_v1_v2_group_compatibility" {
+    const allocator = std.testing.allocator;
+    const local = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const group = Ip.Ipv4Address.fromBytes(.{ 239, 1, 3, 1 });
+    const source = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    var router = try IgmpRouter.init(
+        allocator,
+        local,
+        routerTestConfig(2),
+        0,
+    );
+    defer router.deinit();
+    try consumeInitialIgmpGeneralQuery(&router, allocator);
+
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .report_v2 = .{ .group_address = group } },
+        0,
+    );
+    var view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v2,
+        view.compat_mode,
+    );
+    try std.testing.expectEqual(
+        @as(?u64, 201_000),
+        view.older_v2_present_deadline_ms,
+    );
+    try std.testing.expectEqual(FilterMode.exclude, view.mode);
+
+    try applyIgmpRouterReportForTest(
+        &router,
+        allocator,
+        group,
+        .block_old_sources,
+        &.{source},
+        1_000,
+    );
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(@as(usize, 0), view.sources.len);
+    try std.testing.expect(router.pendingActionCount() == 0);
+
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .leave_v2 = .{ .group_address = group } },
+        2_000,
+    );
+    try std.testing.expectEqual(@as(usize, 1), router.pendingActionCount());
+    {
+        var action = (try router.advance(2_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.specific_query, action.kind);
+        try std.testing.expectEqual(@as(usize, 8), action.message.len);
+        var query = try igmp.decode(allocator, action.message, .{});
+        defer query.deinit(allocator);
+        switch (query) {
+            .query_v2 => |value| {
+                try std.testing.expect(value.group_address.eql(group));
+                try std.testing.expectEqual(@as(u8, 10), value.code);
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var action = (try router.advance(3_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.specific_query, action.kind);
+    }
+
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .report_v1 = .{ .group_address = group } },
+        3_100,
+    );
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v1,
+        view.compat_mode,
+    );
+    try std.testing.expectEqual(
+        @as(?u64, 204_100),
+        view.older_v1_present_deadline_ms,
+    );
+
+    try applyIgmpRouterReportForTest(
+        &router,
+        allocator,
+        group,
+        .change_to_include_mode,
+        &.{},
+        3_200,
+    );
+    try std.testing.expectEqual(@as(usize, 0), router.pendingActionCount());
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .leave_v2 = .{ .group_address = group } },
+        3_300,
+    );
+    try std.testing.expectEqual(@as(usize, 0), router.pendingActionCount());
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(FilterMode.exclude, view.mode);
+
+    try applyIgmpRouterMessageForTest(
+        &router,
+        allocator,
+        .{ .report_v2 = .{ .group_address = group } },
+        200_000,
+    );
+    try applyIgmpRouterReportForTest(
+        &router,
+        allocator,
+        group,
+        .mode_is_exclude,
+        &.{},
+        300_000,
+    );
+    if (try router.advance(204_100)) |action| {
+        var owned = action;
+        owned.deinit(allocator);
+    }
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v2,
+        view.compat_mode,
+    );
+    if (try router.advance(401_000)) |action| {
+        var owned = action;
+        owned.deinit(allocator);
+    }
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v3,
+        view.compat_mode,
+    );
+}
+
+test "multicast_router_mld_v1_group_compatibility" {
+    const allocator = std.testing.allocator;
+    const local = Ip.Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 });
+    const host = Ip.Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 });
+    const group = Ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    const source = Ip.Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+    );
+    var router = try MldRouter.init(
+        allocator,
+        local,
+        routerTestConfig(2),
+        0,
+    );
+    defer router.deinit();
+    try consumeInitialMldGeneralQuery(&router, allocator);
+
+    try applyMldRouterMessageForTest(
+        &router,
+        allocator,
+        host,
+        group,
+        .{ .report_v1 = .{ .multicast_address = group } },
+        0,
+    );
+    var view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v1,
+        view.compat_mode,
+    );
+    try std.testing.expectEqual(
+        @as(?u64, 201_000),
+        view.older_v1_present_deadline_ms,
+    );
+    try std.testing.expectEqual(FilterMode.exclude, view.mode);
+
+    try applyMldRouterReportForTest(
+        &router,
+        allocator,
+        host,
+        group,
+        .block_old_sources,
+        &.{source},
+        1_000,
+    );
+    try std.testing.expectEqual(@as(usize, 0), router.pendingActionCount());
+
+    try applyMldRouterMessageForTest(
+        &router,
+        allocator,
+        host,
+        mld.all_routers,
+        .{ .done_v1 = .{ .multicast_address = group } },
+        2_000,
+    );
+    try std.testing.expectEqual(@as(usize, 1), router.pendingActionCount());
+    {
+        var action = (try router.advance(2_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.specific_query, action.kind);
+        const query_pseudo: mld.PseudoHeader = .{
+            .source = local,
+            .destination = group,
+        };
+        try std.testing.expect(try mld.checksumValid(
+            allocator,
+            action.message,
+            query_pseudo,
+        ));
+        var query = try mld.decode(allocator, action.message, .{});
+        defer query.deinit(allocator);
+        switch (query) {
+            .query_v2 => |value| {
+                try std.testing.expect(value.multicast_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var action = (try router.advance(3_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.specific_query, action.kind);
+    }
+    try applyMldRouterReportForTest(
+        &router,
+        allocator,
+        host,
+        group,
+        .mode_is_exclude,
+        &.{},
+        100_000,
+    );
+    if (try router.advance(201_000)) |action| {
+        var owned = action;
+        owned.deinit(allocator);
+    }
+    view = router.groupView(group).?;
+    try std.testing.expectEqual(
+        machine.CompatibilityVersion.v2,
+        view.compat_mode,
+    );
+}
+
+test "multicast_router_legacy_queries_lower_group_timers" {
+    const allocator = std.testing.allocator;
+    const igmp_group = Ip.Ipv4Address.fromBytes(.{ 239, 1, 4, 1 });
+    const igmp_router_address = Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    var igmp_router = try IgmpRouter.init(
+        allocator,
+        igmp_router_address,
+        routerTestConfig(2),
+        0,
+    );
+    defer igmp_router.deinit();
+    try consumeInitialIgmpGeneralQuery(&igmp_router, allocator);
+    try applyIgmpRouterMessageForTest(
+        &igmp_router,
+        allocator,
+        .{ .report_v2 = .{ .group_address = igmp_group } },
+        0,
+    );
+    const igmp_query_wire = try igmp.encode(
+        allocator,
+        .{ .query_v2 = .{
+            .code = 10,
+            .group_address = igmp_group,
+        } },
+        .{},
+    );
+    defer allocator.free(igmp_query_wire);
+    {
+        var query = try igmp.decode(allocator, igmp_query_wire, .{});
+        defer query.deinit(allocator);
+        try igmp_router.onLegacyQuery(
+            machine.legacyQueryFromIgmp(query).?,
+            Ip.Ipv4Address.fromBytes(.{ 192, 0, 2, 20 }),
+            1_000,
+        );
+    }
+    try std.testing.expectEqual(
+        @as(?u64, 3_000),
+        igmp_router.groupView(igmp_group).?.filter_deadline_ms,
+    );
+
+    const local_v6 = Ip.Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 });
+    const host_v6 = Ip.Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 });
+    const mld_group = Ip.Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1235 },
+    );
+    var mld_router = try MldRouter.init(
+        allocator,
+        local_v6,
+        routerTestConfig(2),
+        0,
+    );
+    defer mld_router.deinit();
+    try consumeInitialMldGeneralQuery(&mld_router, allocator);
+    try applyMldRouterMessageForTest(
+        &mld_router,
+        allocator,
+        host_v6,
+        mld_group,
+        .{ .report_v1 = .{ .multicast_address = mld_group } },
+        0,
+    );
+    const mld_query_wire = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .query_v1 = .{
+            .maximum_response_delay = 1_000,
+            .multicast_address = mld_group,
+        } },
+        .{
+            .source = host_v6,
+            .destination = mld_group,
+        },
+        .{},
+    );
+    defer allocator.free(mld_query_wire);
+    {
+        var query = try mld.decode(allocator, mld_query_wire, .{});
+        defer query.deinit(allocator);
+        try mld_router.onLegacyQuery(
+            machine.legacyQueryFromMld(query).?,
+            host_v6,
+            1_000,
+        );
+    }
+    try std.testing.expectEqual(
+        @as(?u64, 3_000),
+        mld_router.groupView(mld_group).?.filter_deadline_ms,
     );
 }

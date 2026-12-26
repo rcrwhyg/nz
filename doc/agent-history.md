@@ -1204,6 +1204,14 @@
   特定查询 `Action.message`；SDK 经 `sdk.protocol.multicast_router`、
   `IgmpRouter`、`MldRouter` 暴露。仅剩 v1/v2/MLDv1 兼容模式、SSM-aware
   策略与 M4 PCAPNG 聚合/回放；详见 `spec/modern/m5-multicast-router.md`。
+- M5 单元 7 兼容模式已实现：监听者维护 Host Compatibility Mode 与
+  Older-Version-Querier Present Timer，旧版 General/Group Query 按
+  IGMPv1/v2 或 MLDv1 生成 Report/Leave/Done 并取消待发 Timer；路由器按组
+  维护 Compatibility Mode、Host Present Timer，并翻译旧 Report/Leave/Done
+  与过滤 v3/v2 记录。`Config.querier_version` 支持配置化 IGMPv1/v2 /
+  MLDv1 General Query；旧版 General Query 参与选举但不自动改配置。
+  SSM-aware 策略、速率限制告警与 M4 PCAPNG 聚合/回放仍是后续项；详见
+  `spec/modern/m5-multicast-compatibility.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

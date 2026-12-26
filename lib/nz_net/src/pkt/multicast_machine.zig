@@ -25,12 +25,20 @@ pub const FilterMode = enum {
     exclude,
 };
 
+/// IGMP/MLD 兼容版本。
+pub const CompatibilityVersion = enum {
+    v1,
+    v2,
+    v3,
+};
+
 /// 状态机输出动作类型。
 pub const ActionKind = enum {
     state_change_report,
     current_state_report,
     general_query,
     specific_query,
+    leave_report,
 };
 
 /// 状态机要求调用方发送的一条线格式报文。
@@ -71,6 +79,8 @@ pub const Config = struct {
     unsolicited_report_interval_ms: u64 = 1_000,
     /// Startup Query Count；null 时等于 Robustness Variable。
     startup_query_count: ?u8 = null,
+    /// 显式配置的 Querier 兼容版本；null 时使用协议当前版本。
+    querier_version: ?CompatibilityVersion = null,
     /// Last Member / Listener Query Count；null 时等于 Robustness Variable。
     last_member_query_count: ?u8 = null,
     /// 确定性随机种子。
@@ -144,6 +154,17 @@ pub const Config = struct {
         else
             @intCast(total);
     }
+
+    /// Older Version Host Present Interval。
+    pub fn olderHostPresentIntervalMs(self: Config) u64 {
+        const total = @as(u128, self.robustness_variable) *
+            @as(u128, self.query_interval_ms) +
+            @as(u128, self.query_response_interval_ms);
+        return if (total > std.math.maxInt(u64))
+            std.math.maxInt(u64)
+        else
+            @intCast(total);
+    }
 };
 
 /// 从 Query 报文提取的状态机输入。
@@ -164,6 +185,43 @@ pub fn QueryEvent(comptime Address: type) type {
 
 pub const IgmpQueryEvent = QueryEvent(Ipv4Address);
 pub const MldQueryEvent = QueryEvent(Ipv6Address);
+
+/// 旧版 Query 的兼容输入。
+pub fn LegacyQueryEvent(comptime Address: type) type {
+    return struct {
+        version: CompatibilityVersion,
+        group: ?Address = null,
+        max_response_delay_ms: u64,
+    };
+}
+
+pub const IgmpLegacyQueryEvent = LegacyQueryEvent(Ipv4Address);
+pub const MldLegacyQueryEvent = LegacyQueryEvent(Ipv6Address);
+
+/// 旧版 Report / Leave / Done 的类型。
+pub const LegacyReportKind = enum {
+    report,
+    leave,
+};
+
+/// 旧版 Report / Leave / Done 的兼容输入。
+pub fn LegacyReportEvent(comptime Address: type) type {
+    return struct {
+        version: CompatibilityVersion,
+        kind: LegacyReportKind,
+        group: Address,
+    };
+}
+
+pub const IgmpLegacyReportEvent = LegacyReportEvent(Ipv4Address);
+pub const MldLegacyReportEvent = LegacyReportEvent(Ipv6Address);
+
+/// 路由器按组兼容模式过滤 v3/v2 记录的方式。
+pub const RecordDisposition = enum {
+    process,
+    ignore,
+    clear_sources,
+};
 
 /// 报告中的一条组/地址记录视图。
 pub fn ReportRecord(comptime Address: type) type {
@@ -233,6 +291,75 @@ pub const IgmpAdapter = struct {
     pub const Event = IgmpQueryEvent;
     pub const Report = igmp.Message;
     pub const Record = ReportRecord(Address);
+    pub const LegacyQuery = IgmpLegacyQueryEvent;
+    pub const LegacyReport = IgmpLegacyReportEvent;
+
+    pub fn currentVersion() CompatibilityVersion {
+        return .v3;
+    }
+
+    pub fn supportsLegacyLeave(version: CompatibilityVersion) bool {
+        return version == .v2;
+    }
+
+    pub fn legacyLeaveAllowed(
+        group_compatibility: CompatibilityVersion,
+        message_version: CompatibilityVersion,
+    ) bool {
+        return message_version == .v2 and group_compatibility == .v2;
+    }
+
+    pub fn compatibilityModeFromDeadlines(
+        v1_deadline_ms: ?u64,
+        v2_deadline_ms: ?u64,
+        now_ms: u64,
+    ) CompatibilityVersion {
+        if (v1_deadline_ms) |deadline| {
+            if (deadline > now_ms) return .v1;
+        }
+        if (v2_deadline_ms) |deadline| {
+            if (deadline > now_ms) return .v2;
+        }
+        return .v3;
+    }
+
+    pub fn olderVersionQuerierPresentIntervalMs(
+        config: Config,
+        last_max_response_ms: u64,
+    ) u64 {
+        const total = @as(u128, config.robustness_variable) *
+            @as(u128, config.query_interval_ms) +
+            @as(u128, last_max_response_ms) * 10;
+        return if (total > std.math.maxInt(u64))
+            std.math.maxInt(u64)
+        else
+            @intCast(total);
+    }
+
+    pub fn compatibilityRecordDisposition(
+        version: CompatibilityVersion,
+        record_type: RecordType,
+    ) RecordDisposition {
+        if (version == .v3) return .process;
+        if (version == .v2) {
+            return switch (record_type) {
+                .block_old_sources => .ignore,
+                .change_to_exclude_mode => .clear_sources,
+                else => .process,
+            };
+        }
+        return switch (record_type) {
+            .block_old_sources, .change_to_include_mode => .ignore,
+            .change_to_exclude_mode => .clear_sources,
+            else => .process,
+        };
+    }
+
+    pub fn specificQueryVersion(
+        group_compatibility: CompatibilityVersion,
+    ) CompatibilityVersion {
+        return if (group_compatibility == .v2) .v2 else .v3;
+    }
 
     pub fn equal(a: Address, b: Address) bool {
         return a.eql(b);
@@ -273,9 +400,14 @@ pub const IgmpAdapter = struct {
     pub fn validateConfig(config: Config) bool {
         const tenths = config.query_response_interval_ms / 100;
         const last_tenths = config.last_member_query_interval_ms / 100;
-        return tenths <= 31_744 and
-            last_tenths <= 31_744 and
-            config.query_interval_ms / 1_000 <= 31_744;
+        const version = config.querier_version orelse currentVersion();
+        return switch (version) {
+            .v1 => last_tenths <= 31_744,
+            .v2 => tenths <= 255 and last_tenths <= 255,
+            .v3 => tenths <= 31_744 and
+                last_tenths <= 31_744 and
+                config.query_interval_ms / 1_000 <= 31_744,
+        };
     }
 
     pub fn encodeResponseCode(ms: u64) u8 {
@@ -340,6 +472,71 @@ pub const IgmpAdapter = struct {
         };
     }
 
+    pub fn legacyQueryEvent(message: igmp.Message) ?LegacyQuery {
+        return switch (message) {
+            .query_v1 => |query| .{
+                .version = .v1,
+                .group = if (query.group_address.eql(Ipv4Address.unspecified()))
+                    null
+                else
+                    query.group_address,
+                .max_response_delay_ms = 100 * 100,
+            },
+            .query_v2 => |query| .{
+                .version = .v2,
+                .group = if (query.group_address.eql(Ipv4Address.unspecified()))
+                    null
+                else
+                    query.group_address,
+                .max_response_delay_ms = @as(u64, query.code) * 100,
+            },
+            else => null,
+        };
+    }
+
+    pub fn legacyReportEvent(message: Report) ?LegacyReport {
+        return switch (message) {
+            .report_v1 => |report| .{
+                .version = .v1,
+                .kind = .report,
+                .group = report.group_address,
+            },
+            .report_v2 => |report| .{
+                .version = .v2,
+                .kind = .report,
+                .group = report.group_address,
+            },
+            .leave_v2 => |report| .{
+                .version = .v2,
+                .kind = .leave,
+                .group = report.group_address,
+            },
+            else => null,
+        };
+    }
+
+    pub fn encodeLegacyReport(
+        allocator: std.mem.Allocator,
+        source: Address,
+        version: CompatibilityVersion,
+        kind: LegacyReportKind,
+        group: Address,
+    ) err.Error![]u8 {
+        _ = source;
+        const message: igmp.Message = switch (version) {
+            .v1 => if (kind == .report)
+                .{ .report_v1 = .{ .group_address = group } }
+            else
+                return err.Error.InvalidParameter,
+            .v2 => if (kind == .report)
+                .{ .report_v2 = .{ .group_address = group } }
+            else
+                .{ .leave_v2 = .{ .group_address = group } },
+            .v3 => return err.Error.InvalidParameter,
+        };
+        return igmp.encode(allocator, message, .{});
+    }
+
     fn encodeReport(
         allocator: std.mem.Allocator,
         source: Address,
@@ -368,26 +565,46 @@ pub const IgmpAdapter = struct {
         config: Config,
     ) err.Error![]u8 {
         _ = source;
-        return igmp.encode(allocator, .{ .query_v3 = .{
-            .max_response_code = encodeResponseCode(
-                config.query_response_interval_ms,
-            ),
-            .group_address = Ipv4Address.unspecified(),
-            .control = .{ .qrv = qrvFor(config.robustness_variable) },
-            .qqic = encodeQqiCode(config.query_interval_ms),
-        } }, .{});
+        const version = config.querier_version orelse currentVersion();
+        return switch (version) {
+            .v1 => igmp.encode(allocator, .{ .query_v1 = .{
+                .code = 0,
+                .group_address = Ipv4Address.unspecified(),
+            } }, .{}),
+            .v2 => igmp.encode(allocator, .{ .query_v2 = .{
+                .code = @intCast(config.query_response_interval_ms / 100),
+                .group_address = Ipv4Address.unspecified(),
+            } }, .{}),
+            .v3 => igmp.encode(allocator, .{ .query_v3 = .{
+                .max_response_code = encodeResponseCode(
+                    config.query_response_interval_ms,
+                ),
+                .group_address = Ipv4Address.unspecified(),
+                .control = .{ .qrv = qrvFor(config.robustness_variable) },
+                .qqic = encodeQqiCode(config.query_interval_ms),
+            } }, .{}),
+        };
     }
 
     pub fn encodeSpecificQuery(
         allocator: std.mem.Allocator,
         source: Address,
         config: Config,
+        version: CompatibilityVersion,
         group: Address,
         sources: []const Address,
         max_response_delay_ms: u64,
         suppress_router_processing: bool,
     ) err.Error![]u8 {
         _ = source;
+        if (version == .v2) {
+            if (sources.len != 0) return err.Error.InvalidParameter;
+            return igmp.encode(allocator, .{ .query_v2 = .{
+                .code = @intCast(max_response_delay_ms / 100),
+                .group_address = group,
+            } }, .{});
+        }
+        if (version != .v3) return err.Error.InvalidParameter;
         return igmp.encode(allocator, .{ .query_v3 = .{
             .max_response_code = encodeResponseCode(max_response_delay_ms),
             .group_address = group,
@@ -406,6 +623,68 @@ pub const MldAdapter = struct {
     pub const Event = MldQueryEvent;
     pub const Report = mld.Message;
     pub const Record = ReportRecord(Address);
+    pub const LegacyQuery = MldLegacyQueryEvent;
+    pub const LegacyReport = MldLegacyReportEvent;
+
+    pub fn currentVersion() CompatibilityVersion {
+        return .v2;
+    }
+
+    pub fn supportsLegacyLeave(version: CompatibilityVersion) bool {
+        return version == .v1;
+    }
+
+    pub fn legacyLeaveAllowed(
+        group_compatibility: CompatibilityVersion,
+        message_version: CompatibilityVersion,
+    ) bool {
+        return message_version == .v1 and group_compatibility == .v1;
+    }
+
+    pub fn compatibilityModeFromDeadlines(
+        v1_deadline_ms: ?u64,
+        v2_deadline_ms: ?u64,
+        now_ms: u64,
+    ) CompatibilityVersion {
+        _ = v2_deadline_ms;
+        if (v1_deadline_ms) |deadline| {
+            if (deadline > now_ms) return .v1;
+        }
+        return .v2;
+    }
+
+    pub fn olderVersionQuerierPresentIntervalMs(
+        config: Config,
+        last_max_response_ms: u64,
+    ) u64 {
+        _ = last_max_response_ms;
+        const total = @as(u128, config.robustness_variable) *
+            @as(u128, config.query_interval_ms) +
+            @as(u128, config.query_response_interval_ms);
+        return if (total > std.math.maxInt(u64))
+            std.math.maxInt(u64)
+        else
+            @intCast(total);
+    }
+
+    pub fn compatibilityRecordDisposition(
+        version: CompatibilityVersion,
+        record_type: RecordType,
+    ) RecordDisposition {
+        if (version == .v2) return .process;
+        return switch (record_type) {
+            .block_old_sources => .ignore,
+            .change_to_exclude_mode => .clear_sources,
+            else => .process,
+        };
+    }
+
+    pub fn specificQueryVersion(
+        group_compatibility: CompatibilityVersion,
+    ) CompatibilityVersion {
+        _ = group_compatibility;
+        return .v2;
+    }
 
     pub fn equal(a: Address, b: Address) bool {
         return a.eql(b);
@@ -458,9 +737,15 @@ pub const MldAdapter = struct {
     }
 
     pub fn validateConfig(config: Config) bool {
-        return config.query_response_interval_ms <= 8_387_584 and
-            config.last_member_query_interval_ms <= 8_387_584 and
-            config.query_interval_ms / 1_000 <= 31_744;
+        const version = config.querier_version orelse currentVersion();
+        return switch (version) {
+            .v1 => config.query_response_interval_ms <= 65_535 and
+                config.last_member_query_interval_ms <= 8_387_584,
+            .v2 => config.query_response_interval_ms <= 8_387_584 and
+                config.last_member_query_interval_ms <= 8_387_584 and
+                config.query_interval_ms / 1_000 <= 31_744,
+            .v3 => false,
+        };
     }
 
     pub fn encodeResponseCode(ms: u64) u16 {
@@ -525,6 +810,59 @@ pub const MldAdapter = struct {
         };
     }
 
+    pub fn legacyQueryEvent(message: mld.Message) ?LegacyQuery {
+        return switch (message) {
+            .query_v1 => |query| .{
+                .version = .v1,
+                .group = if (query.multicast_address.eql(Ipv6Address.zero()))
+                    null
+                else
+                    query.multicast_address,
+                .max_response_delay_ms = query.maximum_response_delay,
+            },
+            else => null,
+        };
+    }
+
+    pub fn legacyReportEvent(message: Report) ?LegacyReport {
+        return switch (message) {
+            .report_v1 => |report| .{
+                .version = .v1,
+                .kind = .report,
+                .group = report.multicast_address,
+            },
+            .done_v1 => |report| .{
+                .version = .v1,
+                .kind = .leave,
+                .group = report.multicast_address,
+            },
+            else => null,
+        };
+    }
+
+    pub fn encodeLegacyReport(
+        allocator: std.mem.Allocator,
+        source: Address,
+        version: CompatibilityVersion,
+        kind: LegacyReportKind,
+        group: Address,
+    ) err.Error![]u8 {
+        if (version != .v1) return err.Error.InvalidParameter;
+        const message: mld.Message = if (kind == .report)
+            .{ .report_v1 = .{ .multicast_address = group } }
+        else
+            .{ .done_v1 = .{ .multicast_address = group } };
+        return mld.encodeWithIpv6Pseudo(
+            allocator,
+            message,
+            .{
+                .source = source,
+                .destination = if (kind == .report) group else mld.all_routers,
+            },
+            .{},
+        );
+    }
+
     fn encodeReport(
         allocator: std.mem.Allocator,
         source: Address,
@@ -557,6 +895,22 @@ pub const MldAdapter = struct {
         source: Address,
         config: Config,
     ) err.Error![]u8 {
+        const version = config.querier_version orelse currentVersion();
+        if (version == .v1) {
+            return mld.encodeWithIpv6Pseudo(
+                allocator,
+                .{ .query_v1 = .{
+                    .maximum_response_delay = @intCast(config.query_response_interval_ms),
+                    .multicast_address = Ipv6Address.zero(),
+                } },
+                .{
+                    .source = source,
+                    .destination = mld.all_nodes,
+                },
+                .{},
+            );
+        }
+        if (version != .v2) return err.Error.InvalidParameter;
         return mld.encodeWithIpv6Pseudo(
             allocator,
             .{ .query_v2 = .{
@@ -579,11 +933,30 @@ pub const MldAdapter = struct {
         allocator: std.mem.Allocator,
         source: Address,
         config: Config,
+        version: CompatibilityVersion,
         group: Address,
         sources: []const Address,
         max_response_delay_ms: u64,
         suppress_router_processing: bool,
     ) err.Error![]u8 {
+        if (version == .v1) {
+            if (sources.len != 0 or max_response_delay_ms > 65_535) {
+                return err.Error.InvalidParameter;
+            }
+            return mld.encodeWithIpv6Pseudo(
+                allocator,
+                .{ .query_v1 = .{
+                    .maximum_response_delay = @intCast(max_response_delay_ms),
+                    .multicast_address = group,
+                } },
+                .{
+                    .source = source,
+                    .destination = group,
+                },
+                .{},
+            );
+        }
+        if (version != .v2) return err.Error.InvalidParameter;
         return mld.encodeWithIpv6Pseudo(
             allocator,
             .{ .query_v2 = .{
@@ -628,6 +1001,26 @@ pub fn queryFromMld(message: mld.Message) err.Error!?MldQueryEvent {
     return MldAdapter.queryEvent(message);
 }
 
+/// 提取 IGMPv1/v2 Query；v3 返回 null。
+pub fn legacyQueryFromIgmp(message: igmp.Message) ?IgmpLegacyQueryEvent {
+    return IgmpAdapter.legacyQueryEvent(message);
+}
+
+/// 提取 MLDv1 Query；MLDv2 返回 null。
+pub fn legacyQueryFromMld(message: mld.Message) ?MldLegacyQueryEvent {
+    return MldAdapter.legacyQueryEvent(message);
+}
+
+/// 提取 IGMPv1/v2 Report 或 IGMPv2 Leave；v3 返回 null。
+pub fn legacyReportFromIgmp(message: igmp.Message) ?IgmpLegacyReportEvent {
+    return IgmpAdapter.legacyReportEvent(message);
+}
+
+/// 提取 MLDv1 Report 或 Done；MLDv2 返回 null。
+pub fn legacyReportFromMld(message: mld.Message) ?MldLegacyReportEvent {
+    return MldAdapter.legacyReportEvent(message);
+}
+
 fn MulticastListener(comptime Adapter: type) type {
     const Address = Adapter.Address;
     const Event = Adapter.Event;
@@ -639,6 +1032,11 @@ fn MulticastListener(comptime Adapter: type) type {
         remaining: u8,
     };
 
+    const LegacyChangeKind = enum {
+        report,
+        leave,
+    };
+
     const GroupEntry = struct {
         address: Address,
         mode: FilterMode = .include,
@@ -648,6 +1046,9 @@ fn MulticastListener(comptime Adapter: type) type {
         change_deadline_ms: ?u64 = null,
         filter_counter: u8 = 0,
         change_sources: std.ArrayList(SourceCounter) = .empty,
+        legacy_change_deadline_ms: ?u64 = null,
+        legacy_change_kind: LegacyChangeKind = .report,
+        legacy_change_remaining: u8 = 0,
 
         fn active(self: *const @This()) bool {
             return self.mode == .exclude or self.sources.items.len != 0;
@@ -662,6 +1063,7 @@ fn MulticastListener(comptime Adapter: type) type {
 
     const DueKind = union(enum) {
         change: usize,
+        legacy_change: usize,
         general_response,
         group_response: usize,
     };
@@ -683,6 +1085,11 @@ fn MulticastListener(comptime Adapter: type) type {
         rng_state: u64,
         groups: std.ArrayList(GroupEntry) = .empty,
         general_response_deadline_ms: ?u64 = null,
+        compat_mode: CompatibilityVersion,
+        older_v1_querier_deadline_ms: ?u64 = null,
+        older_v2_querier_deadline_ms: ?u64 = null,
+        outgoing: std.ArrayList(Action) = .empty,
+        outgoing_deadline_ms: ?u64 = null,
 
         /// 初始化监听者；随机延迟种子来自 config。
         pub fn init(
@@ -700,13 +1107,26 @@ fn MulticastListener(comptime Adapter: type) type {
                 .source_address = source_address,
                 .config = config,
                 .rng_state = config.random_seed,
+                .compat_mode = Adapter.currentVersion(),
             };
         }
 
         /// 释放全部组状态与定时状态。
         pub fn deinit(self: *@This()) void {
+            for (self.outgoing.items) |*action| action.deinit(self.allocator);
+            self.outgoing.deinit(self.allocator);
             for (self.groups.items) |*entry| entry.deinit(self.allocator);
             self.groups.deinit(self.allocator);
+        }
+
+        /// 当前接口兼容模式。
+        pub fn currentCompatibilityMode(self: *const @This()) CompatibilityVersion {
+            return self.compat_mode;
+        }
+
+        /// 尚未被 `advance` 取走的动作数量。
+        pub fn pendingActionCount(self: *const @This()) usize {
+            return self.outgoing.items.len;
         }
 
         /// 本地接口地址。
@@ -736,9 +1156,16 @@ fn MulticastListener(comptime Adapter: type) type {
 
         /// 下一次计时器截止时间；无待处理计时器时返回 null。
         pub fn nextDeadline(self: *const @This()) ?u64 {
-            var best: ?u64 = self.general_response_deadline_ms;
+            var best: ?u64 = if (self.outgoing.items.len == 0)
+                null
+            else
+                self.outgoing_deadline_ms;
+            best = minDeadline(best, self.general_response_deadline_ms);
+            best = minDeadline(best, self.older_v1_querier_deadline_ms);
+            best = minDeadline(best, self.older_v2_querier_deadline_ms);
             for (self.groups.items) |*entry| {
                 best = minDeadline(best, entry.change_deadline_ms);
+                best = minDeadline(best, entry.legacy_change_deadline_ms);
                 best = minDeadline(best, entry.response_deadline_ms);
             }
             return best;
@@ -781,6 +1208,18 @@ fn MulticastListener(comptime Adapter: type) type {
                 addressSlicesEqual(old_sources, incoming.items))
             {
                 return null;
+            }
+
+            if (self.compat_mode != Adapter.currentVersion()) {
+                return self.setFilterLegacy(
+                    group,
+                    target_present,
+                    target_mode,
+                    existing_index,
+                    old_present,
+                    incoming.items,
+                    now_ms,
+                );
             }
 
             const mode_changed = old_mode != target_mode;
@@ -903,50 +1342,177 @@ fn MulticastListener(comptime Adapter: type) type {
             return self.emitStateChange(new_index, now_ms);
         }
 
-        /// 处理一条已解码的 Query。
+        fn setFilterLegacy(
+            self: *@This(),
+            group: Address,
+            target_present: bool,
+            target_mode: FilterMode,
+            existing_index: ?usize,
+            old_present: bool,
+            sources: []const Address,
+            now_ms: u64,
+        ) err.Error!?Action {
+            if (target_present) {
+                if (existing_index) |index| {
+                    var replacement: std.ArrayList(Address) = .empty;
+                    errdefer replacement.deinit(self.allocator);
+                    replacement.appendSlice(
+                        self.allocator,
+                        sources,
+                    ) catch return err.Error.OutOfMemory;
+                    self.groups.items[index].sources.deinit(self.allocator);
+                    self.groups.items[index].sources = replacement;
+                    replacement = .empty;
+                    self.groups.items[index].mode = target_mode;
+                } else {
+                    if (self.groups.items.len >= self.config.limits.max_groups) {
+                        return err.Error.InvalidParameter;
+                    }
+                    var list: std.ArrayList(Address) = .empty;
+                    errdefer list.deinit(self.allocator);
+                    list.appendSlice(
+                        self.allocator,
+                        sources,
+                    ) catch return err.Error.OutOfMemory;
+                    self.groups.append(self.allocator, .{
+                        .address = group,
+                        .mode = target_mode,
+                        .sources = list,
+                    }) catch return err.Error.OutOfMemory;
+                    list = .empty;
+                }
+            } else if (existing_index) |index| {
+                self.removeGroupAt(index);
+            }
+
+            if (!old_present and target_present) {
+                const index = self.findGroupIndex(group).?;
+                const entry = &self.groups.items[index];
+                entry.legacy_change_kind = .report;
+                entry.legacy_change_remaining =
+                    self.config.robustness_variable;
+                entry.legacy_change_deadline_ms = now_ms +|
+                    randomOpenInterval(
+                        &self.rng_state,
+                        self.config.unsolicited_report_interval_ms,
+                    );
+                return self.emitLegacyChange(index, now_ms);
+            }
+            if (old_present and !target_present and
+                Adapter.supportsLegacyLeave(self.compat_mode))
+            {
+                const message = try Adapter.encodeLegacyReport(
+                    self.allocator,
+                    self.source_address,
+                    self.compat_mode,
+                    .leave,
+                    group,
+                );
+                return .{ .kind = .leave_report, .message = message };
+            }
+            return null;
+        }
+
+        /// 处理一条当前协议的 Query。
         pub fn onQuery(
             self: *@This(),
             query: Event,
             now_ms: u64,
         ) err.Error!void {
+            if (self.compat_mode != Adapter.currentVersion() and
+                query.sources.len != 0)
+            {
+                return;
+            }
+            try self.scheduleResponse(
+                query.group,
+                query.sources,
+                query.max_response_delay_ms,
+                now_ms,
+            );
+        }
+
+        /// 处理旧版 Query 并更新 Host Compatibility Mode。
+        pub fn onLegacyQuery(
+            self: *@This(),
+            query: Adapter.LegacyQuery,
+            now_ms: u64,
+        ) err.Error!void {
             if (query.group == null) {
-                if (query.sources.len != 0) return err.Error.InvalidParameter;
+                const interval = Adapter.olderVersionQuerierPresentIntervalMs(
+                    self.config,
+                    query.max_response_delay_ms,
+                );
+                switch (query.version) {
+                    .v1 => self.older_v1_querier_deadline_ms = now_ms +| interval,
+                    .v2 => self.older_v2_querier_deadline_ms = now_ms +| interval,
+                    .v3 => return err.Error.InvalidParameter,
+                }
+                const new_mode = Adapter.compatibilityModeFromDeadlines(
+                    self.older_v1_querier_deadline_ms,
+                    self.older_v2_querier_deadline_ms,
+                    now_ms,
+                );
+                if (new_mode != self.compat_mode) {
+                    self.compat_mode = new_mode;
+                    self.cancelPendingProtocolTimers();
+                }
+            }
+            try self.scheduleResponse(
+                query.group,
+                &.{},
+                query.max_response_delay_ms,
+                now_ms,
+            );
+        }
+
+        fn scheduleResponse(
+            self: *@This(),
+            group: ?Address,
+            sources: []const Address,
+            max_response_delay_ms: u64,
+            now_ms: u64,
+        ) err.Error!void {
+            if (group == null) {
+                if (sources.len != 0) return err.Error.InvalidParameter;
                 if (self.activeGroupCount() == 0) return;
             } else {
-                const group = query.group.?;
-                if (!Adapter.isMulticast(group)) return err.Error.InvalidParameter;
-                for (query.sources) |source| {
-                    if (!Adapter.isValidSource(source)) return err.Error.InvalidParameter;
+                const address = group.?;
+                if (!Adapter.isMulticast(address)) {
+                    return err.Error.InvalidParameter;
                 }
-                if (self.findActiveGroupIndex(group) == null) return;
+                for (sources) |source| {
+                    if (!Adapter.isValidSource(source)) {
+                        return err.Error.InvalidParameter;
+                    }
+                }
+                if (self.findActiveGroupIndex(address) == null) return;
             }
 
             const delay_ms = randomOpenInterval(
                 &self.rng_state,
-                query.max_response_delay_ms,
+                max_response_delay_ms,
             );
             const candidate = now_ms +| delay_ms;
-
             if (self.general_response_deadline_ms) |pending_general| {
                 if (pending_general <= candidate) return;
             }
-
-            if (query.group == null) {
+            if (group == null) {
                 self.general_response_deadline_ms = candidate;
                 return;
             }
 
-            const index = self.findActiveGroupIndex(query.group.?).?;
+            const index = self.findActiveGroupIndex(group.?).?;
             const entry = &self.groups.items[index];
             if (entry.response_deadline_ms == null) {
                 entry.response_sources.clearRetainingCapacity();
-                try self.mergeResponseSources(entry, query.sources);
+                try self.mergeResponseSources(entry, sources);
                 entry.response_deadline_ms = candidate;
                 return;
             }
 
             const existing_deadline = entry.response_deadline_ms.?;
-            if (query.sources.len == 0 or
+            if (sources.len == 0 or
                 entry.response_sources.items.len == 0)
             {
                 entry.response_sources.clearRetainingCapacity();
@@ -956,8 +1522,7 @@ fn MulticastListener(comptime Adapter: type) type {
                 );
                 return;
             }
-
-            try self.mergeResponseSources(entry, query.sources);
+            try self.mergeResponseSources(entry, sources);
             entry.response_deadline_ms = @min(
                 existing_deadline,
                 candidate,
@@ -972,7 +1537,13 @@ fn MulticastListener(comptime Adapter: type) type {
             self: *@This(),
             now_ms: u64,
         ) err.Error!?Action {
+            if (self.outgoing.items.len != 0) return self.popOutgoing();
             while (true) {
+                if (self.expireCompatibilityTimers(now_ms)) {
+                    self.cancelPendingProtocolTimers();
+                }
+                if (self.outgoing.items.len != 0) return self.popOutgoing();
+
                 const due = self.earliestDeadline() orelse return null;
                 if (due.deadline_ms > now_ms) return null;
                 switch (due.kind) {
@@ -981,8 +1552,18 @@ fn MulticastListener(comptime Adapter: type) type {
                             return action;
                         }
                     },
+                    .legacy_change => |index| {
+                        if (try self.emitLegacyChange(index, now_ms)) |action| {
+                            return action;
+                        }
+                    },
                     .general_response => {
                         self.general_response_deadline_ms = null;
+                        if (self.compat_mode != Adapter.currentVersion()) {
+                            try self.queueLegacyReports(now_ms);
+                            if (self.outgoing.items.len == 0) continue;
+                            return self.popOutgoing();
+                        }
                         var batch = Batch.init(self.allocator);
                         defer batch.deinit();
                         for (self.groups.items) |*entry| {
@@ -1013,6 +1594,21 @@ fn MulticastListener(comptime Adapter: type) type {
                     .group_response => |index| {
                         const entry = &self.groups.items[index];
                         entry.response_deadline_ms = null;
+                        if (self.compat_mode != Adapter.currentVersion()) {
+                            entry.response_sources.clearRetainingCapacity();
+                            if (!entry.active()) continue;
+                            const message = try Adapter.encodeLegacyReport(
+                                self.allocator,
+                                self.source_address,
+                                self.compat_mode,
+                                .report,
+                                entry.address,
+                            );
+                            return .{
+                                .kind = .current_state_report,
+                                .message = message,
+                            };
+                        }
                         var batch = Batch.init(self.allocator);
                         defer batch.deinit();
                         if (entry.response_sources.items.len == 0) {
@@ -1066,6 +1662,124 @@ fn MulticastListener(comptime Adapter: type) type {
                         };
                     },
                 }
+            }
+        }
+
+        fn emitLegacyChange(
+            self: *@This(),
+            index: usize,
+            now_ms: u64,
+        ) err.Error!?Action {
+            const entry = &self.groups.items[index];
+            if (entry.legacy_change_remaining == 0) {
+                entry.legacy_change_deadline_ms = null;
+                return null;
+            }
+            const message = try Adapter.encodeLegacyReport(
+                self.allocator,
+                self.source_address,
+                self.compat_mode,
+                .report,
+                entry.address,
+            );
+            entry.legacy_change_remaining -= 1;
+            if (entry.legacy_change_remaining != 0) {
+                entry.legacy_change_deadline_ms = now_ms +|
+                    randomOpenInterval(
+                        &self.rng_state,
+                        self.config.unsolicited_report_interval_ms,
+                    );
+            } else {
+                entry.legacy_change_deadline_ms = null;
+            }
+            return .{
+                .kind = .state_change_report,
+                .message = message,
+            };
+        }
+
+        fn queueLegacyReports(
+            self: *@This(),
+            now_ms: u64,
+        ) err.Error!void {
+            const start_len = self.outgoing.items.len;
+            errdefer {
+                for (self.outgoing.items[start_len..]) |*action| {
+                    action.deinit(self.allocator);
+                }
+                self.outgoing.items.len = start_len;
+                if (start_len == 0) self.outgoing_deadline_ms = null;
+            }
+            self.outgoing.ensureUnusedCapacity(
+                self.allocator,
+                self.activeGroupCount(),
+            ) catch return err.Error.OutOfMemory;
+            for (self.groups.items) |*entry| {
+                if (!entry.active()) continue;
+                const message = try Adapter.encodeLegacyReport(
+                    self.allocator,
+                    self.source_address,
+                    self.compat_mode,
+                    .report,
+                    entry.address,
+                );
+                self.outgoing.appendAssumeCapacity(.{
+                    .kind = .current_state_report,
+                    .message = message,
+                });
+            }
+            if (start_len == 0 and self.outgoing.items.len != 0) {
+                self.outgoing_deadline_ms = now_ms;
+            }
+        }
+
+        fn popOutgoing(self: *@This()) Action {
+            const action = self.outgoing.orderedRemove(0);
+            if (self.outgoing.items.len == 0) self.outgoing_deadline_ms = null;
+            return action;
+        }
+
+        fn expireCompatibilityTimers(
+            self: *@This(),
+            now_ms: u64,
+        ) bool {
+            if (self.older_v1_querier_deadline_ms) |deadline| {
+                if (deadline <= now_ms) self.older_v1_querier_deadline_ms = null;
+            }
+            if (self.older_v2_querier_deadline_ms) |deadline| {
+                if (deadline <= now_ms) self.older_v2_querier_deadline_ms = null;
+            }
+            const new_mode = Adapter.compatibilityModeFromDeadlines(
+                self.older_v1_querier_deadline_ms,
+                self.older_v2_querier_deadline_ms,
+                now_ms,
+            );
+            if (new_mode == self.compat_mode) return false;
+            self.compat_mode = new_mode;
+            return true;
+        }
+
+        fn cancelPendingProtocolTimers(self: *@This()) void {
+            self.general_response_deadline_ms = null;
+            for (self.outgoing.items) |*action| action.deinit(self.allocator);
+            self.outgoing.clearRetainingCapacity();
+            self.outgoing_deadline_ms = null;
+
+            var index: usize = 0;
+            while (index < self.groups.items.len) {
+                const entry = &self.groups.items[index];
+                entry.response_deadline_ms = null;
+                entry.response_sources.clearRetainingCapacity();
+                entry.change_deadline_ms = null;
+                entry.filter_counter = 0;
+                entry.change_sources.clearRetainingCapacity();
+                entry.legacy_change_deadline_ms = null;
+                entry.legacy_change_remaining = 0;
+                if (!entry.active()) {
+                    self.removeGroupAt(index);
+                    continue;
+                }
+                index += 1;
             }
         }
 
@@ -1306,6 +2020,14 @@ fn MulticastListener(comptime Adapter: type) type {
                         best = .{
                             .deadline_ms = deadline,
                             .kind = .{ .change = index },
+                        };
+                    }
+                }
+                if (entry.legacy_change_deadline_ms) |deadline| {
+                    if (best == null or deadline < best.?.deadline_ms) {
+                        best = .{
+                            .deadline_ms = deadline,
+                            .kind = .{ .legacy_change = index },
                         };
                     }
                 }
@@ -1580,6 +2302,28 @@ pub fn MulticastQuerier(comptime Adapter: type) type {
                 return err.Error.InvalidParameter;
             }
             if (query.group != null or query.sources.len != 0) return;
+            self.considerGeneralQuery(source_address, now_ms);
+        }
+
+        /// 处理旧版 General Query 的选举语义；不自动更改配置的 Querier 版本。
+        pub fn onLegacyQuery(
+            self: *@This(),
+            query: Adapter.LegacyQuery,
+            source_address: Address,
+            now_ms: u64,
+        ) err.Error!void {
+            if (!Adapter.isValidQuerierSource(source_address)) {
+                return err.Error.InvalidParameter;
+            }
+            if (query.group != null) return;
+            self.considerGeneralQuery(source_address, now_ms);
+        }
+
+        fn considerGeneralQuery(
+            self: *@This(),
+            source_address: Address,
+            now_ms: u64,
+        ) void {
             if (!Adapter.electionLess(source_address, self.local_address)) return;
 
             self.other_querier_deadline_ms = now_ms +|
@@ -1696,6 +2440,25 @@ fn encodeIgmpQueryForTest(
         .group_address = group,
         .sources = sources,
     } }, .{});
+}
+
+fn encodeIgmpLegacyQueryForTest(
+    allocator: std.mem.Allocator,
+    version: CompatibilityVersion,
+    code: u8,
+    group: Ipv4Address,
+) err.Error![]u8 {
+    return switch (version) {
+        .v1 => igmp.encode(allocator, .{ .query_v1 = .{
+            .code = 0,
+            .group_address = group,
+        } }, .{}),
+        .v2 => igmp.encode(allocator, .{ .query_v2 = .{
+            .code = code,
+            .group_address = group,
+        } }, .{}),
+        .v3 => err.Error.InvalidParameter,
+    };
 }
 
 fn drainListenerForTest(
@@ -2639,6 +3402,453 @@ test "multicast_machine_validates_config_addresses_queries_and_limits" {
             .exclude,
             &.{},
             1,
+        ),
+    );
+}
+
+test "multicast_listener_igmp_v1_v2_compatibility_modes" {
+    const allocator = std.testing.allocator;
+    const group = Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const source = Ipv4Address.fromBytes(.{ 192, 0, 2, 1 });
+    var listener = try IgmpListener.init(
+        allocator,
+        Ipv4Address.fromBytes(.{ 192, 0, 2, 10 }),
+        testConfig(2, 10_000, 1_000, 21),
+    );
+    defer listener.deinit();
+
+    {
+        var action = (try listener.setFilter(
+            group,
+            .include,
+            &.{source},
+            0,
+        )).?;
+        defer action.deinit(allocator);
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v3,
+        listener.currentCompatibilityMode(),
+    );
+
+    const v2_query_wire = try encodeIgmpLegacyQueryForTest(
+        allocator,
+        .v2,
+        10,
+        Ipv4Address.unspecified(),
+    );
+    defer allocator.free(v2_query_wire);
+    {
+        var query = try igmp.decode(allocator, v2_query_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(
+            legacyQueryFromIgmp(query).?,
+            1_000,
+        );
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        listener.currentCompatibilityMode(),
+    );
+    const v2_response_deadline = listener.nextDeadline().?;
+    try std.testing.expect(v2_response_deadline > 1_000 and v2_response_deadline < 2_000);
+    {
+        var action = (try listener.advance(v2_response_deadline)).?;
+        defer action.deinit(allocator);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v2 => |value| {
+                try std.testing.expect(value.group_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+
+    const v1_query_wire = try encodeIgmpLegacyQueryForTest(
+        allocator,
+        .v1,
+        0,
+        Ipv4Address.unspecified(),
+    );
+    defer allocator.free(v1_query_wire);
+    {
+        var query = try igmp.decode(allocator, v1_query_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(
+            legacyQueryFromIgmp(query).?,
+            2_000,
+        );
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v1,
+        listener.currentCompatibilityMode(),
+    );
+    const v1_response_deadline = listener.nextDeadline().?;
+    try std.testing.expect(v1_response_deadline > 2_000 and v1_response_deadline < 12_000);
+    {
+        var action = (try listener.advance(v1_response_deadline)).?;
+        defer action.deinit(allocator);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v1 => |value| {
+                try std.testing.expect(value.group_address.eql(group));
+                try std.testing.expectEqual(@as(u8, 0), value.code);
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+
+    const v2_refresh_wire = try encodeIgmpLegacyQueryForTest(
+        allocator,
+        .v2,
+        1,
+        Ipv4Address.unspecified(),
+    );
+    defer allocator.free(v2_refresh_wire);
+    {
+        var query = try igmp.decode(allocator, v2_refresh_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(
+            legacyQueryFromIgmp(query).?,
+            110_000,
+        );
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v1,
+        listener.currentCompatibilityMode(),
+    );
+    const refresh_response_deadline = listener.nextDeadline().?;
+    try std.testing.expect(
+        refresh_response_deadline > 110_000 and
+            refresh_response_deadline < 110_100,
+    );
+    {
+        var action = (try listener.advance(refresh_response_deadline)).?;
+        defer action.deinit(allocator);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v1 => {},
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expectEqual(@as(?u64, 122_000), listener.nextDeadline());
+    try std.testing.expect((try listener.advance(122_000)) == null);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        listener.currentCompatibilityMode(),
+    );
+    try std.testing.expectEqual(@as(?u64, 131_000), listener.nextDeadline());
+    try std.testing.expect((try listener.advance(131_000)) == null);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v3,
+        listener.currentCompatibilityMode(),
+    );
+}
+
+test "multicast_listener_legacy_state_change_reports" {
+    const allocator = std.testing.allocator;
+    const group = Ipv4Address.fromBytes(.{ 239, 1, 2, 1 });
+    var listener = try IgmpListener.init(
+        allocator,
+        Ipv4Address.unspecified(),
+        testConfig(2, 10_000, 1_000, 22),
+    );
+    defer listener.deinit();
+
+    const v2_query_wire = try encodeIgmpLegacyQueryForTest(
+        allocator,
+        .v2,
+        10,
+        Ipv4Address.unspecified(),
+    );
+    defer allocator.free(v2_query_wire);
+    {
+        var query = try igmp.decode(allocator, v2_query_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(legacyQueryFromIgmp(query).?, 0);
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        listener.currentCompatibilityMode(),
+    );
+    {
+        var action = (try listener.setFilter(group, .exclude, &.{}, 100)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.state_change_report, action.kind);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v2 => |value| {
+                try std.testing.expect(value.group_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    const retransmit_deadline = listener.nextDeadline().?;
+    try std.testing.expect(retransmit_deadline > 100 and retransmit_deadline < 1_100);
+    {
+        var action = (try listener.advance(retransmit_deadline)).?;
+        defer action.deinit(allocator);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v2 => {},
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var action = (try listener.setFilter(group, .include, &.{}, 2_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.leave_report, action.kind);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .leave_v2 => |value| {
+                try std.testing.expect(value.group_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expect(listener.groupState(group) == null);
+
+    const v1_query_wire = try encodeIgmpLegacyQueryForTest(
+        allocator,
+        .v1,
+        0,
+        Ipv4Address.unspecified(),
+    );
+    defer allocator.free(v1_query_wire);
+    {
+        var query = try igmp.decode(allocator, v1_query_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(legacyQueryFromIgmp(query).?, 3_000);
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v1,
+        listener.currentCompatibilityMode(),
+    );
+    {
+        var action = (try listener.setFilter(group, .exclude, &.{}, 3_100)).?;
+        defer action.deinit(allocator);
+        var report = try igmp.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v1 => {},
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expect(
+        (try listener.setFilter(group, .include, &.{}, 4_000)) == null,
+    );
+    try std.testing.expect(listener.groupState(group) == null);
+}
+
+test "multicast_listener_mld_v1_compatibility_mode" {
+    const allocator = std.testing.allocator;
+    const local = Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 });
+    const querier = Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 2 });
+    const group = Ipv6Address.fromGroups(
+        .{ 0xff3e, 0, 0, 0, 0, 0, 0, 0x1234 },
+    );
+    const source = Ipv6Address.fromGroups(
+        .{ 0x2001, 0xdb8, 0, 0, 0, 0, 0, 1 },
+    );
+    var listener = try MldListener.init(
+        allocator,
+        local,
+        testConfig(2, 10_000, 1_000, 23),
+    );
+    defer listener.deinit();
+
+    {
+        var action = (try listener.setFilter(
+            group,
+            .include,
+            &.{source},
+            0,
+        )).?;
+        defer action.deinit(allocator);
+    }
+    const query_wire = try mld.encodeWithIpv6Pseudo(
+        allocator,
+        .{ .query_v1 = .{
+            .maximum_response_delay = 1_000,
+            .multicast_address = Ipv6Address.zero(),
+        } },
+        .{
+            .source = querier,
+            .destination = mld.all_nodes,
+        },
+        .{},
+    );
+    defer allocator.free(query_wire);
+    {
+        var query = try mld.decode(allocator, query_wire, .{});
+        defer query.deinit(allocator);
+        try listener.onLegacyQuery(
+            legacyQueryFromMld(query).?,
+            1_000,
+        );
+    }
+    try std.testing.expectEqual(
+        CompatibilityVersion.v1,
+        listener.currentCompatibilityMode(),
+    );
+    const response_deadline = listener.nextDeadline().?;
+    try std.testing.expect(response_deadline > 1_000 and response_deadline < 2_000);
+    {
+        var action = (try listener.advance(response_deadline)).?;
+        defer action.deinit(allocator);
+        try std.testing.expect(try mld.checksumValid(
+            allocator,
+            action.message,
+            .{
+                .source = local,
+                .destination = group,
+            },
+        ));
+        var report = try mld.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .report_v1 => |value| {
+                try std.testing.expect(value.multicast_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var action = (try listener.setFilter(group, .include, &.{}, 3_000)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(ActionKind.leave_report, action.kind);
+        try std.testing.expect(try mld.checksumValid(
+            allocator,
+            action.message,
+            .{
+                .source = local,
+                .destination = mld.all_routers,
+            },
+        ));
+        var report = try mld.decode(allocator, action.message, .{});
+        defer report.deinit(allocator);
+        switch (report) {
+            .done_v1 => |value| {
+                try std.testing.expect(value.multicast_address.eql(group));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expectEqual(@as(?u64, 22_000), listener.nextDeadline());
+    try std.testing.expect((try listener.advance(22_000)) == null);
+    try std.testing.expectEqual(
+        CompatibilityVersion.v2,
+        listener.currentCompatibilityMode(),
+    );
+}
+
+test "multicast_querier_legacy_general_query_versions" {
+    const allocator = std.testing.allocator;
+    const local_v4 = Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    const base: Config = .{
+        .robustness_variable = 2,
+        .query_interval_ms = 10_000,
+        .query_response_interval_ms = 1_000,
+    };
+
+    {
+        var config = base;
+        config.querier_version = .v1;
+        var querier = try IgmpQuerier.init(allocator, local_v4, config, 0);
+        var action = (try querier.advance(0)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(@as(usize, 8), action.message.len);
+        var query = try igmp.decode(allocator, action.message, .{});
+        defer query.deinit(allocator);
+        switch (query) {
+            .query_v1 => |value| {
+                try std.testing.expectEqual(@as(u8, 0), value.code);
+                try std.testing.expect(value.group_address.eql(
+                    Ipv4Address.unspecified(),
+                ));
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var config = base;
+        config.querier_version = .v2;
+        var querier = try IgmpQuerier.init(allocator, local_v4, config, 0);
+        var action = (try querier.advance(0)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(@as(usize, 8), action.message.len);
+        var query = try igmp.decode(allocator, action.message, .{});
+        defer query.deinit(allocator);
+        switch (query) {
+            .query_v2 => |value| {
+                try std.testing.expectEqual(@as(u8, 10), value.code);
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var config = base;
+        config.querier_version = .v1;
+        const local_v6 = Ipv6Address.fromGroups(
+            .{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 },
+        );
+        var querier = try MldQuerier.init(allocator, local_v6, config, 0);
+        var action = (try querier.advance(0)).?;
+        defer action.deinit(allocator);
+        try std.testing.expectEqual(@as(usize, 24), action.message.len);
+        try std.testing.expect(try mld.checksumValid(
+            allocator,
+            action.message,
+            .{
+                .source = local_v6,
+                .destination = mld.all_nodes,
+            },
+        ));
+        var query = try mld.decode(allocator, action.message, .{});
+        defer query.deinit(allocator);
+        switch (query) {
+            .query_v1 => |value| {
+                try std.testing.expectEqual(@as(u16, 1_000), value.maximum_response_delay);
+            },
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    {
+        var querier = try IgmpQuerier.init(allocator, local_v4, base, 0);
+        try querier.onLegacyQuery(
+            .{
+                .version = .v2,
+                .max_response_delay_ms = 1_000,
+            },
+            Ipv4Address.fromBytes(.{ 192, 0, 2, 1 }),
+            5_000,
+        );
+        try std.testing.expect(!querier.isQuerier());
+        try std.testing.expectEqual(@as(?u64, 25_500), querier.nextDeadline());
+    }
+    var bad_v2 = base;
+    bad_v2.querier_version = .v2;
+    bad_v2.query_response_interval_ms = 30_000;
+    bad_v2.query_interval_ms = 100_000;
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        IgmpQuerier.init(allocator, local_v4, bad_v2, 0),
+    );
+    var bad_mld = base;
+    bad_mld.querier_version = .v3;
+    try std.testing.expectError(
+        err.Error.InvalidParameter,
+        MldQuerier.init(
+            allocator,
+            Ipv6Address.fromGroups(.{ 0xfe80, 0, 0, 0, 0, 0, 0, 1 }),
+            bad_mld,
+            0,
         ),
     );
 }

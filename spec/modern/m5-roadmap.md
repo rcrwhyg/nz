@@ -11,7 +11,8 @@
   M4 回放闭环已实现；M5 单元 4 IGMPv3/MLDv2 线格式、RFC 9279 扩展校验与
   `nz proto igmp|mld` 已实现；M5 单元 5 监听者过滤状态、State-Change
   重传、查询响应调度与 Querier 选举已实现；M5 单元 6 路由器成员表、
-  Table 8/9、组/源计时器与 Last Member Query 已实现。RTP/RFC 8285
+  Table 8/9、组/源计时器与 Last Member Query 已实现；M5 单元 7
+  IGMPv1/v2、MLDv1 兼容模式与旧版报文翻译已实现。RTP/RFC 8285
   线格式/CLI（`828a5da`）在决策前完成，现冻结，不再扩展。
 - 关联：
   [rivulet-requirements.md](rivulet-requirements.md)、
@@ -20,6 +21,7 @@
   [m5-igmp-mld.md](m5-igmp-mld.md)、
   [m5-multicast-machine.md](m5-multicast-machine.md)、
   [m5-multicast-router.md](m5-multicast-router.md)、
+  [m5-multicast-compatibility.md](m5-multicast-compatibility.md)、
   [modernization.md](../../doc/modernization.md)
 
 ## 原则
@@ -54,7 +56,8 @@
      选举已完成，见 [m5-multicast-machine.md](m5-multicast-machine.md)；
    - 路由器成员表、Table 8/9 状态转移、Group/Source Timer 与 Last Member
      Query 重传已完成，见 [m5-multicast-router.md](m5-multicast-router.md)；
-   - 后续实现 v1/v2 与 MLDv1 兼容模式切换；
+   - IGMPv1/v2 与 MLDv1 兼容模式、旧版报文翻译和配置化 Querier 版本已完成，
+     见 [m5-multicast-compatibility.md](m5-multicast-compatibility.md)；
    - 再把查询/报告语义接入 M4 PCAPNG 聚合、确定性回放、故障注入和跨边界
      路径诊断；
    - 不涉及媒体编解码、RTP/RTCP 或流媒体会话。

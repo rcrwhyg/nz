@@ -235,6 +235,5 @@ while (listener.nextDeadline()) |deadline| {
 
 ## 后续单元
 
-1. IGMPv1/v2、MLDv1 兼容模式切换和旧版报文翻译。
-2. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、重传、Querier
+1. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、重传、Querier
    变化；接入 `lab analyze|replay`、故障注入和跨边界路径诊断。
