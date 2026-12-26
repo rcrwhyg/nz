@@ -30,6 +30,7 @@ pub const ActionKind = enum {
     state_change_report,
     current_state_report,
     general_query,
+    specific_query,
 };
 
 /// 状态机要求调用方发送的一条线格式报文。
@@ -64,10 +65,14 @@ pub const Config = struct {
     query_interval_ms: u64 = 125_000,
     /// Query Response Interval；默认 10 秒。
     query_response_interval_ms: u64 = 10_000,
+    /// Last Member / Listener Query Interval；默认 1 秒。
+    last_member_query_interval_ms: u64 = 1_000,
     /// Unsolicited Report Interval；默认 1 秒。
     unsolicited_report_interval_ms: u64 = 1_000,
     /// Startup Query Count；null 时等于 Robustness Variable。
     startup_query_count: ?u8 = null,
+    /// Last Member / Listener Query Count；null 时等于 Robustness Variable。
+    last_member_query_count: ?u8 = null,
     /// 确定性随机种子。
     random_seed: u64 = 1,
     /// 状态机资源上限。
@@ -79,11 +84,15 @@ pub const Config = struct {
         if (self.query_interval_ms == 0 or
             self.query_response_interval_ms == 0 or
             self.query_response_interval_ms >= self.query_interval_ms or
+            self.last_member_query_interval_ms == 0 or
             self.unsolicited_report_interval_ms == 0)
         {
             return err.Error.InvalidParameter;
         }
         if (self.startup_query_count) |count| {
+            if (count == 0) return err.Error.InvalidParameter;
+        }
+        if (self.last_member_query_count) |count| {
             if (count == 0) return err.Error.InvalidParameter;
         }
     }
@@ -109,6 +118,32 @@ pub const Config = struct {
         else
             @intCast(total);
     }
+
+    /// Group Membership Interval / Multicast Address Listening Interval。
+    pub fn groupMembershipIntervalMs(self: Config) u64 {
+        const total = @as(u128, self.robustness_variable) *
+            @as(u128, self.query_interval_ms) +
+            @as(u128, self.query_response_interval_ms) * 2;
+        return if (total > std.math.maxInt(u64))
+            std.math.maxInt(u64)
+        else
+            @intCast(total);
+    }
+
+    /// 生效的 Last Member / Listener Query Count。
+    pub fn effectiveLastMemberQueryCount(self: Config) u8 {
+        return self.last_member_query_count orelse self.robustness_variable;
+    }
+
+    /// Last Member / Listener Query Time。
+    pub fn lastMemberQueryTimeMs(self: Config) u64 {
+        const total = @as(u128, self.effectiveLastMemberQueryCount()) *
+            @as(u128, self.last_member_query_interval_ms);
+        return if (total > std.math.maxInt(u64))
+            std.math.maxInt(u64)
+        else
+            @intCast(total);
+    }
 };
 
 /// 从 Query 报文提取的状态机输入。
@@ -122,13 +157,16 @@ pub fn QueryEvent(comptime Address: type) type {
         sources: []const Address = &.{},
         /// 由 Max Resp Code/Maximum Response Code 解码出的响应窗口（毫秒）。
         max_response_delay_ms: u64,
+        /// 查询中的 Suppress Router-Side Processing 位。
+        suppress_router_processing: bool = false,
     };
 }
 
 pub const IgmpQueryEvent = QueryEvent(Ipv4Address);
 pub const MldQueryEvent = QueryEvent(Ipv6Address);
 
-fn ReportRecord(comptime Address: type) type {
+/// 报告中的一条组/地址记录视图。
+pub fn ReportRecord(comptime Address: type) type {
     return struct {
         record_type: RecordType,
         multicast_address: Address,
@@ -190,32 +228,33 @@ fn RecordBatch(comptime Address: type) type {
     };
 }
 
-const IgmpAdapter = struct {
-    const Address = Ipv4Address;
-    const Event = IgmpQueryEvent;
-    const Record = ReportRecord(Address);
+pub const IgmpAdapter = struct {
+    pub const Address = Ipv4Address;
+    pub const Event = IgmpQueryEvent;
+    pub const Report = igmp.Message;
+    pub const Record = ReportRecord(Address);
 
-    fn equal(a: Address, b: Address) bool {
+    pub fn equal(a: Address, b: Address) bool {
         return a.eql(b);
     }
 
-    fn orderLess(a: Address, b: Address) bool {
+    pub fn orderLess(a: Address, b: Address) bool {
         return a.toU32() < b.toU32();
     }
 
-    fn electionLess(a: Address, b: Address) bool {
+    pub fn electionLess(a: Address, b: Address) bool {
         return a.toU32() < b.toU32();
     }
 
-    fn isMulticast(address: Address) bool {
+    pub fn isMulticast(address: Address) bool {
         return (address.octets[0] & 0xF0) == 0xE0;
     }
 
-    fn isValidGroup(address: Address) bool {
+    pub fn isValidGroup(address: Address) bool {
         return isMulticast(address) and !address.eql(igmp.all_systems);
     }
 
-    fn isValidSource(address: Address) bool {
+    pub fn isValidSource(address: Address) bool {
         return !address.eql(Ipv4Address.unspecified()) and !isMulticast(address);
     }
 
@@ -223,20 +262,23 @@ const IgmpAdapter = struct {
         return address.eql(Ipv4Address.unspecified()) or isValidSource(address);
     }
 
-    fn isValidQuerierSource(address: Address) bool {
+    pub fn isValidQuerierSource(address: Address) bool {
         return isValidSource(address);
     }
 
-    fn maxResponseDelayMs(code: u16) u64 {
+    pub fn maxResponseDelayMs(code: u16) u64 {
         return @as(u64, membership.decodeCode8(@intCast(code))) * 100;
     }
 
-    fn validateConfig(config: Config) bool {
+    pub fn validateConfig(config: Config) bool {
         const tenths = config.query_response_interval_ms / 100;
-        return tenths <= 31_744 and config.query_interval_ms / 1_000 <= 31_744;
+        const last_tenths = config.last_member_query_interval_ms / 100;
+        return tenths <= 31_744 and
+            last_tenths <= 31_744 and
+            config.query_interval_ms / 1_000 <= 31_744;
     }
 
-    fn encodeResponseCode(ms: u64) u8 {
+    pub fn encodeResponseCode(ms: u64) u8 {
         return membership.encodeCode8(scaledU32(ms, 100));
     }
 
@@ -244,7 +286,7 @@ const IgmpAdapter = struct {
         return membership.encodeCode8(scaledU32(ms, 1_000));
     }
 
-    fn queryEvent(message: igmp.Message) err.Error!?Event {
+    pub fn queryEvent(message: igmp.Message) err.Error!?Event {
         return switch (message) {
             .query_v3 => |query| blk: {
                 if (query.group_address.eql(Ipv4Address.unspecified())) {
@@ -254,6 +296,7 @@ const IgmpAdapter = struct {
                         .max_response_delay_ms = maxResponseDelayMs(
                             query.max_response_code,
                         ),
+                        .suppress_router_processing = query.control.suppress_router_processing,
                     };
                 }
                 if (!isMulticast(query.group_address)) {
@@ -268,6 +311,29 @@ const IgmpAdapter = struct {
                     .max_response_delay_ms = maxResponseDelayMs(
                         query.max_response_code,
                     ),
+                    .suppress_router_processing = query.control.suppress_router_processing,
+                };
+            },
+            else => null,
+        };
+    }
+
+    pub fn reportRecordCount(message: Report) usize {
+        return switch (message) {
+            .report_v3 => |report| report.records.len,
+            else => 0,
+        };
+    }
+
+    pub fn reportRecordAt(message: Report, index: usize) ?Record {
+        return switch (message) {
+            .report_v3 => |report| blk: {
+                if (index >= report.records.len) return null;
+                const record = report.records[index];
+                break :blk .{
+                    .record_type = record.record_type,
+                    .multicast_address = record.multicast_address,
+                    .sources = record.sources,
                 };
             },
             else => null,
@@ -296,7 +362,7 @@ const IgmpAdapter = struct {
         } }, .{});
     }
 
-    fn encodeGeneralQuery(
+    pub fn encodeGeneralQuery(
         allocator: std.mem.Allocator,
         source: Address,
         config: Config,
@@ -311,22 +377,45 @@ const IgmpAdapter = struct {
             .qqic = encodeQqiCode(config.query_interval_ms),
         } }, .{});
     }
+
+    pub fn encodeSpecificQuery(
+        allocator: std.mem.Allocator,
+        source: Address,
+        config: Config,
+        group: Address,
+        sources: []const Address,
+        max_response_delay_ms: u64,
+        suppress_router_processing: bool,
+    ) err.Error![]u8 {
+        _ = source;
+        return igmp.encode(allocator, .{ .query_v3 = .{
+            .max_response_code = encodeResponseCode(max_response_delay_ms),
+            .group_address = group,
+            .control = .{
+                .suppress_router_processing = suppress_router_processing,
+                .qrv = qrvFor(config.robustness_variable),
+            },
+            .qqic = encodeQqiCode(config.query_interval_ms),
+            .sources = sources,
+        } }, .{});
+    }
 };
 
-const MldAdapter = struct {
-    const Address = Ipv6Address;
-    const Event = MldQueryEvent;
-    const Record = ReportRecord(Address);
+pub const MldAdapter = struct {
+    pub const Address = Ipv6Address;
+    pub const Event = MldQueryEvent;
+    pub const Report = mld.Message;
+    pub const Record = ReportRecord(Address);
 
-    fn equal(a: Address, b: Address) bool {
+    pub fn equal(a: Address, b: Address) bool {
         return a.eql(b);
     }
 
-    fn orderLess(a: Address, b: Address) bool {
+    pub fn orderLess(a: Address, b: Address) bool {
         return a.toU128() < b.toU128();
     }
 
-    fn electionLess(a: Address, b: Address) bool {
+    pub fn electionLess(a: Address, b: Address) bool {
         for (8..16) |index| {
             if (a.octets[index] < b.octets[index]) return true;
             if (a.octets[index] > b.octets[index]) return false;
@@ -334,16 +423,16 @@ const MldAdapter = struct {
         return false;
     }
 
-    fn isMulticast(address: Address) bool {
+    pub fn isMulticast(address: Address) bool {
         return address.octets[0] == 0xFF;
     }
 
-    fn isValidGroup(address: Address) bool {
+    pub fn isValidGroup(address: Address) bool {
         if (!isMulticast(address) or address.eql(mld.all_nodes)) return false;
         return (address.octets[1] & 0x0F) >= 2;
     }
 
-    fn isValidSource(address: Address) bool {
+    pub fn isValidSource(address: Address) bool {
         return !address.eql(Ipv6Address.zero()) and !isMulticast(address);
     }
 
@@ -356,7 +445,7 @@ const MldAdapter = struct {
         return address.eql(Ipv6Address.zero()) or isLinkLocal10(address);
     }
 
-    fn isValidQuerierSource(address: Address) bool {
+    pub fn isValidQuerierSource(address: Address) bool {
         if (address.octets[0] != 0xFE or address.octets[1] != 0x80) return false;
         for (address.octets[2..8]) |byte| {
             if (byte != 0) return false;
@@ -364,16 +453,17 @@ const MldAdapter = struct {
         return true;
     }
 
-    fn maxResponseDelayMs(code: u16) u64 {
+    pub fn maxResponseDelayMs(code: u16) u64 {
         return membership.decodeCode16(code);
     }
 
-    fn validateConfig(config: Config) bool {
+    pub fn validateConfig(config: Config) bool {
         return config.query_response_interval_ms <= 8_387_584 and
+            config.last_member_query_interval_ms <= 8_387_584 and
             config.query_interval_ms / 1_000 <= 31_744;
     }
 
-    fn encodeResponseCode(ms: u64) u16 {
+    pub fn encodeResponseCode(ms: u64) u16 {
         return membership.encodeCode16(scaledU32(ms, 1));
     }
 
@@ -381,7 +471,7 @@ const MldAdapter = struct {
         return membership.encodeCode8(scaledU32(ms, 1_000));
     }
 
-    fn queryEvent(message: mld.Message) err.Error!?Event {
+    pub fn queryEvent(message: mld.Message) err.Error!?Event {
         return switch (message) {
             .query_v2 => |query| blk: {
                 if (query.multicast_address.eql(Ipv6Address.zero())) {
@@ -391,6 +481,7 @@ const MldAdapter = struct {
                         .max_response_delay_ms = maxResponseDelayMs(
                             query.maximum_response_code,
                         ),
+                        .suppress_router_processing = query.control.suppress_router_processing,
                     };
                 }
                 if (!isMulticast(query.multicast_address)) {
@@ -405,6 +496,29 @@ const MldAdapter = struct {
                     .max_response_delay_ms = maxResponseDelayMs(
                         query.maximum_response_code,
                     ),
+                    .suppress_router_processing = query.control.suppress_router_processing,
+                };
+            },
+            else => null,
+        };
+    }
+
+    pub fn reportRecordCount(message: Report) usize {
+        return switch (message) {
+            .report_v2 => |report| report.records.len,
+            else => 0,
+        };
+    }
+
+    pub fn reportRecordAt(message: Report, index: usize) ?Record {
+        return switch (message) {
+            .report_v2 => |report| blk: {
+                if (index >= report.records.len) return null;
+                const record = report.records[index];
+                break :blk .{
+                    .record_type = record.record_type,
+                    .multicast_address = record.multicast_address,
+                    .sources = record.sources,
                 };
             },
             else => null,
@@ -438,7 +552,7 @@ const MldAdapter = struct {
         );
     }
 
-    fn encodeGeneralQuery(
+    pub fn encodeGeneralQuery(
         allocator: std.mem.Allocator,
         source: Address,
         config: Config,
@@ -456,6 +570,35 @@ const MldAdapter = struct {
             .{
                 .source = source,
                 .destination = mld.all_nodes,
+            },
+            .{},
+        );
+    }
+
+    pub fn encodeSpecificQuery(
+        allocator: std.mem.Allocator,
+        source: Address,
+        config: Config,
+        group: Address,
+        sources: []const Address,
+        max_response_delay_ms: u64,
+        suppress_router_processing: bool,
+    ) err.Error![]u8 {
+        return mld.encodeWithIpv6Pseudo(
+            allocator,
+            .{ .query_v2 = .{
+                .maximum_response_code = encodeResponseCode(max_response_delay_ms),
+                .multicast_address = group,
+                .control = .{
+                    .suppress_router_processing = suppress_router_processing,
+                    .qrv = qrvFor(config.robustness_variable),
+                },
+                .qqic = encodeQqiCode(config.query_interval_ms),
+                .sources = sources,
+            } },
+            .{
+                .source = source,
+                .destination = group,
             },
             .{},
         );
@@ -1374,7 +1517,7 @@ fn MulticastListener(comptime Adapter: type) type {
     };
 }
 
-fn MulticastQuerier(comptime Adapter: type) type {
+pub fn MulticastQuerier(comptime Adapter: type) type {
     const Address = Adapter.Address;
     const Event = Adapter.Event;
 

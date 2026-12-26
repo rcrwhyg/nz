@@ -133,6 +133,12 @@ pub const protocol = struct {
     pub const IgmpQuerier = pkt.multicast_machine.IgmpQuerier;
     /// MLDv2 Querier 选举与周期查询状态机。
     pub const MldQuerier = pkt.multicast_machine.MldQuerier;
+    /// IGMPv3/MLDv2 路由器成员表与特定查询状态机。
+    pub const multicast_router = pkt.multicast_router;
+    /// IGMPv3 路由器状态机。
+    pub const IgmpRouter = pkt.multicast_router.IgmpRouter;
+    /// MLDv2 路由器状态机。
+    pub const MldRouter = pkt.multicast_router.MldRouter;
 };
 
 /// M4 确定性实验室与 PCAPNG SDK 入口。
@@ -471,4 +477,54 @@ test "m5_nz_net_sdk_multicast_machine" {
             .destination = protocol.mld.all_nodes,
         },
     ));
+}
+
+test "m5_nz_net_sdk_multicast_router" {
+    const allocator = std.testing.allocator;
+    const config: protocol.multicast_machine.Config = .{
+        .robustness_variable = 2,
+        .query_interval_ms = 100_000,
+        .query_response_interval_ms = 1_000,
+    };
+    const local = protocol.igmp.Ipv4Address.fromBytes(.{ 192, 0, 2, 10 });
+    var router = try protocol.IgmpRouter.init(allocator, local, config, 0);
+    defer router.deinit();
+    var initial = (try router.advance(0)).?;
+    defer initial.deinit(allocator);
+    try std.testing.expectEqual(
+        protocol.multicast_machine.ActionKind.general_query,
+        initial.kind,
+    );
+
+    const group = protocol.igmp.Ipv4Address.fromBytes(.{ 239, 1, 1, 1 });
+    const report_records = [_]protocol.igmp.GroupRecord{.{
+        .record_type = .mode_is_exclude,
+        .multicast_address = group,
+    }};
+    const report_wire = try protocol.igmp.encode(allocator, .{ .report_v3 = .{
+        .records = &report_records,
+    } }, .{});
+    defer allocator.free(report_wire);
+    var report = try protocol.igmp.decode(allocator, report_wire, .{});
+    defer report.deinit(allocator);
+    try router.onReport(report, 0);
+    try std.testing.expectEqual(@as(usize, 1), router.groupCount());
+
+    const leave_records = [_]protocol.igmp.GroupRecord{.{
+        .record_type = .change_to_include_mode,
+        .multicast_address = group,
+    }};
+    const leave_wire = try protocol.igmp.encode(allocator, .{ .report_v3 = .{
+        .records = &leave_records,
+    } }, .{});
+    defer allocator.free(leave_wire);
+    var leave = try protocol.igmp.decode(allocator, leave_wire, .{});
+    defer leave.deinit(allocator);
+    try router.onReport(leave, 1_000);
+    var query_action = (try router.advance(1_000)).?;
+    defer query_action.deinit(allocator);
+    try std.testing.expectEqual(
+        protocol.multicast_machine.ActionKind.specific_query,
+        query_action.kind,
+    );
 }

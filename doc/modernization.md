@@ -6,6 +6,7 @@
   客户端状态机/重传调度/M4 分析回放闭环已实现；IGMPv3/MLDv2 与 v1/v2
   兼容报文线格式、RFC 9279 扩展校验及 `nz proto igmp|mld` 已实现；
   监听者过滤状态、State-Change 重传、查询响应合并与 Querier 选举已实现；
+  路由器成员表、Table 8/9、组/源计时器与 Last Member Query 已实现；
   RTP/RFC 8285 已实现但按 2026-12-10 范围决策冻结。`nz` 暂停 RTC/流媒体
   协议自研，改由 `rivulet` 实现、完善并拆库，见
   [m5-roadmap.md](../spec/modern/m5-roadmap.md)
@@ -386,9 +387,20 @@ Zig 侧的显式分配器、error set、类型化地址和报文、注入式 I/O
   Startup Query 序列、周期 General Query、MLD `fe80::/64` 与 ICMPv6 伪头
   校验和。
 - 所有时间、随机种子与待发送报文由调用方注入；`Action.message` 由调用方
-  释放。路由器成员表、Last Member Query、v1/v2/MLDv1 兼容模式与 M4 分析
-  回放留作后续单元。详细契约见
+  释放。v1/v2/MLDv1 兼容模式与 M4 分析回放留作后续单元。详细契约见
   [spec/modern/m5-multicast-machine.md](../spec/modern/m5-multicast-machine.md)。
+
+**M5 单元 6 落地（IGMPv3 / MLDv2 路由器成员表与 Last Member Query）**
+- 新增 `nz_net.pkt.multicast_router`，覆盖 INCLUDE(A) 与 EXCLUDE(X,Y)
+  成员表、RFC Table 8/9（MLD Table 7/8）状态转移、X/Y 计时器和
+  Group Timer 到期后的 EXCLUDE→INCLUDE 转换。
+- 实现 Group Specific 与 Group-and-Source Specific Query 的合并重传、
+  S=0/1 源列表分流、Group Timer 抑制标志与收到特定查询时的计时器同步。
+- Router 内嵌单元 5 的 Querier；`onReport` 可排队多条立即特定查询，
+  `advance` 按 FIFO 取出并释放所有权，所有组/源计时器使用调用方注入时间。
+- 当前不含 v1/v2/MLDv1 兼容模式、SSM-aware 策略开关与 M4 PCAPNG 聚合/
+  回放。详细契约见
+  [spec/modern/m5-multicast-router.md](../spec/modern/m5-multicast-router.md)。
 
 **M5 历史单元（已冻结：RTP 与 RFC 8285 头扩展）**
 - `nz_net.pkt.rtp` 按 RFC 3550 实现 RTP 固定头、CSRC、单个头扩展与 padding，

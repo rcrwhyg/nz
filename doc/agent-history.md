@@ -1196,6 +1196,14 @@
   `sdk.protocol.multicast_machine` 暴露。路由器成员表、Last Member Query、
   v1/v2/MLDv1 兼容模式与 M4 分析回放留作后续单元；详见
   `spec/modern/m5-multicast-machine.md`。
+- M5 单元 6 IGMPv3/MLDv2 路由器成员表已实现：新增
+  `nz_net.pkt.multicast_router`，覆盖 INCLUDE(A)/EXCLUDE(X,Y)、
+  RFC Table 8/9（MLD Table 7/8）、Group/Source Timer、EXCLUDE→INCLUDE
+  转换、Last Member Query 重传合并、S=0/1 源列表分流和收到特定查询时的
+  计时器同步。Router 内嵌 Querier 选举与周期查询，通过 FIFO 队列逐条输出
+  特定查询 `Action.message`；SDK 经 `sdk.protocol.multicast_router`、
+  `IgmpRouter`、`MldRouter` 暴露。仅剩 v1/v2/MLDv1 兼容模式、SSM-aware
+  策略与 M4 PCAPNG 聚合/回放；详见 `spec/modern/m5-multicast-router.md`。
 - 工具 218 已接信息型 CLI，不复刻内部测试执行器；24 组映射及其中
   5 个未覆盖项在入口输出与 spec 中明确记录。
 - 闸 4 已在 Zig 包上完成：`lib/nz_net`、`lib/nz_arg`、根 CLI、registry 和工具 0。

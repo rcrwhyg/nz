@@ -4,6 +4,8 @@
 
 - 状态：implemented
 - 前置：M5 单元 4 IGMPv3/MLDv2 线格式与 CLI 已提交
+- 后续：路由器成员表与 Last Member Query 见
+  [m5-multicast-router.md](m5-multicast-router.md)
 - 依赖决策：纯 Zig、零第三方依赖；sans-I/O，不打开套接字、不读取时钟
 - 基准：RFC 9776 / STD 100、RFC 9777 / STD 101
 - 范围：
@@ -233,8 +235,6 @@ while (listener.nextDeadline()) |deadline| {
 
 ## 后续单元
 
-1. 路由器成员表：INCLUDE(A) / EXCLUDE(X,Y)、Source Timer、Filter Timer、
-   RFC Table 8/9、Last Member Query Count/Interval 与重传查询合并。
-2. IGMPv1/v2、MLDv1 兼容模式切换和旧版报文翻译。
-3. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、重传、Querier
+1. IGMPv1/v2、MLDv1 兼容模式切换和旧版报文翻译。
+2. M4 PCAPNG 聚合：按接口/组统计 Query、Report、成员状态变化、重传、Querier
    变化；接入 `lab analyze|replay`、故障注入和跨边界路径诊断。
